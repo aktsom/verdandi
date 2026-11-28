@@ -1126,6 +1126,31 @@ if command -v jackd > /dev/null; then
         return $bad
     }
     run "$SLNAME" softcut_links_ok
+    # the owner's case (nosound-norns.log: "Client::connect(): port failed for channel 1", "... channel 0", then "starting OSC interface", and nothing linked softcut:output_1/2 to crone:input_3/4): softcut's JACK client is made
+    # 3 s AFTER the first attempt to link it (CRONE_TEST_SOFTCUT_LATE_MS, test hook), so the first attempt fails the same way; the keeper makes all four links when softcut's ports are there.
+    # SLKEEP=off runs the same case without the keeper (CRONE_TEST_NO_KEEPER: what crone did before M47) for the proof file
+    SLATENAME="audio:softcut's ports come late (the first link attempt fails): the keeper links all four softcut ports by itself"
+    softcut_late_scenario() {
+        SLL="$(mktemp -d)"
+        ln -s "$REPO" "$SLL/norns"
+        SLLLOG="$T/softcut-late.log"
+        VERDANDI_TEST_HOOKS=1 CRONE_TEST_SOFTCUT_LATE_MS=3000 ${SLKEEP:+CRONE_TEST_NO_KEEPER=1} NORNS_HOME="$SLL" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_softcut_late.lua" "$SLLLOG" > /dev/null 2>&1
+        for f in "$SLL"/probe.marks.*; do cp "$f" "$SLLLOG.${f##*.marks.}" 2> /dev/null; done
+    }
+    ! wanted "$SLATENAME" || softcut_late_scenario
+    softcut_late_ok() {
+        local bad=0
+        sl() { peers "$SLLLOG.$1" "$2" | grep -qx "$3"; }
+        grep -aq "PROBE softcut late done" "$SLLLOG" || { echo "the probe did not finish"; bad=1; }
+        grep -aq "Client::connect(): port failed for channel" "$SLLLOG" || { echo "the first attempt did not fail (the test is not set up: softcut was there at once)"; bad=1; }
+        sl start crone:input_3 softcut:output_1 || { echo "softcut:output_1 is not linked to crone:input_3"; bad=1; }
+        sl start crone:input_4 softcut:output_2 || { echo "softcut:output_2 is not linked to crone:input_4"; bad=1; }
+        sl start softcut:input_1 crone:output_3 || { echo "crone:output_3 is not linked to softcut:input_1"; bad=1; }
+        sl start softcut:input_2 crone:output_4 || { echo "crone:output_4 is not linked to softcut:input_2"; bad=1; }
+        grep -aq "crone: linked softcut:output_1 to crone:input_3" "$SLLLOG" || { echo "no log line for the link made after the first attempt failed"; bad=1; }
+        return $bad
+    }
+    run "$SLATENAME" softcut_late_ok
 fi
 
 # the virtual MIDI device as an ALSA sequencer port (client "Verdandi", port "Verdandi out"): the sequencer output logic with a fake sequencer (always), the real client without a kernel sequencer (says no, no crash) and,
