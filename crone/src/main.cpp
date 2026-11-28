@@ -6,6 +6,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 #include <iostream>
 #include <memory>
@@ -123,6 +124,7 @@ void crone_cleanup() {
 
 int crone_main() {
     using namespace crone;
+    using std::cerr;
     using std::cout;
     using std::endl;
 
@@ -133,21 +135,49 @@ int crone_main() {
     cout << "initializing buffer management worker.." << endl;
     BufDiskWorker::init(48000);
 
-    cout << "setting up jack clients.." << endl;
-    m->setup();
-    sc->setup();
-
-    cout << "starting jack clients.." << endl;
-    m->start();
-    sc->start();
-
-    cout << "connecting ports... " << endl;
-    m->connectAdcPorts();
-    m->connectDacPorts();
-    m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
-    sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);
 #if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
-    keeper = std::thread(keep_links); // (the first look, at once, says what is there and makes what is missing)
+    // M47, tests only (needs VERDANDI_TEST_HOOKS too): CRONE_TEST_SOFTCUT_LATE_MS=<n>: softcut's JACK client is made n ms AFTER the first attempt to link crone and softcut, so that the attempt fails as it did on the
+    // owner's laptop ("Client::connect(): port failed": the ports were not there yet). CRONE_TEST_NO_KEEPER=1: no link keeper (what crone did before M47)
+    const char *late_env = getenv("CRONE_TEST_SOFTCUT_LATE_MS");
+    const int late_ms = (getenv("VERDANDI_TEST_HOOKS") != nullptr && late_env != nullptr) ? atoi(late_env) : 0;
+    const bool no_keeper = getenv("VERDANDI_TEST_HOOKS") != nullptr && getenv("CRONE_TEST_NO_KEEPER") != nullptr;
+    if (late_ms > 0) {
+        cout << "setting up jack clients (test: softcut " << late_ms << " ms late).." << endl;
+        m->setup();
+        m->start();
+        cout << "connecting ports... " << endl;
+        m->connectAdcPorts();
+        m->connectDacPorts();
+        for (int i = 0; i < 2; ++i) { // the first attempt: softcut has no ports yet
+            if (jack_connect(m->jackClient(), m->getOutputPortName(MixerClient::SinkCut * 2 + i), (std::string("softcut:input_") + std::to_string(i + 1)).c_str()) != 0) {
+                cerr << "Client::connect(): port failed for channel " << i << endl;
+            }
+        }
+        sleep(late_ms);
+        sc->setup();
+        sc->start();
+        cout << "softcut is up (test); the first attempt is not made again" << endl;
+    } else
+#endif
+    {
+        cout << "setting up jack clients.." << endl;
+        m->setup();
+        sc->setup();
+
+        cout << "starting jack clients.." << endl;
+        m->start();
+        sc->start();
+
+        cout << "connecting ports... " << endl;
+        m->connectAdcPorts();
+        m->connectDacPorts();
+        m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
+        sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);
+    }
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+    if (!no_keeper) {
+        keeper = std::thread(keep_links); // (the first look, at once, says what is there and makes what is missing)
+    }
 #endif
 
     cout << "starting OSC interface..." << endl;
