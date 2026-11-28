@@ -259,6 +259,10 @@ class Client {
 #endif
 
     //---- getters
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+    jack_client_t *jackClient() { return client; } // M47: the link keeper (main.cpp) makes its jack_connect calls with the mixer's client
+#endif
+
     const char *getInputPortName(int idx) {
         return jack_port_name(inPort[idx]);
     }

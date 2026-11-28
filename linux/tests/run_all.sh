@@ -1098,6 +1098,34 @@ if command -v jackd > /dev/null; then
         return $bad
     }
     run "midi:default auto-connect with two sources links one, never hardware or the VirMIDI card" midi_default2_ok
+    # M47 (docs/port/phase-m47.md): softcut's sound reaches crone's mixer: softcut:output_1/2 -> crone:input_3/4 (and crone:output_3/4 -> softcut:input_1/2) exist after the start, and a link that is taken away comes back
+    # by itself (the owner's laptop, PipeWire: nothing linked softcut:output_1/2 to crone:input_3/4, the clips of Cheat Codes 2 and the loops of mlre played into nothing and no line in the log said so)
+    SLNAME="audio:softcut is linked to crone after the start, and a link taken away comes back (logged with the port names)"
+    softcut_links_scenario() {
+        SLH="$(mktemp -d)"
+        ln -s "$REPO" "$SLH/norns"
+        SLLOG="$T/softcut-links.log"
+        NORNS_HOME="$SLH" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_softcut_links.lua" "$SLLOG" > /dev/null 2>&1
+        for f in "$SLH"/probe.marks.*; do cp "$f" "$SLLOG.${f##*.marks.}" 2> /dev/null; done
+    }
+    ! wanted "$SLNAME" || softcut_links_scenario
+    softcut_links_ok() {
+        local bad=0
+        sl() { peers "$SLLOG.$1" "$2" | grep -qx "$3"; }
+        grep -aq "PROBE softcut links done" "$SLLOG" || { echo "the probe did not finish"; bad=1; }
+        for ph in start back back2; do
+            sl $ph crone:input_3 softcut:output_1 || { echo "$ph: softcut:output_1 is not linked to crone:input_3"; bad=1; }
+            sl $ph crone:input_4 softcut:output_2 || { echo "$ph: softcut:output_2 is not linked to crone:input_4"; bad=1; }
+            sl $ph softcut:input_1 crone:output_3 || { echo "$ph: crone:output_3 is not linked to softcut:input_1"; bad=1; }
+            sl $ph softcut:input_2 crone:output_4 || { echo "$ph: crone:output_4 is not linked to softcut:input_2"; bad=1; }
+        done
+        grep -aq "crone: link softcut:output_1 to crone:input_3 is there" "$SLLOG" || { echo "no log line for the link softcut:output_1 to crone:input_3 at the start"; bad=1; }
+        grep -aq "crone: linked again softcut:output_1 to crone:input_3 (it was gone)" "$SLLOG" || { echo "no log line when softcut:output_1 to crone:input_3 was made again"; bad=1; }
+        grep -aq "crone: linked again crone:output_3 to softcut:input_1 (it was gone)" "$SLLOG" || { echo "no log line when crone:output_3 to softcut:input_1 was made again"; bad=1; }
+        [ "$(grep -ac "crone: linked again" "$SLLOG")" -le 8 ] || { echo "too many 'linked again' lines (a flood)"; bad=1; }
+        return $bad
+    }
+    run "$SLNAME" softcut_links_ok
 fi
 
 # the virtual MIDI device as an ALSA sequencer port (client "Verdandi", port "Verdandi out"): the sequencer output logic with a fake sequencer (always), the real client without a kernel sequencer (says no, no crash) and,

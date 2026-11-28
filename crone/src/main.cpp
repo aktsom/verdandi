@@ -2,8 +2,11 @@
 // Created by emb on 11/18/18.
 //
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
+#include <mutex>
 #include <iostream>
 #include <memory>
 #include <thread>
@@ -18,6 +21,12 @@
 #ifdef NORNS_LINUX_DESKTOP
 #include "AudioStatus.h"
 #endif
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#include <cerrno>
+#include <jack/jack.h>
+
+#include "LinkKeeper.h"
+#endif
 
 static inline void sleep(int ms) {
     std::this_thread::sleep_for(std::chrono::milliseconds(ms));
@@ -26,8 +35,70 @@ static inline void sleep(int ms) {
 static std::unique_ptr<crone::MixerClient> m;
 static std::unique_ptr<crone::SoftcutClient> sc;
 
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+// M47 (docs/port/phase-m47.md): the links between crone's mixer and softcut are looked at every second and made again when one is missing (crone_main made them once, at start, and never looked again)
+static std::thread keeper;
+static std::mutex keeper_mtx;
+static std::condition_variable keeper_cv;
+static bool keeper_stop = false;
+
+static double keeper_now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static void keep_links() {
+    using crone::LinkKeeper::Link;
+    jack_client_t *c = m->jackClient();
+    std::vector<Link> want;
+    for (int i = 0; i < 2; ++i) {
+        // crone's cut send (outputs 3 and 4) to softcut's inputs, softcut's outputs to crone's cut return (inputs 3 and 4)
+        want.push_back(Link{m->getOutputPortName(crone::MixerClient::SinkCut * 2 + i), sc->getInputPortName(i)});
+        want.push_back(Link{sc->getOutputPortName(i), m->getInputPortName(crone::MixerClient::SourceCut * 2 + i)});
+    }
+    crone::LinkKeeper::Voice voice;
+    for (;;) {
+        for (const auto &w : want) {
+            jack_port_t *p = jack_port_by_name(c, w.from.c_str());
+            if (p == nullptr) {
+                continue;
+            }
+            if (jack_port_connected_to(p, w.to.c_str())) {
+                std::string l = voice.line(w, 0, 0, keeper_now());
+                if (!l.empty()) {
+                    fprintf(stderr, "%s\n", l.c_str());
+                }
+                continue;
+            }
+            int err = jack_connect(c, w.from.c_str(), w.to.c_str());
+            std::string l = (err == 0 || err == EEXIST) ? voice.line(w, 1, 0, keeper_now()) : voice.line(w, 2, err, keeper_now());
+            if (!l.empty()) {
+                fprintf(stderr, "%s\n", l.c_str());
+            }
+        }
+        std::unique_lock<std::mutex> lk(keeper_mtx);
+        if (keeper_cv.wait_for(lk, std::chrono::seconds(1), [] { return keeper_stop; })) {
+            return;
+        }
+    }
+}
+
+static void keeper_end() {
+    {
+        std::lock_guard<std::mutex> lk(keeper_mtx);
+        keeper_stop = true;
+    }
+    keeper_cv.notify_all();
+    if (keeper.joinable()) {
+        keeper.join();
+    }
+}
+#endif
+
 // the clients' process callbacks stop: nothing runs on while exit() tears down
 void crone_stop() {
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+    keeper_end();
+#endif
     if (m) {
         m->stop();
     }
@@ -37,6 +108,9 @@ void crone_stop() {
 }
 
 void crone_cleanup() {
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+    keeper_end();
+#endif
     std::cout << "stopping clients" << std::endl;
     m->stop();
     sc->stop();
@@ -72,6 +146,9 @@ int crone_main() {
     m->connectDacPorts();
     m->connect<2, 2>(sc.get(), MixerClient::SinkCut, SoftcutClient::SourceAdc);
     sc->connect<6, 6>(m.get(), 0, MixerClient::SourceCut);
+#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+    keeper = std::thread(keep_links); // (the first look, at once, says what is there and makes what is missing)
+#endif
 
     cout << "starting OSC interface..." << endl;
     OscInterface::init(m.get(), sc.get());
