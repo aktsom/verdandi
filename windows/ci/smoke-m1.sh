@@ -1365,6 +1365,14 @@ chk_static_names() {
     [ "$(basename "$APP")" = "$want_dir" ] && echo "found: the folder after unpacking is called $want_dir" || { echo "NOT FOUND: the unpacked folder is $(basename "$APP"), wanted $want_dir"; return 1; }
 }
 set_app
+# M48: does norns.exe start at all? (a minute; when it does not, the job stops here and says what it can see, instead of running into the time limit of the checks that follow)
+# shellcheck source=windows/ci/preflight.sh
+. "$HERE/preflight.sh"
+if [ "${SMOKE_PART:-all}" = asio ]; then PF=m31-preflight-asio; else PF=m1-preflight; fi
+m0_run "$PF" preflight_norns || {
+    echo "STOPPED: norns.exe does not start on this runner (step $PF). The checks that follow are not run: each would wait for its time limit and fail the same way."
+    exit 1
+}
 if [ "${SMOKE_PART:-all}" != asio ]; then
     m0_run m22-static-names chk_static_names
     m0_run m22-utf8-manifests chk_utf8_manifests

@@ -58,6 +58,12 @@ collect() {
     done < <(ldd "$BLD/norns.exe" | awk '/=> \// { print $3 }' | grep -i -E '^/(ucrt64|mingw64|usr)/' | sort -u)
     echo "copied $n DLLs:"
     find "$OUT" -maxdepth 1 -name '*.dll' | sort
+    # M48: sizes and the versions of the packages they came from, so that two runs of the same source can be compared (windows-m1 failed on the code of a green build when MSYS2 had new packages: the folder was 0.8 MB smaller)
+    echo "sizes (bytes) of the files in the folder:"
+    (cd "$OUT" && ls -l -- *.exe *.dll | awk '{ printf "%10d  %s\n", $5, $NF }')
+    echo "the MSYS2 packages of the toolchain and the libraries (pacman -Q):"
+    pacman -Q 2> /dev/null | grep -E '^mingw-w64-ucrt-x86_64-' | sort
+    gcc --version 2> /dev/null | head -n 1
     # M19: PortAudio must be a DLL that norns.exe imports (the ASIO zip is the same norns.exe with another libportaudio-2.dll): if it were linked in, the ASIO zip's DLL would never run
     echo "the DLLs norns.exe imports:"
     objdump -p "$BLD/norns.exe" | grep -i "DLL Name" | sort -u

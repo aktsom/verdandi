@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# windows/ci/preflight.sh (M48): sourced by smoke-m1.sh. does norns.exe start at all? the program is started headless once, for a short time, and norns.log must have the line
+# "Verdandi Windows build ..." (the first line norns.exe writes) within PREFLIGHT_WAIT seconds. when it does not, there is no point in running the 90 minutes of checks that follow (each one waits for
+# something that never comes: on 2026-11-28 the checks of a build of the same source ran into their time limit, 100 minutes, with nothing in norns.log): the step says what it can see (the processes, the
+# modules norns.exe had loaded, the Application event log of Windows, the files of the program folder) and the job stops at once.
+# needs (from smoke-m1.sh): APP, EXE, WORK, native(), seed_home(). PREFLIGHT_WAIT (default 45) and PREFLIGHT_RUN (default 40) are seconds.
+# shellcheck disable=SC2329
+
+preflight_diag() { # the program folder, the home
+    local app="$1" home="$2" ps1
+    echo "--- norns.log (all of it):"
+    if [ -s "$home/logs/norns.log" ]; then cat "$home/logs/norns.log"; else echo "(empty or missing: norns.exe wrote nothing)"; fi
+    echo "--- launcher.log (last 30 lines):"
+    tail -n 30 "$home/logs/launcher.log" 2> /dev/null || echo "(missing)"
+    echo "--- what the launcher printed:"
+    cat "$WORK/preflight-launcher.txt" 2> /dev/null | head -n 30
+    if command -v tasklist > /dev/null 2>&1; then
+        echo "--- tasklist (this program's processes):"
+        tasklist 2> /dev/null | grep -i -E "norns|ws-wrapper|verdandi|sclang|scsynth|maiden" || echo "(none)"
+    fi
+    if command -v powershell.exe > /dev/null 2>&1; then
+        ps1="$WORK/preflight-diag.ps1"
+        cat > "$ps1" << 'PS'
+param([string]$App)
+$ErrorActionPreference = 'Continue'
+"--- the processes of the program: id, CPU seconds, threads, memory"
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'norns|ws-wrapper|Verdandi|sclang|scsynth|maiden' } |
+    Format-Table Id, ProcessName, Responding, CPU, @{n='Threads';e={$_.Threads.Count}}, @{n='MB';e={[int]($_.WorkingSet64/1MB)}}, StartTime -AutoSize | Out-String -Width 200
+foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) {
+    "--- norns.exe $($p.Id): the modules it has loaded (a loader that stops shows its last one)"
+    try { $p.Modules | Select-Object ModuleName, @{n='KB';e={[int]($_.ModuleMemorySize/1KB)}} | Format-Table -AutoSize | Out-String -Width 200 } catch { "(could not list: $_)" }
+    "--- its threads by state and wait reason"
+    $p.Threads | Group-Object ThreadState, WaitReason | Select-Object Count, Name | Format-Table -AutoSize | Out-String -Width 200
+}
+"--- Windows Application event log: errors of the last 5 minutes"
+Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2; StartTime=(Get-Date).AddMinutes(-5)} -MaxEvents 15 -ErrorAction SilentlyContinue |
+    Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 200
+"--- the DLLs and exe files of the program folder (size, version)"
+Get-ChildItem -LiteralPath $App -Recurse -File -Include *.dll, norns.exe, ws-wrapper.exe, Verdandi.exe -ErrorAction SilentlyContinue |
+    Select-Object Name, Length, @{n='Version';e={$_.VersionInfo.FileVersion}} | Format-Table -AutoSize | Out-String -Width 200
+PS
+        echo "--- Windows' view:"
+        powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(native "$ps1")" -App "$(native "$app")" 2>&1 | head -n 200
+    fi
+}
+
+preflight_norns() {
+    local home="$WORK/user home preflight" wait="${PREFLIGHT_WAIT:-45}" run="${PREFLIGHT_RUN:-40}" i pid ok=0
+    rm -rf "$home"
+    mkdir -p "$home"
+    seed_home "$home"
+    echo "preflight: the program is started headless for at most $run s; norns.exe must write its first line within $wait s"
+    "$APP/Verdandi$EXE" --headless --exit-after="$run" --home="$(native "$home")" > "$WORK/preflight-launcher.txt" 2>&1 &
+    pid=$!
+    for ((i = 0; i < wait; i++)); do
+        if grep -a -q '^Verdandi Windows build' "$home/logs/norns.log" 2> /dev/null; then
+            ok=1
+            break
+        fi
+        sleep 1
+    done
+    if [ "$ok" -eq 1 ]; then
+        echo "found: norns.exe wrote its first line after $i s: $(grep -a -m1 '^Verdandi Windows build' "$home/logs/norns.log")"
+    else
+        echo "NOT FOUND: norns.exe wrote nothing to norns.log within $wait s (the line 'Verdandi Windows build ...' is missing): the program does not start, so the checks that follow would all fail the same way and wait for their time limits"
+        preflight_diag "$APP" "$home"
+    fi
+    if command -v taskkill > /dev/null 2>&1; then taskkill //F //IM norns.exe //IM sclang.exe //IM scsynth.exe //IM maiden.exe > /dev/null 2>&1 || true; fi
+    kill "$pid" 2> /dev/null || true
+    wait "$pid" 2> /dev/null || true
+    [ "$ok" -eq 1 ]
+}

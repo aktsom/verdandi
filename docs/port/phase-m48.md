@@ -1,0 +1,27 @@
+# M48 (CI only): the Windows build no longer starts on the CI runner; fail fast and say why
+
+No program code changes: Windows, Linux and macOS behaviour are as before. Files: `windows/ci/`, `.github/workflows/windows-m1.yml`, one test.
+
+## What the logs prove, and what is a guess
+Proved by the logs of windows-m1 (green: run 46054369509 attempt 1 and 46018183853; red: attempt 3 of 46054369509, 46202451494, 46148579766):
+- **Not a changed runner image.** The green and the red jobs ran on the same image: windows-2022 20261123.376.1, Windows Server 2022 10.0.20348, runner 2.338.2, provisioner 20261111.635 (only the Azure region differs). The premise "the runner changed" is not what the logs show.
+- **The same source, a different norns build.** The artifacts of a green run and of a red run of the same code have the same size, byte for byte, except one: `m1-norns-bin` (norns.exe, the launcher and the DLLs): 11,511,159 bytes green, 10,663,097 red (848,062 smaller). maiden, the tools, SuperCollider, the ASIO DLL and the plug-in packs are identical. The build jobs install the newest MSYS2 packages on every run (`pacman -Syuu`, no pins): between the green and the red build the PortAudio job's log shows new versions of expat (2.10.0 to 2.11.0), libffi (3.8.1 to 3.8.2), zstd (1.5.7 to 1.6.0) and ca-certificates; the norns job installs its packages with their output discarded (`msys2-deps.sh`), so its list of versions is not in the log.
+- **Where it stops:** in the green headless job norns.log starts with "Verdandi Windows build ...", then "audio: PortAudio is ...", and the launcher says "the audio bridge of norns.exe is ready after 300 ms". In every red job norns.log holds only the two `ws-wrapper:` lines (the wrapper's own) and nothing from norns.exe, not even its first line; the launcher says "norns.exe has not made its audio bridge within 30 s"; the console port 5555 answers nothing ("repl-norns FAIL no answer"); the exit by the launcher after 90 s is by force ("norns.exe did not end within 4 s: ending it"). So norns.exe (or the first DLL it loads) does not get as far as its first line.
+- **Not a 3-hour hang.** A healthy headless job takes 93 minutes (many scenarios of 90 s and more) and the ASIO job 17 minutes. The red jobs end at their step limits (100 and 75 minutes): every scenario waits for a program that never answers. The owner's 3 h 15 min is the run across its attempts.
+
+A guess, not proved: that one of the newly installed MSYS2 packages (the 848 KB smaller output points at the toolchain or at a DLL that norns.exe loads before its first line) makes the rebuilt norns.exe fail at start. It is not the Windows audio service (the audio is only opened after the first line, and the first line is missing), not a firewall (nothing is written before any port is opened), and not M42/M43 (the code of bac1a4f1 fails the same way).
+
+## What changed (CI only)
+1. **Fail fast: `windows/ci/preflight.sh`**, called by `smoke-m1.sh` right after the unpack in both jobs (steps `m1-preflight`, `m31-preflight-asio`). The program is started headless for 40 s and norns.log must have "Verdandi Windows build" within 45 s. If not: the step fails with "NOT FOUND: norns.exe wrote nothing to norns.log within 45 s", prints what it can see (norns.log, launcher.log, the processes, norns.exe's loaded modules, its thread states, the Windows Application event log of the last 5 minutes, the DLLs of the program folder with size and version) and the job stops with exit 1 ("STOPPED: norns.exe does not start on this runner"): about 2 minutes instead of 100. The check is not weakened: it adds a check in front, the checks that follow are unchanged and the job is red.
+2. **Where it stopped:** `lib.sh` (`m0_run`) notes the running step in `m0-out/running.txt`; `show-failures.sh` ("What failed", always run) prints "STOPPED WHILE RUNNING: step <name>, started N s ago" and the end of its log when the note is still there (a step limit ended the job).
+3. **Timeouts:** the ASIO step 75 to 40 minutes (a healthy run takes 17). The headless step stays at 100 (a healthy run takes 93; a 10-minute limit for the whole step would stop every healthy run; the hang case is the preflight's 2 minutes).
+4. **Evidence next time:** `build-norns.sh` prints the size of every file of the norns folder and `pacman -Q` of the MSYS2 packages, so that two builds of the same source can be compared in the log.
+
+## Tests
+`linux/tests/windows_ci_failfast_test.sh` (in `run_all.sh`; a fake program that writes its first line or nothing): the preflight passes in seconds and fails after the wait, says what is wrong, shows the empty log, leaves no process; `m0_run` removes its note; `show-failures.sh` prints the stopped step; the wiring and the ASIO limit are in place. 6 checks fail on the files of before: `docs/port/phase-m48-without.txt`. The Windows parts (PowerShell, tasklist) run only on the runner.
+
+## What happens next on the CI
+The next windows-m1 run of this branch either passes (then the cause was the packages of that day) or fails in the preflight with the diagnostics above in the first minutes. What would settle it from the owner's side: see HARDWARE-CHECKLIST.md (M48).
+
+## Windows build published automatically?
+Yes, as before: when windows-m1 on `linux-port` is green (the job "Publish the zip to GitHub Releases": `windows-<short hash>` for every green commit, kept for the newest 20, and `windows-latest` replaced each time, only when no check failed). Until then the last published Windows build is 0.10.22-bac1a4f.

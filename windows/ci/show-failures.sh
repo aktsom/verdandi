@@ -22,5 +22,12 @@ for f in "$M0_OUT"/status/*.status; do
         m0_tail "$name" "${LINES:-40}"
     fi
 done
+# M48: a step that was still running when the job ended (the time limit of the step stopped the job): where it stopped
+if [ -s "$M0_OUT/running.txt" ]; then
+    IFS=$'\t' read -r rname rstart < "$M0_OUT/running.txt"
+    n=$((n + 1))
+    echo "=== STOPPED WHILE RUNNING: step $rname, started $(( $(date +%s) - ${rstart:-0} )) s ago (the job's time limit or a cancel ended it): the last lines of its log"
+    m0_tail "$rname" "${LINES:-40}"
+fi
 [ "$n" -eq 0 ] && echo "no failed steps in this job"
 exit 0

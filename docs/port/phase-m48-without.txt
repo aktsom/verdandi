@@ -1,0 +1,16 @@
+M48 proof, without the change: linux/tests/windows_ci_failfast_test.sh against the files of before M48 (windows/ci/lib.sh, show-failures.sh, smoke-m1.sh, the workflow as they were; no windows/ci/preflight.sh):
+FAIL windows/ci/preflight.sh has preflight_norns
+FAIL show-failures says which step was running (got: no failed steps in this job )
+FAIL and shows the end of its log
+FAIL smoke-m1.sh runs the preflight in the main part and in the ASIO part
+FAIL and stops the job when it fails
+FAIL the ASIO step has a 40 minute limit (the healthy run takes 17)
+windows_ci_failfast_test: 6 failed
+
+With the change: windows_ci_failfast_test: all passed (a program that writes its first line passes the preflight in about 1 s; one that writes nothing fails after PREFLIGHT_WAIT seconds, says what it sees, and leaves no process behind; the note of the running step is removed by m0_run and printed by show-failures.sh when it is still there).
+
+What the Windows CI logs showed (the facts behind it; the logs of the runs 46054369509 attempt 1 = green and attempt 3 = red, and 46018183853 = green):
+- runner: identical (windows-2022 image 20261123.376.1, Windows Server 2022 10.0.20348, runner 2.338.2, provisioner 20261111.635) in the green and the red headless jobs. Only the Azure region differs.
+- green headless job: 93 min (19:15 to 20:48); red: killed by the step limit of 100 min. green ASIO job: 17 min; red: killed by the limit of 75 min.
+- green norns.log: "Verdandi Windows build ...", "audio: PortAudio is ...", "audio bridge: ... ready"; the launcher says "the audio bridge of norns.exe is ready after 300 ms". red norns.log: only the two ws-wrapper lines, nothing from norns.exe; "norns.exe has not made its audio bridge within 30 s".
+- the artifacts of green run 46018183853 and red run 46202451494, same source: every artifact has the same size (maiden, tools, SuperCollider, ASIO DLL, plug-in packs) except m1-norns-bin (norns.exe and its DLLs): 11,511,159 bytes green, 10,663,097 red, 848,062 smaller; the zip is 800,913 bytes smaller. the build job installs the newest MSYS2 packages every run (the PortAudio job's log lists them: expat 2.10.0 -> 2.11.0, libffi 3.8.1 -> 3.8.2, zstd 1.5.7 -> 1.6.0, ca-certificates 20260816 -> 20261123; the norns job installs its packages silently, so its list is not in the log).

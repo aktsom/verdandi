@@ -322,7 +322,7 @@ jobs:
           name: m1-zip
           path: m1-stage
       - name: Start it headless and check (the ASIO cases with the stub driver)
-        timeout-minutes: 75   # M30: was 30. the headless check took 23 min on 0.10.16 and ran into the limit on 0.10.18 (25cb7da): every check was then "not found" and the zip was not published
+        timeout-minutes: 40   # M48: 40 (the healthy run takes 17 min). was 75 (M30: was 30. the headless check took 23 min on 0.10.16 and ran into the limit on 0.10.18 (25cb7da): every check was then "not found" and the zip was not published)
         run: ZIP="$PWD/m1-stage/Verdandi-windows-latest.zip" WORK="$RUNNER_TEMP/m3" SMOKE_SECONDS=60 SMOKE_CYCLES=3 SMOKE_PART=asio windows/ci/smoke-m1.sh
       - name: What failed
         if: always()
