@@ -1134,7 +1134,7 @@ if command -v jackd > /dev/null; then
         SLL="$(mktemp -d)"
         ln -s "$REPO" "$SLL/norns"
         SLLLOG="$T/softcut-late.log"
-        VERDANDI_TEST_HOOKS=1 CRONE_TEST_SOFTCUT_LATE_MS=3000 ${SLKEEP:+CRONE_TEST_NO_KEEPER=1} NORNS_HOME="$SLL" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_softcut_late.lua" "$SLLLOG" > /dev/null 2>&1
+        env VERDANDI_TEST_HOOKS=1 CRONE_TEST_SOFTCUT_LATE_MS=3000 ${SLKEEP:+CRONE_TEST_NO_KEEPER=1} NORNS_HOME="$SLL" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_softcut_late.lua" "$SLLLOG" > /dev/null 2>&1
         for f in "$SLL"/probe.marks.*; do cp "$f" "$SLLLOG.${f##*.marks.}" 2> /dev/null; done
     }
     ! wanted "$SLATENAME" || softcut_late_scenario
