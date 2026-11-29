@@ -10,13 +10,28 @@ preflight_diag() { # the program folder, the home
     local app="$1" home="$2" ps1
     echo "--- norns.log (all of it):"
     if [ -s "$home/logs/norns.log" ]; then cat "$home/logs/norns.log"; else echo "(empty or missing: norns.exe wrote nothing)"; fi
+    # a program that crashes at its start leaves a report: matron's own (logs/crash/*.txt, the exception code, the address and the stack, and a .dmp). the unhandled-exception filter returns to Windows, whose
+    # error handling (WerFault) can hold the dying process for a long time with one thread waiting, nothing in the log and no window: what the CI saw on 2026-11-29 (norns.exe, all its DLLs loaded, dbgcore.dll
+    # loaded, one thread in "Wait, UserRequest", CPU 0)
+    echo "--- the crash reports of matron (logs/crash):"
+    if ls "$home/logs/crash"/* > /dev/null 2>&1; then
+        ls -l "$home/logs/crash"
+        local f
+        for f in "$home/logs/crash"/*.txt; do
+            [ -f "$f" ] || continue
+            echo "=== $f"
+            head -n 80 "$f"
+        done
+    else
+        echo "(none: no crash report was written)"
+    fi
     echo "--- launcher.log (last 30 lines):"
     tail -n 30 "$home/logs/launcher.log" 2> /dev/null || echo "(missing)"
     echo "--- what the launcher printed:"
     cat "$WORK/preflight-launcher.txt" 2> /dev/null | head -n 30
     if command -v tasklist > /dev/null 2>&1; then
         echo "--- tasklist (this program's processes):"
-        tasklist 2> /dev/null | grep -i -E "norns|ws-wrapper|verdandi|sclang|scsynth|maiden" || echo "(none)"
+        tasklist 2> /dev/null | grep -i -E "norns|ws-wrapper|verdandi|sclang|scsynth|maiden|WerFault" || echo "(none)"
     fi
     if command -v powershell.exe > /dev/null 2>&1; then
         ps1="$WORK/preflight-diag.ps1"
@@ -24,7 +39,7 @@ preflight_diag() { # the program folder, the home
 param([string]$App)
 $ErrorActionPreference = 'Continue'
 "--- the processes of the program: id, CPU seconds, threads, memory"
-Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'norns|ws-wrapper|Verdandi|sclang|scsynth|maiden' } |
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'norns|ws-wrapper|Verdandi|sclang|scsynth|maiden|WerFault' } |
     Format-Table Id, ProcessName, Responding, CPU, @{n='Threads';e={$_.Threads.Count}}, @{n='MB';e={[int]($_.WorkingSet64/1MB)}}, StartTime -AutoSize | Out-String -Width 200
 foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) {
     "--- norns.exe $($p.Id): the modules it has loaded (a loader that stops shows its last one)"
@@ -32,8 +47,9 @@ foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) {
     "--- its threads by state and wait reason"
     $p.Threads | Group-Object ThreadState, WaitReason | Select-Object Count, Name | Format-Table -AutoSize | Out-String -Width 200
 }
-"--- Windows Application event log: errors of the last 5 minutes"
-Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2; StartTime=(Get-Date).AddMinutes(-5)} -MaxEvents 15 -ErrorAction SilentlyContinue |
+"--- Windows Application event log of the last 5 minutes: errors, and anything about error reporting or hangs"
+Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -MaxEvents 60 -ErrorAction SilentlyContinue |
+    Where-Object { $_.Level -le 2 -or $_.ProviderName -match 'Error|Hang|WER|Fault' } | Select-Object -First 15 |
     Format-List TimeCreated, ProviderName, Id, Message | Out-String -Width 200
 "--- the DLLs and exe files of the program folder (size, version)"
 Get-ChildItem -LiteralPath $App -Recurse -File -Include *.dll, norns.exe, ws-wrapper.exe, Verdandi.exe -ErrorAction SilentlyContinue |

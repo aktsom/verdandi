@@ -19,6 +19,7 @@ cat > "$APP/Verdandi" << 'EOS'
 for a in "$@"; do case "$a" in --home=*) H="${a#--home=}" ;; esac; done
 mkdir -p "$H/logs"
 if [ "$FAKE_MODE" = good ]; then echo "Verdandi Windows build 0.10.22 fake" > "$H/logs/norns.log"; fi
+if [ "$FAKE_MODE" = bad ]; then mkdir -p "$H/logs/crash"; printf 'norns CRASHED: exception 0xC0000005 at norns.exe+0x1234\n' > "$H/logs/crash/crash-1.txt"; fi
 sleep 120
 EOS
 chmod +x "$APP/Verdandi"
@@ -47,6 +48,7 @@ if declare -F preflight_norns > /dev/null; then
     check '[ $((SECONDS - t0)) -le 15 ]' "after PREFLIGHT_WAIT seconds, not minutes ($((SECONDS - t0)) s)"
     check 'echo "$out" | grep -q "NOT FOUND: norns.exe wrote nothing to norns.log within 3 s"' "and says what is wrong"
     check 'echo "$out" | grep -q "norns.log (all of it)" && echo "$out" | grep -q "empty or missing"' "and shows norns.log (empty)"
+    check 'echo "$out" | grep -q "norns CRASHED: exception 0xC0000005"' "and prints the crash report matron wrote (logs/crash/*.txt)"
     check '! pgrep -f preflight_fake_program > /dev/null' "no process is left behind (bad)"
 fi
 
