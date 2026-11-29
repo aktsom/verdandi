@@ -207,6 +207,9 @@ enum {
 #ifdef NORNS_LINUX_DESKTOP
     DEV_RAISE = 7, // a second start of the launcher asks for the window (raise_poll)
 #endif
+#ifdef NORNS_WINDOWS
+    DEV_TEST_DROP = 8, // tests only (VERDANDI_TEST_HOOKS): data1 = the dropped path (strdup): the test's drop reaches the window's handler without SDL's own drop event (M48, below)
+#endif
 };
 
 //--- drawing (main thread only)
@@ -3061,11 +3064,23 @@ static void drop_path(const char *path) {
 void sdl_bridge_test_drop(const char *path) {
     SDL_Event ev;
     SDL_zero(ev);
+#ifdef NORNS_WINDOWS
+    // M48: the Windows build's SDL2.dll is MSYS2's sdl2-compat (SDL2's API over SDL3). a pushed SDL_DROPFILE event with a string of ours is taken over by SDL3's event queue, which frees it with its own
+    // rules: norns.exe crashed (access violation, exit code 0xc0000005) in the CI's drop check when the handler below freed it as well. the test's drop is a device event of our own now (the memory stays
+    // ours) and goes through the same drop_path as the real SDL_DROPFILE does; a real drop is the owner's check (HARDWARE-CHECKLIST.md)
+    ev.type = device_event_type;
+    ev.user.code = DEV_TEST_DROP;
+    ev.user.data1 = strdup(path);
+    if (SDL_PushEvent(&ev) < 1) {
+        free(ev.user.data1);
+    }
+#else
     ev.type = SDL_DROPFILE;
     ev.drop.file = SDL_strdup(path);
     if (SDL_PushEvent(&ev) < 1) {
         SDL_free(ev.drop.file);
     }
+#endif
 }
 #endif
 
@@ -4507,6 +4522,14 @@ void sdl_bridge_run(void) {
 #ifdef NORNS_LINUX_DESKTOP
             } else if (ev.user.code == DEV_RAISE) {
                 raise_windows();
+#endif
+#ifdef NORNS_WINDOWS
+            } else if (ev.user.code == DEV_TEST_DROP) {
+                char *dropped = (char *)ev.user.data1;
+                if (dropped != NULL) {
+                    drop_path(dropped);
+                    free(dropped);
+                }
 #endif
             } else if (ev.user.code == DEV_ARC_LEDS) {
                 arc_draw_request();

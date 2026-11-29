@@ -897,3 +897,4 @@ Cannot be tested here: a real USB grid, cheat codes 2, your window manager.
 
 ## M48: the rebuilt Windows zip (after windows-m1 is green again)
 - [ ] Download the new Windows build (release `windows-latest`), unpack it, start Verdandi.exe. Look for: the norns window comes up and sound works as in 0.10.22-bac1a4f. The folder has one more file than before, `SDL3.dll` (SDL2.dll is MSYS2's sdl2-compat and needs it); with it missing Windows shows an Error box "Failed loading SDL3 library.".
+- [ ] Drop a folder (with a few wav files) from Explorer onto the Verdandi window (the Windows build with SDL3.dll): look for: no crash, a toast that the folder was added, and SYSTEM > EXT FOLDERS lists it. (The CI's drop check crashed norns.exe once with a pushed test event under sdl2-compat; a real drop is another path and should work: this is the check.)
