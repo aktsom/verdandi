@@ -110,8 +110,6 @@ jobs:
         run: cp candidate-lock/msys2-packages.lock windows/ci/msys2-packages.lock
       - name: Pinned UCRT64 packages (windows/ci/msys2-packages.lock)
         timeout-minutes: 20
-        env:
-          PIN_REQUIRE_SHA: '0'
         run: windows/ci/msys2-pin.sh install norns
       - name: Dependencies (packages, Lua 5.3, libmonome)
         timeout-minutes: 30
@@ -237,8 +235,6 @@ jobs:
         run: cp candidate-lock/msys2-packages.lock windows/ci/msys2-packages.lock
       - name: Pinned UCRT64 packages (windows/ci/msys2-packages.lock)
         timeout-minutes: 20
-        env:
-          PIN_REQUIRE_SHA: '0'
         run: windows/ci/msys2-pin.sh install asio
       - name: Build PortAudio with ASIO
         run: windows/ci/build-portaudio-asio.sh

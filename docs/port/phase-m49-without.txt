@@ -1,0 +1,36 @@
+M49 proof, without the pins (the workflow and scripts of ec363527, the green build before M49).
+
+The failure that started it (2026-11-29): the same source, built with newer MSYS2 packages (sdl2-compat 2.32.74 + sdl3 3.4.20 instead of the real SDL2, expat 2.10.0 -> 2.11.0, libffi 3.8.1 -> 3.8.2,
+zstd 1.5.7 -> 1.6.0, ca-certificates 20260816 -> 20261123), gave a norns.exe that did not start (docs/port/phase-m48.md): the old build installed `pacman -S` the newest versions on every run, so nothing could say that the
+packages had changed; the only trace was a zip 800 KB smaller.
+
+== the tests of M49 against the files of before (ec363527) ==
+== linux/tests/msys2_pin_test.sh on the files of ec363527 (before M49: no msys2-pin.sh, no lock, the jobs install packages by name) ==
+FAIL windows/ci/msys2-pin.sh exists
+msys2_pin_test: 1 failed
+
+== linux/tests/pins_test.sh on the same files ==
+FAIL windows/ci/pin-lib.sh and pins.env exist
+linux/tests/pins_test.sh: line 41: /tmp/claude-0/pin/oldtree/windows/ci/pins.env: No such file or directory
+linux/tests/pins_test.sh: line 43: !v: unbound variable
+
+== the new scripts and lock, with the workflow of ec363527 (jobs install the packages by name, actions by moving tag, Go 1.24): msys2_pin_test.sh ==
+FAIL windows-m1.yml installs the pinned packages in the norns job and in the asio job
+FAIL no job lets setup-msys2 install UCRT64 packages by name any more
+FAIL windows-m1.yml checks the installed versions against the lock
+msys2_pin_test: 3 failed
+
+== pins_test.sh ==
+FAIL windows-m1.yml: every action is pinned by its commit (not:       - uses: actions/checkout@v4
+        uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/upload-artifact@v4)
+FAIL windows-m1.yml: the Go version is exact
+FAIL windows-m1.yml takes a candidate lock and publishes nothing with it
+pins_test: 3 failed
+
+== what the pinned build does (windows-m1 run 46317591791, commit 36acddc8, the first run with the lock) ==
+msys2-pin: installing 89 pinned packages of the set 'norns'
+msys2-pin: the installed UCRT64 packages are exactly the ones of msys2-packages.lock (89 packages)      (after the install and again after the build)
+and the same for the 50 packages of the set 'asio'. a deliberately changed lock entry stops the build, as linux/tests/msys2_pin_test.sh shows with a fake pacman:
+  PIN MISMATCH: mingw-w64-ucrt-x86_64-zlib: pinned 1.4-1, installed 1.4-2
+  msys2-pin: 1 package(s) differ from <lock>: the build stops here (the same source must give the same program).
