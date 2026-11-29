@@ -47,6 +47,8 @@ foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) {
     "--- its threads by state and wait reason"
     $p.Threads | Group-Object ThreadState, WaitReason | Select-Object Count, Name | Format-Table -AutoSize | Out-String -Width 200
 }
+"--- services that a font or audio call may wait for"
+Get-Service -Name FontCache, 'FontCache3.0.0.0', Audiosrv, AudioEndpointBuilder, Themes -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize | Out-String -Width 200
 "--- Windows Application event log of the last 5 minutes: errors, and anything about error reporting or hangs"
 Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-5)} -MaxEvents 60 -ErrorAction SilentlyContinue |
     Where-Object { $_.Level -le 2 -or $_.ProviderName -match 'Error|Hang|WER|Fault' } | Select-Object -First 15 |
@@ -57,6 +59,19 @@ Get-ChildItem -LiteralPath $App -Recurse -File -Include *.dll, norns.exe, ws-wra
 PS
         echo "--- Windows' view:"
         powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(native "$ps1")" -App "$(native "$app")" 2>&1 | head -n 200
+    fi
+    # the stacks of norns.exe's threads: where it waits. cdb (Debugging Tools for Windows) attaches without stopping it; without symbols it still names the exported function of each frame (ntdll, DWrite, ...)
+    local cdb pid
+    for cdb in "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files (x86)/Windows Kits/11/Debuggers/x64/cdb.exe"; do
+        [ -x "$cdb" ] && break
+        cdb=""
+    done
+    pid="$(tasklist 2> /dev/null | tr -d '\r' | awk 'tolower($1) == "norns.exe" { print $2; exit }')"
+    if [ -n "$cdb" ] && [ -n "$pid" ]; then
+        echo "--- the stacks of norns.exe $pid (cdb, no symbols: the names are the exports of each module):"
+        timeout 60 "$cdb" -pv -p "$pid" -y "$(native "$WORK")" -c "~*kn 30;q" 2>&1 | head -n 120
+    else
+        echo "--- the stacks of norns.exe: not taken (cdb.exe: '${cdb:-not on this runner}', norns.exe process: '${pid:-none}')"
     fi
 }
 
