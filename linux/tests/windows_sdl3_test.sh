@@ -18,7 +18,7 @@ if declare -F collect_sdl3 > /dev/null; then
     printf 'MZ ... SDL3.dll ... LoadLibrary' > "$O1/SDL2.dll"
     out="$(SDL3_SEARCH="$TC" collect_sdl3 "$O1" 2>&1)"; rc=$?
     check '[ "$rc" = 0 ] && [ -f "$O1/SDL3.dll" ]' "sdl2-compat: SDL3.dll is copied next to SDL2.dll (rc $rc, $out)"
-    check 'echo "$out" | grep -q "needs SDL3.dll"' "and it says so"
+    check 'echo "$out" | grep -q "SDL3.dll copied from"' "and it says so"
     # 2. sdl2-compat and no SDL3.dll in the toolchain: the step fails and says what is missing
     O2="$T/o2"; mkdir -p "$O2"
     printf 'MZ ... SDL3.dll ...' > "$O2/SDL2.dll"
@@ -28,8 +28,13 @@ if declare -F collect_sdl3 > /dev/null; then
     # 3. the real SDL2: nothing to copy, no failure
     O3="$T/o3"; mkdir -p "$O3"
     printf 'MZ the real SDL2' > "$O3/SDL2.dll"
-    out="$(SDL3_SEARCH="$TC" collect_sdl3 "$O3" 2>&1)"; rc=$?
-    check '[ "$rc" = 0 ] && [ ! -f "$O3/SDL3.dll" ]' "the real SDL2: nothing is copied, no failure (rc $rc)"
+    out="$(SDL3_SEARCH="$T/empty" collect_sdl3 "$O3" 2>&1)"; rc=$?
+    check '[ "$rc" = 0 ] && [ ! -f "$O3/SDL3.dll" ]' "the real SDL2 and no SDL3.dll: nothing is copied, no failure (rc $rc)"
+    # 4. SDL2.dll names SDL3.dll as UTF-16 text only: it still counts (the file is copied; with none in the toolchain it fails)
+    O4="$T/o4"; mkdir -p "$O4"
+    printf 'MZ S\000D\000L\0003\000.\000d\000l\000l\000 x' > "$O4/SDL2.dll"
+    out="$(SDL3_SEARCH="$T/empty" collect_sdl3 "$O4" 2>&1)"; rc=$?
+    check '[ "$rc" != 0 ]' "UTF-16 name of SDL3.dll in SDL2.dll and no SDL3.dll in the toolchain: the step fails (rc $rc)"
 fi
 check 'grep -q "collect_sdl3" "$REPO/windows/ci/build-norns.sh"' "build-norns.sh calls collect_sdl3"
 if [ "$fails" -gt 0 ]; then echo "windows_sdl3_test: $fails failed"; exit 1; fi
