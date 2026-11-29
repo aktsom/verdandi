@@ -11,6 +11,8 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=windows/ci/lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=windows/ci/pin-lib.sh
+. "$HERE/pin-lib.sh"
 REPO="$(cd "$HERE/../.." && pwd)"
 PREFIX="${PREFIX:-$PWD/m0-work/prefix}"
 EXE=""
@@ -24,6 +26,16 @@ PKGS="gcc cmake ninja make pkgconf liblo cairo freetype libsndfile SDL2 nng libs
 install_pkgs() {
     local p rc=0
     : > "$M0_OUT/msys2-packages.txt"
+    # M49: with MSYS2_PINNED=1 (the workflow) the packages were installed from the lock before (windows/ci/msys2-pin.sh): nothing is installed here, a missing one is a finding, and a pacman -S would
+    # take the newest version of a package instead of the pinned one
+    if [ "${MSYS2_PINNED:-0}" = 1 ]; then
+        for p in $PKGS; do
+            if pacman -Q "mingw-w64-ucrt-x86_64-$p" > /dev/null 2>&1; then echo "OK   $p ($(pacman -Q "mingw-w64-ucrt-x86_64-$p" | cut -d' ' -f2), pinned)" >> "$M0_OUT/msys2-packages.txt"
+            else echo "MISSING $p (not in the pinned set: windows/ci/msys2-packages.lock)" >> "$M0_OUT/msys2-packages.txt"; rc=1; fi
+        done
+        cat "$M0_OUT/msys2-packages.txt"
+        return "$rc"
+    fi
     for p in $PKGS; do
         if pacman -S --noconfirm --needed "mingw-w64-ucrt-x86_64-$p" > /dev/null 2>&1; then
             echo "OK   $p" >> "$M0_OUT/msys2-packages.txt"
@@ -83,6 +95,7 @@ build_libmonome() {
     if [ ! -f "$src/CMakeLists.txt" ]; then
         src="$PWD/m0-work/libmonome-src"
         [ -d "$src/.git" ] || git clone --depth 1 --branch v1.4.9 https://github.com/monome/libmonome.git "$src" || return 1
+        pin_commit "libmonome v1.4.9" "$src" "$LIBMONOME_COMMIT" || return 1
     fi
     # M5: the hook that lets Verdandi say what the serial of a port is (windows/libmonome/serial-hook.patch); applied once
     if ! grep -q monome_platform_serial_hook "$src/src/platform/windows.c"; then

@@ -23,13 +23,28 @@ on:
         options:
           - windows-2022
           - windows-latest
+  # M49: the workflow windows-update-pins runs the whole workflow with a candidate lock of newer MSYS2 packages (nothing is published then)
+  workflow_call:
+    inputs:
+      runner:
+        description: 'Runner image'
+        type: string
+        default: windows-2022
+      candidate_lock:
+        description: 'Name of an artifact with a candidate msys2-packages.lock: the build uses it instead of the one in the repository, and publishes nothing'
+        type: string
+        default: ''
+    outputs:
+      green:
+        description: 'true when every check of the run is green (windows/ci/checks-green.sh)'
+        value: ${{ jobs.report.outputs.green }}
 
 permissions:
   contents: read
 
 # a newer push replaces the run in progress on the same branch (the runs are long and expensive)
 concurrency:
-  group: windows-m1-${{ github.ref }}
+  group: windows-m1-${{ github.ref }}-${{ inputs.candidate_lock }}
   cancel-in-progress: true
 
 env:
@@ -47,9 +62,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
       - name: Build SuperCollider
@@ -59,7 +74,7 @@ jobs:
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-out-sc
@@ -76,33 +91,50 @@ jobs:
         shell: msys2 {0}
     steps:
       # third-party/ (doctest, link, ...) and crone/softcut are git submodules
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
           msystem: UCRT64
           update: true
           install: git base-devel
+      # M49: the UCRT64 packages are pinned (windows/ci/msys2-packages.lock, docs/port/PINS.md): exactly those versions are installed and the job stops when anything else is there
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: ${{ inputs.candidate_lock != '' }}
+        with:
+          name: ${{ inputs.candidate_lock }}
+          path: candidate-lock
+      - name: Use the candidate lock (windows-update-pins)
+        if: ${{ inputs.candidate_lock != '' }}
+        run: cp candidate-lock/msys2-packages.lock windows/ci/msys2-packages.lock
+      - name: Pinned UCRT64 packages (windows/ci/msys2-packages.lock)
+        timeout-minutes: 20
+        env:
+          PIN_REQUIRE_SHA: '0'
+        run: windows/ci/msys2-pin.sh install norns
       - name: Dependencies (packages, Lua 5.3, libmonome)
         timeout-minutes: 30
         env:
           DEPS_STEPS: 'packages lua libmonome'
+          MSYS2_PINNED: '1'
         run: windows/ci/msys2-deps.sh
       - name: Build norns.exe and the launcher
         timeout-minutes: 30
         run: windows/ci/build-norns.sh
+      - name: The installed packages are still exactly the pinned ones
+        run: windows/ci/msys2-pin.sh check norns
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-out-norns
           path: m0-out
           retention-days: 14
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-norns-bin
@@ -122,9 +154,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
       - name: Build the packs
@@ -134,7 +166,7 @@ jobs:
       - name: The report
         if: always()
         run: cat m7-out/m7-report.txt || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m7-plugins
@@ -148,13 +180,13 @@ jobs:
     timeout-minutes: 30
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.24'
+          go-version: '1.24.13'
       - name: Build maiden
         run: OUT="$PWD/maiden-win" B="$RUNNER_TEMP/maiden-build" windows/ci/build-maiden.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: m6-maiden
           path: maiden-win
@@ -167,12 +199,12 @@ jobs:
     timeout-minutes: 15
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Fetch the tools
         env:
           GH_TOKEN: ${{ github.token }}
         run: OUT="$PWD/tools-win" windows/ci/fetch-tools.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: m6-tools
           path: tools-win
@@ -189,25 +221,40 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
           msystem: UCRT64
           update: true
-          install: git base-devel mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+          install: git base-devel
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: ${{ inputs.candidate_lock != '' }}
+        with:
+          name: ${{ inputs.candidate_lock }}
+          path: candidate-lock
+      - name: Use the candidate lock (windows-update-pins)
+        if: ${{ inputs.candidate_lock != '' }}
+        run: cp candidate-lock/msys2-packages.lock windows/ci/msys2-packages.lock
+      - name: Pinned UCRT64 packages (windows/ci/msys2-packages.lock)
+        timeout-minutes: 20
+        env:
+          PIN_REQUIRE_SHA: '0'
+        run: windows/ci/msys2-pin.sh install asio
       - name: Build PortAudio with ASIO
         run: windows/ci/build-portaudio-asio.sh
+      - name: The installed packages are still exactly the pinned ones
+        run: windows/ci/msys2-pin.sh check asio
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m3-out-asio
           path: m0-out
           retention-days: 14
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m3-asio-dll
@@ -227,30 +274,30 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m1-out-sc
           path: sc-artifact
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m1-norns-bin
           path: m1-norns
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m3-asio-dll
           path: m3-asio
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: m6-maiden
           path: m6-maiden
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: m6-tools
           path: m6-tools
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: m7-plugins
@@ -262,14 +309,14 @@ jobs:
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-out-assemble
           path: m0-out
           retention-days: 14
           if-no-files-found: warn
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-zip
@@ -287,8 +334,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m1-zip
           path: m1-stage
@@ -298,7 +345,7 @@ jobs:
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-out-package
@@ -316,8 +363,8 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m1-zip
           path: m1-stage
@@ -327,7 +374,7 @@ jobs:
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: m1-out-asio
@@ -340,7 +387,7 @@ jobs:
   release:
     name: Publish the zip to GitHub Releases
     needs: [assemble, package, package-asio, report]
-    if: ${{ always() && github.ref == 'refs/heads/linux-port' && needs.assemble.result == 'success' && needs.package.result == 'success' && needs.package-asio.result == 'success' && needs.report.result == 'success' }}
+    if: ${{ always() && !inputs.candidate_lock && github.ref == 'refs/heads/linux-port' && needs.assemble.result == 'success' && needs.package.result == 'success' && needs.package-asio.result == 'success' && needs.report.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -349,12 +396,12 @@ jobs:
       group: windows-release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: m1-zip
           path: release-zip
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: verdandi-windows-m1
@@ -372,17 +419,19 @@ jobs:
     if: always()
     runs-on: ${{ inputs.runner || 'windows-2022' }}
     timeout-minutes: 15
+    outputs:
+      green: ${{ steps.green.outputs.green }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: m1-out-*
           path: m0-out
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: m1-zip
@@ -392,6 +441,11 @@ jobs:
           M0_RUN: "run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} | commit ${{ github.sha }} | runner ${{ inputs.runner || 'windows-2022' }} (${{ runner.os }} ${{ runner.arch }})"
         run: |
           windows/ci/report.sh | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Are all the checks green? (windows/ci/checks-green.sh)
+        id: green
+        if: always()
+        continue-on-error: true
+        run: windows/ci/checks-green.sh m0-out/status | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Assemble the artifact
         if: always()
         run: |
@@ -400,7 +454,7 @@ jobs:
           cp -r m0-out/logs m0-out/status m0-out/m1-run dist/ 2> /dev/null || true
           cp windows/pack/README-M1.txt dist/README.txt
           find dist -maxdepth 2 | head -40
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: verdandi-windows-m1

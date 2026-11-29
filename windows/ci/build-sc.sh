@@ -12,6 +12,8 @@ set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=windows/ci/lib.sh
 . "$HERE/lib.sh"
+# shellcheck source=windows/ci/pin-lib.sh
+. "$HERE/pin-lib.sh"
 SC_TAG="${SC_TAG:-Version-3.14.1}"
 WITH_ASIO="${WITH_ASIO:-0}"
 WORK="${WORK:-$PWD/m0-work}"
@@ -23,6 +25,7 @@ FFTW_DIR="${FFTW_DIR:-/c/Program Files/fftw}"
 fetch_source() {
     [ -d "$SRC/.git" ] || git clone -c core.autocrlf=false --depth 1 --branch "$SC_TAG" --recurse-submodules --shallow-submodules https://github.com/supercollider/supercollider.git "$SRC"
     git -C "$SRC" describe --tags
+    pin_commit "SuperCollider $SC_TAG" "$SRC" "$SC_COMMIT" || return 1
 }
 
 # Verdandi patches to SuperCollider (windows/patches): the Verdandi audio driver (M1: VERDANDI_NULL_AUDIO=1, scsynth runs without an audio device; M2: VERDANDI_BRIDGE=<name>, scsynth is clocked and fed by norns.exe through the audio bridge). the clone is made with autocrlf off so that the patch applies
@@ -50,6 +53,7 @@ install_fftw() {
     (
         cd "$FFTW_DIR" || exit 1
         curl -fL --retry 3 -o fftw.zip https://fftw.org/pub/fftw/fftw-3.3.5-dll64.zip || curl -fL --retry 3 -o fftw.zip ftp://ftp.fftw.org/pub/fftw/fftw-3.3.5-dll64.zip
+        pin_sha256 "fftw-3.3.5-dll64.zip" fftw.zip "$FFTW_SHA256" || exit 1
         7z x fftw.zip -y > /dev/null
         lib.exe /machine:x64 /def:libfftw3f-3.def
         find . -maxdepth 1 -type f -name "libfftw3f*"

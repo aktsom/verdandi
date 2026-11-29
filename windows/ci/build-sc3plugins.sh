@@ -7,6 +7,9 @@
 #   NAMAMP_URL     git URL of NamAmp (empty: skipped, the owner has to name the source)             NAMAMP_REF   (default branch)
 #   WORK, OUT      work folder and output folder
 set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=windows/ci/pin-lib.sh
+. "$HERE/pin-lib.sh"
 SC_TAG="${SC_TAG:-Version-3.14.1}"
 SC3P_TAG="${SC3P_TAG:-Version-3.13.0}"
 MIUGENS_REF="${MIUGENS_REF:-main}"
@@ -17,22 +20,25 @@ REPORT="$OUT/m7-report.txt"
 : > "$REPORT"
 say() { echo "$*" | tee -a "$REPORT"; }
 
-clone() { # url ref dir
-    [ -d "$3/.git" ] && return 0
-    git clone -c core.autocrlf=false --depth 1 --branch "$2" --recurse-submodules --shallow-submodules "$1" "$3" 2>&1 \
-        || git clone -c core.autocrlf=false --depth 1 --recurse-submodules --shallow-submodules "$1" "$3" 2>&1
+clone() { # url ref dir [commit]: M49: with a commit the clone must be exactly that commit (windows/ci/pins.env); a branch or tag that moved is fetched back to it
+    if [ ! -d "$3/.git" ]; then
+        git clone -c core.autocrlf=false --depth 1 --branch "$2" --recurse-submodules --shallow-submodules "$1" "$3" 2>&1 \
+            || git clone -c core.autocrlf=false --depth 1 --recurse-submodules --shallow-submodules "$1" "$3" 2>&1 \
+            || return 1
+    fi
+    if [ $# -ge 4 ]; then pin_commit "$1 $2" "$3" "$4" || return 1; fi
 }
 
 # the headers only: SuperCollider's plug-in interface (common/ and include/plugin_interface, include/server, include/common)
 SC_SRC="$WORK/sc-src"
-clone https://github.com/supercollider/supercollider.git "$SC_TAG" "$SC_SRC" > "$OUT/logs/clone-sc.log" 2>&1 || { say "FAIL: could not clone SuperCollider $SC_TAG"; exit 1; }
+clone https://github.com/supercollider/supercollider.git "$SC_TAG" "$SC_SRC" "$SC_COMMIT" > "$OUT/logs/clone-sc.log" 2>&1 || { say "FAIL: could not clone SuperCollider $SC_TAG"; exit 1; }
 
 # FFTW (single precision, the prebuilt DLL package with an import library made from its .def, as build-sc.sh does): several sc3-plugins directories need it
 FFTW_DIR="$WORK/fftw"
 mkdir -p "$FFTW_DIR"
 (
     cd "$FFTW_DIR" || exit 1
-    curl -fL --retry 3 -o fftw.zip https://fftw.org/pub/fftw/fftw-3.3.5-dll64.zip && 7z x fftw.zip -y > /dev/null && lib.exe /machine:x64 /def:libfftw3f-3.def > /dev/null
+    curl -fL --retry 3 -o fftw.zip https://fftw.org/pub/fftw/fftw-3.3.5-dll64.zip && pin_sha256 "fftw-3.3.5-dll64.zip" fftw.zip "$FFTW_SHA256" && 7z x fftw.zip -y > /dev/null && lib.exe /machine:x64 /def:libfftw3f-3.def > /dev/null
 ) > "$OUT/logs/fftw.log" 2>&1
 if [ -f "$FFTW_DIR/libfftw3f-3.lib" ]; then
     FFTW_ARGS=(-DFFTW3F_INCLUDE_DIR="$FFTW_DIR" -DFFTW3F_LIBRARY="$FFTW_DIR/libfftw3f-3.lib" -DFFTW3_INCLUDE_DIR="$FFTW_DIR" -DCMAKE_PREFIX_PATH="$FFTW_DIR")
@@ -119,7 +125,7 @@ finish_pack() {
 
 # ---- sc3-plugins: the class files of every directory that has them are copied beside the .scx files
 SC3P_SRC="$WORK/sc3-plugins"
-if clone https://github.com/supercollider/sc3-plugins.git "$SC3P_TAG" "$SC3P_SRC" > "$OUT/logs/clone-sc3p.log" 2>&1; then
+if clone https://github.com/supercollider/sc3-plugins.git "$SC3P_TAG" "$SC3P_SRC" "$SC3P_COMMIT" > "$OUT/logs/clone-sc3p.log" 2>&1; then
     git -C "$SC3P_SRC" describe --tags --always 2>/dev/null | tee -a "$REPORT"
     build_pack sc3-plugins "$SC3P_SRC" -DQUARKS=OFF
     dest="$OUT/seed/sc3-plugins"
@@ -147,7 +153,7 @@ fi
 
 # ---- mi-UGens (the class files are in sc/Classes of the repository, the sources of the plug-ins in projects/)
 MI_SRC="$WORK/mi-UGens"
-if clone https://github.com/v7b1/mi-UGens.git "$MIUGENS_REF" "$MI_SRC" > "$OUT/logs/clone-mi.log" 2>&1; then
+if clone https://github.com/v7b1/mi-UGens.git "$MIUGENS_REF" "$MI_SRC" "$MIUGENS_COMMIT" > "$OUT/logs/clone-mi.log" 2>&1; then
     # MiBraids links a libsamplerate that its source tree expects pre-built in projects/MiBraids/libsamplerate/build (Release, as a Visual Studio build puts it)
     if [ -f "$MI_SRC/projects/MiBraids/libsamplerate/CMakeLists.txt" ]; then
         say "== mi-UGens: libsamplerate for MiBraids"
@@ -184,7 +190,7 @@ fi
 # heal looks at .scx files only.
 PP_REF="${PORTEDPLUGINS_REF:-v0.4.6}"
 PP_SRC="$WORK/portedplugins"
-if clone https://github.com/madskjeldgaard/portedplugins.git "$PP_REF" "$PP_SRC" > "$OUT/logs/clone-portedplugins.log" 2>&1; then
+if clone https://github.com/madskjeldgaard/portedplugins.git "$PP_REF" "$PP_SRC" "$PORTEDPLUGINS_COMMIT" > "$OUT/logs/clone-portedplugins.log" 2>&1; then
     git -C "$PP_SRC" describe --tags --always 2> /dev/null | tee -a "$REPORT"
     # DaisySP (fetched by CMake; 13 of the plug-ins need it) uses M_E and M_PI, which MSVC only has with _USE_MATH_DEFINES (the first build failed there: adsr.cpp(86) C2065 'M_E'). CXXFLAGS of the environment is added to CMake's own defaults; written -D, not /D: Git Bash turns an argument that starts with a slash into a path (the configure then failed)
     CXXFLAGS="-D_USE_MATH_DEFINES" build_pack PortedPlugins "$PP_SRC" -DNATIVE=OFF

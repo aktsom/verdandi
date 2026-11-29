@@ -1,0 +1,140 @@
+# windows-update-pins (M49): the DELIBERATE way to take newer MSYS2 packages into the Windows build (docs/port/PINS.md). started by hand (Actions > windows-update-pins > Run workflow) on the branch linux-port.
+#   1. candidate-norns, candidate-asio: install the NEWEST UCRT64 packages the way the build did before it was pinned, and list them with the sha256 of their files
+#   2. merge: a candidate lock (windows/ci/merge-lock.py) and the list of what changed
+#   3. check: the whole windows-m1 workflow runs with the candidate lock (nothing is published)
+#   4. commit: only when every check of that run is green, the new lock is committed to linux-port, with the list of what changed in the message
+# nothing changes by accident: no other workflow takes newer packages, and a build with other packages than the lock stops (windows/ci/msys2-pin.sh).
+name: windows-update-pins
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-update-pins
+  cancel-in-progress: false
+
+jobs:
+  candidate-norns:
+    name: Newest packages of the norns job
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git base-devel
+      - name: Install the newest packages (as the build did before M49)
+        env:
+          DEPS_STEPS: packages
+        run: windows/ci/msys2-deps.sh
+      - name: List them with the sha256 of their files
+        run: |
+          windows/ci/msys2-pin.sh list | tee norns.list
+          echo "ImageVersion=${ImageVersion:-unknown}" > image.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pins-norns
+          path: |
+            norns.list
+            image.txt
+
+  candidate-asio:
+    name: Newest packages of the asio job
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git base-devel
+      - name: Install the newest gcc, cmake and ninja (the package files stay in pacman's cache)
+        run: pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+      - name: List them with the sha256 of their files
+        run: windows/ci/msys2-pin.sh list | tee asio.list
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pins-asio
+          path: asio.list
+
+  merge:
+    name: The candidate lock and what changed
+    needs: [candidate-norns, candidate-asio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.merge.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: pins-*
+          merge-multiple: true
+      - name: Merge
+        id: merge
+        run: |
+          set -eu
+          . image.txt
+          mkdir -p candidate
+          python3 windows/ci/merge-lock.py norns.list asio.list windows/ci/msys2-packages.lock candidate/msys2-packages.lock candidate/CHANGES.txt "$ImageVersion" | tee -a "$GITHUB_STEP_SUMMARY"
+          if cmp -s candidate/msys2-packages.lock windows/ci/msys2-packages.lock; then
+            echo "the newest packages are the pinned ones: nothing to update" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-lock
+          path: candidate
+
+  check:
+    name: The whole windows-m1 with the candidate lock
+    needs: [merge]
+    if: ${{ needs.merge.outputs.changed == 'true' }}
+    uses: ./.github/workflows/windows-m1.yml
+    with:
+      candidate_lock: candidate-lock
+
+  commit:
+    name: Commit the new lock (only when every check is green)
+    needs: [merge, check]
+    if: ${{ needs.merge.outputs.changed == 'true' && needs.check.result == 'success' && needs.check.outputs.green == 'true' && github.ref == 'refs/heads/linux-port' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: linux-port
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-lock
+          path: candidate
+      - name: Commit and push to linux-port
+        run: |
+          set -eu
+          cp candidate/msys2-packages.lock windows/ci/msys2-packages.lock
+          git config user.name "windows-update-pins"
+          git config user.email "actions@users.noreply.github.com"
+          git add windows/ci/msys2-packages.lock
+          {
+            echo "Windows build: take newer MSYS2 UCRT64 packages (windows-update-pins)"
+            echo
+            echo "The whole windows-m1 run with these packages was green: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            cat candidate/CHANGES.txt
+          } > candidate/message.txt
+          git commit -F candidate/message.txt
+          git push origin HEAD:linux-port
