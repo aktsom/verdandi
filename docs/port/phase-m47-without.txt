@@ -1,0 +1,27 @@
+M47 proof, without the keeper (what crone did before M47: crone_main links crone and softcut once at start and never looks again). The old code and "the new code with the keeper switched off"
+(CRONE_TEST_NO_KEEPER=1, a test hook that needs VERDANDI_TEST_HOOKS=1) are the same thing for these links; a run with the crone/src of the M44 commit built and used instead did not finish within the time limit.
+
+== 1. the owner's case: softcut's JACK client is made 3 s after the first link attempt (CRONE_TEST_SOFTCUT_LATE_MS=3000); the first attempt fails ("Client::connect(): port failed", as in the owner's norns.log) ==
+test "audio:softcut's ports come late (the first link attempt fails): the keeper links all four softcut ports by itself", keeper off:
+FAIL  audio:softcut's ports come late (the first link attempt fails): the keeper links all four softcut ports by itself (log: tail below)
+        softcut:output_1 is not linked to crone:input_3
+        softcut:output_2 is not linked to crone:input_4
+        crone:output_3 is not linked to softcut:input_1
+        crone:output_4 is not linked to softcut:input_2
+        no log line for the link made after the first attempt failed
+Terminated
+
+(read: nothing links softcut:output_1/2 to crone:input_3/4 or crone:output_3/4 to softcut:input_1/2 for good: the owner's pw-link -l, and no line in the log.)
+With the keeper (the code as it is) the same test passes: all four links are there 9 s after the start and the log says "crone: linked softcut:output_1 to crone:input_3" and so on.
+
+== 2. a link taken away afterwards ==
+test "audio:softcut is linked to crone after the start, and a link taken away comes back (logged with the port names)", keeper off (the links of crone_main are there at the start, then jack_disconnect takes them away):
+FAIL  audio:softcut is linked to crone after the start, and a link taken away comes back (logged with the port names) (log: tail below)
+        back2: softcut:output_2 is not linked to crone:input_4
+        back2: crone:output_3 is not linked to softcut:input_1
+        no log line for the link softcut:output_1 to crone:input_3 at the start
+        no log line when softcut:output_1 to crone:input_3 was made again
+        no log line when crone:output_3 to softcut:input_1 was made again
+Terminated
+
+(the first lines of the list are cut by the runner's tail of the output: every 'back' and 'back2' check fails, and the log lines 'is there' and 'linked again' are missing.)

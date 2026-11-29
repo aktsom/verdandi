@@ -889,3 +889,8 @@ Cannot be tested here: a real USB grid, cheat codes 2, your window manager.
 
 ## M46: the right mouse button on a virtual grid key
 - [ ] Open the virtual grid. Look for the line "Shift = hold    Ctrl = chord    Right click = latch" under the keys. Right click a key: the lit pad on the script's side shows it down and it stays down after you let go; right click it again: it lets go. Latch two keys that way (a hand-made chord), then click one of them with the left button: it lets go.
+
+## M47: softcut sound after every start (laptop, PipeWire)
+- [ ] Start Verdandi from the menu entry, open mlre, load a sample, play it: it is audible with no manual pw-link. Then `pw-link -l | grep -A1 'softcut\|crone:input'`: look for softcut:output_1 -> crone:input_3 and softcut:output_2 -> crone:input_4 (and crone:output_3/4 -> softcut:input_1/2). `grep 'crone: ' ~/Verdandi/logs/norns.log`: look for "link softcut:output_1 to crone:input_3 is there" (made at the start) or "linked softcut:output_1 to crone:input_3" (made by the keeper after the first attempt failed: then the log also has "Client::connect(): port failed" above it). Repeat after two restarts.
+- [ ] Take a link away by hand while a loop plays (`pw-link -d softcut:output_1 crone:input_3`): within a second it is back and the log says "linked again ... (it was gone)".
+- [ ] The card capture: `pw-link -l | grep crone:input_1`. In MIC mode the card's capture should be linked to crone:input_1/2; if it is not, send the AUDIO page's input setting (MIC, SYS or OFF) and the `app_audio:` and `crone: input` lines of norns.log.
