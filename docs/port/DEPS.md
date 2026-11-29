@@ -12,6 +12,7 @@ dependencies beyond what upstream norns and the macOS port already use; this lis
 | supercollider-server, -language 3.13 | scsynth, sclang | GPL-3.0+ |
 | sc3-plugins | UGens | GPL-2.0+ |
 | SDL2 | window (upstream `screen:sdl`) | zlib |
+| SDL3 (Windows package: MSYS2's SDL2 is sdl2-compat, which loads SDL3.dll at run time; M48) | window, under sdl2-compat | zlib |
 | cairo | drawing | LGPL-2.1 or MPL-1.1 |
 | liblo | OSC | LGPL-2.1+ |
 | nng 1.7 | sidecar IPC | MIT |

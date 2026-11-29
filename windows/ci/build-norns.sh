@@ -10,6 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib.sh"
 REPO="$(cd "$HERE/../.." && pwd)"
 PREFIX="${PREFIX:-$PWD/m0-work/prefix}"
+# shellcheck source=windows/ci/collect-sdl3.sh
+. "$HERE/collect-sdl3.sh"
 OUT="${OUT:-$PWD/m1-norns}"
 BLD="${BLD:-$REPO/build/win}"
 export PATH="$PREFIX/bin:$PATH"
@@ -56,6 +58,8 @@ collect() {
     while read -r dll; do
         [ -f "$dll" ] && cp -u "$dll" "$OUT/" && n=$((n + 1))
     done < <(ldd "$BLD/norns.exe" | awk '/=> \// { print $3 }' | grep -i -E '^/(ucrt64|mingw64|usr)/' | sort -u)
+    # M48: SDL2.dll may be sdl2-compat, which loads SDL3.dll at run time (ldd does not list it): windows/ci/collect-sdl3.sh
+    collect_sdl3 "$OUT" || return 1
     echo "copied $n DLLs:"
     find "$OUT" -maxdepth 1 -name '*.dll' | sort
     # M48: sizes and the versions of the packages they came from, so that two runs of the same source can be compared (windows-m1 failed on the code of a green build when MSYS2 had new packages: the folder was 0.8 MB smaller)

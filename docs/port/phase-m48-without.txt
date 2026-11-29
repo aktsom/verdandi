@@ -14,3 +14,18 @@ What the Windows CI logs showed (the facts behind it; the logs of the runs 46054
 - green headless job: 93 min (19:15 to 20:48); red: killed by the step limit of 100 min. green ASIO job: 17 min; red: killed by the limit of 75 min.
 - green norns.log: "Verdandi Windows build ...", "audio: PortAudio is ...", "audio bridge: ... ready"; the launcher says "the audio bridge of norns.exe is ready after 300 ms". red norns.log: only the two ws-wrapper lines, nothing from norns.exe; "norns.exe has not made its audio bridge within 30 s".
 - the artifacts of green run 46018183853 and red run 46202451494, same source: every artifact has the same size (maiden, tools, SuperCollider, ASIO DLL, plug-in packs) except m1-norns-bin (norns.exe and its DLLs): 11,511,159 bytes green, 10,663,097 red, 848,062 smaller; the zip is 800,913 bytes smaller. the build job installs the newest MSYS2 packages every run (the PortAudio job's log lists them: expat 2.10.0 -> 2.11.0, libffi 3.8.1 -> 3.8.2, zstd 1.5.7 -> 1.6.0, ca-certificates 20260816 -> 20261123; the norns job installs its packages silently, so its list is not in the log).
+
+== The cause, from the CI (run 46288251113, the preflight's view of norns.exe) ==
+--- the windows of norns.exe:
+window class=#32770 visible=True title=[Error]
+    child class=Button text=[OK]
+    child class=Static text=[Failed loading SDL3 library.]
+and the stack of its main thread: win32u!NtUserWaitMessage <- USER32!SoftModalMessageBox <- USER32!MessageBoxA <- SDL2+0x1299c.
+The packages of the norns build (pacman -Q, printed by the build since M48): mingw-w64-ucrt-x86_64-sdl2-compat 2.32.74-5, mingw-w64-ucrt-x86_64-sdl3 3.4.20-1.
+The DLLs of the zip (list of the red run): SDL2.dll 380,874 bytes, and no SDL3.dll in the list.
+
+== windows_sdl3_test.sh against the files of before M48 (no windows/ci/collect-sdl3.sh) ==
+FAIL windows/ci/collect-sdl3.sh has collect_sdl3
+FAIL build-norns.sh calls collect_sdl3
+windows_sdl3_test: 2 failed
+(with the change: all passed)
