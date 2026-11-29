@@ -47,6 +47,38 @@ foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) {
     "--- its threads by state and wait reason"
     $p.Threads | Group-Object ThreadState, WaitReason | Select-Object Count, Name | Format-Table -AutoSize | Out-String -Width 200
 }
+"--- the windows of norns.exe (a message box that waits for a click shows its title and text here)"
+Add-Type -TypeDefinition @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public class VerdandiWin {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    public static List<string> Of(int pid) {
+        var r = new List<string>();
+        EnumWindows((h, l) => {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != (uint)pid) return true;
+            var t = new StringBuilder(512); var c = new StringBuilder(128);
+            GetWindowText(h, t, 512); GetClassName(h, c, 128);
+            r.Add("window class=" + c + " visible=" + IsWindowVisible(h) + " title=[" + t + "]");
+            EnumChildWindows(h, (ch, l2) => {
+                var ct = new StringBuilder(2048); var cc = new StringBuilder(128);
+                GetWindowText(ch, ct, 2048); GetClassName(ch, cc, 128);
+                r.Add("    child class=" + cc + " text=[" + ct + "]");
+                return true;
+            }, IntPtr.Zero);
+            return true;
+        }, IntPtr.Zero);
+        return r;
+    }
+}
+'@
+foreach ($p in @(Get-Process -Name norns -ErrorAction SilentlyContinue)) { "norns.exe $($p.Id):"; [VerdandiWin]::Of($p.Id) }
 "--- services that a font or audio call may wait for"
 Get-Service -Name FontCache, 'FontCache3.0.0.0', Audiosrv, AudioEndpointBuilder, Themes -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType -AutoSize | Out-String -Width 200
 "--- Windows Application event log of the last 5 minutes: errors, and anything about error reporting or hangs"
