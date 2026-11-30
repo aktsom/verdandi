@@ -6,6 +6,9 @@
 
 #include "device.h"
 #include "device_list.h"
+#ifdef NORNS_LINUX_DESKTOP
+#include "../platform/common/vgrid_features.h" // VGRID_SWITCH (M50)
+#endif
 #include "device_midi.h"
 #include "events.h"
 #ifdef NORNS_LINUX_DESKTOP
@@ -574,7 +577,7 @@ bool dev_list_has_monome(struct dev_monome *md) {
     return found;
 }
 
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_SWITCH
 // M45: the real grid that Lua says takes part in the copy of the LEDs (core/grid.lua publish_peer): the one that is in slot 1, or, while the virtual grid is on, the one it pushed out of slot 1. none: no copy
 static char grid_peer_path[512];
 void dev_list_grid_peer_set(const char *path) {

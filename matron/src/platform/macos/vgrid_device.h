@@ -15,6 +15,9 @@
 #include <stdint.h>
 
 #include "vgrid_proto.h"
+#ifdef NORNS_LINUX_DESKTOP
+#include "../common/vgrid_features.h" // VGRID_WINDOW (M50)
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,7 +40,7 @@ extern void vgrid_unlink(vgrid_device_t *g);
 // a key went down (1) or up (0)
 extern void vgrid_key(vgrid_device_t *g, int x, int y, int down);
 
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_WINDOW
 // M43: several keys go down (1) or up (0) in ONE write to the device: xy is n pairs of x, y. a script that reads a gesture from keys that go down at nearly the same moment gets them in one go
 extern void vgrid_key_batch(vgrid_device_t *g, const uint8_t (*xy)[2], int n, int down);
 #endif

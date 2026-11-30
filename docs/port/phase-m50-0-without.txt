@@ -1,0 +1,139 @@
+# (the first lines of the old tree's run of the new guard test; the old tree has no vgrid_features.h and still uses VGRID_ROTATE)
+
+FAIL: matron/src/platform/common/vgrid_features.h is missing
+grep: matron/src/platform/common/vgrid_features.h: No such file or directory
+FAIL: VGRID_WINDOW / VGRID_SWITCH are not behind the Linux desktop guard
+matron/src/platform/macos/sdl_bridge.cc:128:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1436:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1443:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1473:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1520:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1664:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1747:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1760:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1772:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1789:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1798:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1833:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1840:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1878:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1939:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:1957:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:2000:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:2043:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:4565:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:4652:#ifdef VGRID_ROTATE
+matron/src/platform/macos/sdl_bridge.cc:4710:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:10:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:24:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:46:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:68:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:95:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:105:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:191:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:208:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:213:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:255:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:286:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.c:346:#ifdef VGRID_ROTATE
+matron/src/platform/macos/vgrid_skin.h:27:#define VGRID_ROTATE 1
+matron/src/platform/macos/vgrid_skin.h:56:#ifdef VGRID_ROTATE
+FAIL: the old name VGRID_ROTATE is still used
+FAIL: matron/src/platform/macos/vgrid_device.c has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/platform/macos/vgrid_device.h has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/platform/macos/sdl_bridge.h has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/platform/macos/vgrid_skin.h has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/weaver.cc has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/device/device_monome.cc has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+FAIL: matron/src/device/device_monome.h has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid
+ok   sdl_bridge.cc has the old guard only in its 3 places about the capture folder
+matron/src/platform/macos/sdl_bridge.cc:1751:             if (dev_list_grid_peer(other, sizeof other)) {
+matron/src/platform/macos/sdl_bridge.cc:1752:                 dev_list_grid_copy_leds(vgrid_path(vgrid), other);
+matron/src/platform/macos/sdl_bridge.cc:1802:         if (dev_list_grid_peer(other, sizeof other)) {
+matron/src/platform/macos/sdl_bridge.cc:1803:             dev_list_grid_copy_leds(other, vgrid_path(vgrid));
+matron/src/platform/macos/sdl_bridge.cc:2050: int sdl_bridge_test_fake_grid(int on) {
+matron/src/platform/macos/sdl_bridge.cc:2067: int sdl_bridge_test_vgrid_leds(char *out, size_t n) {
+matron/src/platform/macos/sdl_bridge.cc:2088: void sdl_bridge_test_fake_grid_key(int x, int y, int down) {
+matron/src/platform/macos/sdl_bridge.cc:2094: int sdl_bridge_test_fake_grid_leds(char *out, size_t n) {
+FAIL: matron/src/platform/macos/sdl_bridge.cc uses the switch outside VGRID_SWITCH
+matron/src/weaver.cc:342: static int _grid_peer(lua_State *l);
+matron/src/weaver.cc:344: static int _test_fake_grid(lua_State *l);
+matron/src/weaver.cc:345: static int _test_fake_grid_key(lua_State *l);
+matron/src/weaver.cc:346: static int _test_fake_grid_leds(lua_State *l);
+matron/src/weaver.cc:347: static int _test_vgrid_leds(lua_State *l);
+matron/src/weaver.cc:634:         lua_register_norns("test_fake_grid", &_test_fake_grid); // M43, tests only: a second grid listed like a real one
+matron/src/weaver.cc:635:         lua_register_norns("test_fake_grid_key", &_test_fake_grid_key);
+matron/src/weaver.cc:636:         lua_register_norns("test_fake_grid_leds", &_test_fake_grid_leds);
+matron/src/weaver.cc:637:         lua_register_norns("test_vgrid_leds", &_test_vgrid_leds);
+matron/src/weaver.cc:4035: int _grid_peer(lua_State *l) {
+matron/src/weaver.cc:4039:         dev_list_grid_peer_set(md != NULL ? md->dev.path : NULL);
+matron/src/weaver.cc:4041:         dev_list_grid_peer_set(NULL);
+matron/src/weaver.cc:4047: int _test_fake_grid(lua_State *l) {
+matron/src/weaver.cc:4048:     lua_pushboolean(l, sdl_bridge_test_fake_grid(lua_toboolean(l, 1)));
+matron/src/weaver.cc:4052: int _test_fake_grid_key(lua_State *l) {
+matron/src/weaver.cc:4053:     sdl_bridge_test_fake_grid_key((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), lua_toboolean(l, 3));
+matron/src/weaver.cc:4057: int _test_fake_grid_leds(lua_State *l) {
+matron/src/weaver.cc:4059:     int n = sdl_bridge_test_fake_grid_leds(out, sizeof out);
+matron/src/weaver.cc:4066: int _test_vgrid_leds(lua_State *l) {
+matron/src/weaver.cc:4068:     int n = sdl_bridge_test_vgrid_leds(out, sizeof out);
+FAIL: matron/src/weaver.cc uses the switch outside VGRID_SWITCH
+matron/src/platform/macos/vgrid_skin.c:47:     vgv_screen_dims(rot, cols, rows, &scols, &srows);
+matron/src/platform/macos/vgrid_skin.c:69: void vgrid_skin_units_rot(int cols, int rows, int rot, int *w, int *h) {
+matron/src/platform/macos/vgrid_skin.c:71:     vgv_screen_dims(rot, cols, rows, &sc, &sr);
+matron/src/platform/macos/vgrid_skin.c:75: void vgrid_skin_geom_rot(int w, int h, int cols, int rows, int rot, vgrid_geom_t *g) {
+matron/src/platform/macos/vgrid_skin.c:97:     vgv_to_device(g->rot, g->cols, g->rows, c, r, &c, &r);
+matron/src/platform/macos/vgrid_skin.c:192:                 vgv_to_screen(g->rot, g->cols, g->rows, c, r, &sc, &sr); // the device key is drawn where the turned plate has it
+matron/src/platform/macos/vgrid_skin.c:209:             vgv_to_screen(g->rot, g->cols, g->rows, c, r, &sc, &sr);
+matron/src/platform/macos/vgrid_skin.c:266:             if (held[r][c] & VGRID_HELD_PENDING) {
+FAIL: matron/src/platform/macos/vgrid_skin.c uses the new names outside VGRID_WINDOW
+matron/src/platform/macos/sdl_bridge.cc:1445: static int grid_rot = 0;
+matron/src/platform/macos/sdl_bridge.cc:1447: static vgv_t grid_multi;
+matron/src/platform/macos/sdl_bridge.cc:1474:     if (resized || grid_geom.cols != cols || grid_geom.rows != rows || grid_geom.rot != grid_rot) {
+matron/src/platform/macos/sdl_bridge.cc:1475:         vgrid_skin_geom_rot(grid_pane.w, grid_pane.h, cols, rows, grid_rot, &grid_geom);
+matron/src/platform/macos/sdl_bridge.cc:1530:     grid_rot = vgv_load_rot(path);
+matron/src/platform/macos/sdl_bridge.cc:1537:     if (vgv_save_rot(path, grid_rot) != 0) {
+matron/src/platform/macos/sdl_bridge.cc:1546:             if (vgv_is_pending(&grid_multi, c, r)) {
+matron/src/platform/macos/sdl_bridge.cc:1547:                 grid_held[r][c] |= VGRID_HELD_PENDING;
+matron/src/platform/macos/sdl_bridge.cc:1549:                 grid_held[r][c] &= ~VGRID_HELD_PENDING;
+matron/src/platform/macos/sdl_bridge.cc:1551:             if (vgv_is_staged(&grid_multi, c, r)) {
+matron/src/platform/macos/sdl_bridge.cc:1565: static void grid_do(const vgv_act_t *acts, int n) {
+matron/src/platform/macos/sdl_bridge.cc:1642:     vgv_act_t acts[VGV_MAXACT];
+matron/src/platform/macos/sdl_bridge.cc:1643:     int n = vgv_fire_release(&grid_multi, acts);
+matron/src/platform/macos/sdl_bridge.cc:1668: static void grid_rotate(void) {
+matron/src/platform/macos/sdl_bridge.cc:1669:     grid_rot = (grid_rot + 1) & 3;
+matron/src/platform/macos/sdl_bridge.cc:1671:     vgv_rotation_changed(&grid_multi);
+matron/src/platform/macos/sdl_bridge.cc:1675:         vgrid_skin_units_rot(cols, rows, grid_rot, &uw, &uh);
+matron/src/platform/macos/sdl_bridge.cc:1761:         vgv_device_gone(&grid_multi); // pending keys were never sent and held ones go with the device: nothing to send
+matron/src/platform/macos/sdl_bridge.cc:1775:         vgv_reset(&grid_multi);
+matron/src/platform/macos/sdl_bridge.cc:1790:     vgrid_skin_units_rot(cols, rows, grid_rot, &uw, &uh);
+matron/src/platform/macos/sdl_bridge.cc:1848:                 grid_rotate();
+matron/src/platform/macos/sdl_bridge.cc:1881:         vgv_act_t acts[VGV_MAXACT];
+matron/src/platform/macos/sdl_bridge.cc:1883:         if (b->type == SDL_MOUSEBUTTONDOWN && grid_mouse_c < 0 && hit && (ctrl || grid_multi.ctrl)) {
+matron/src/platform/macos/sdl_bridge.cc:1886:             int n = vgv_ctrl_click(&grid_multi, c, r, ctrl, acts, &consumed);
+matron/src/platform/macos/sdl_bridge.cc:1892:             int n = vgv_ctrl_mouse_up(&grid_multi, acts);
+matron/src/platform/macos/sdl_bridge.cc:1898:             int n = vgv_ctrl(&grid_multi, ctrl, acts);
+matron/src/platform/macos/sdl_bridge.cc:1907:                 int n = vgv_mouse_down(&grid_multi, c, r, shift_now, acts, &consumed);
+matron/src/platform/macos/sdl_bridge.cc:1915:                 grid_do(acts, vgv_shift(&grid_multi, shift_now, acts));
+matron/src/platform/macos/sdl_bridge.cc:1919:             int n = vgv_mouse_up(&grid_multi, acts);
+matron/src/platform/macos/sdl_bridge.cc:1960:     vgv_act_t acts[VGV_MAXACT];
+matron/src/platform/macos/sdl_bridge.cc:1963:             int n = vgv_shift(&grid_multi, (SDL_GetModState() & KMOD_SHIFT) != 0, acts);
+matron/src/platform/macos/sdl_bridge.cc:1972:             int n = vgv_ctrl(&grid_multi, (SDL_GetModState() & KMOD_CTRL) != 0, acts);
+matron/src/platform/macos/sdl_bridge.cc:1980:         int n = vgv_esc(&grid_multi, acts, &used);
+matron/src/platform/macos/sdl_bridge.cc:1992:     vgv_focus_lost(&grid_multi);
+matron/src/platform/macos/sdl_bridge.cc:2002:         vgv_act_t acts[VGV_MAXACT];
+matron/src/platform/macos/sdl_bridge.cc:2003:         int n = vgv_shift(&grid_multi, (SDL_GetModState() & KMOD_SHIFT) != 0, acts);
+matron/src/platform/macos/sdl_bridge.cc:2008:         n = vgv_ctrl(&grid_multi, (SDL_GetModState() & KMOD_CTRL) != 0, acts);
+matron/src/platform/macos/sdl_bridge.cc:2014:         if (grid_key_at(m->x, m->y, &c, &r) && vgv_ctrl_motion(&grid_multi, c, r)) {
+matron/src/platform/macos/sdl_bridge.cc:2018:         if (grid_multi.mouse_ctrl) {
+matron/src/platform/macos/sdl_bridge.cc:2022:         if (grid_key_at(m->x, m->y, &c, &r) && vgv_motion(&grid_multi, c, r)) {
+matron/src/platform/macos/sdl_bridge.cc:2026:         if (grid_multi.mouse) {
+FAIL: matron/src/platform/macos/sdl_bridge.cc uses the new names outside VGRID_WINDOW
+ok   the Windows virtual grid is still switched off
+ok   vgrid_device_win.c has no uncommitted change
+vgrid_view_guard_test: failed
+exit=1
+ok   (a) the files of the virtual grid compile with neither
+ok   (b) the files of the virtual grid compile with the window without the switch
+ok   (c) the files of the virtual grid compile with both
+vgrid_no_rotate_build_test: all passed
+exit=0

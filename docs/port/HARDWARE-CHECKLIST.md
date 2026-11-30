@@ -902,3 +902,19 @@ Cannot be tested here: a real USB grid, cheat codes 2, your window manager.
 ## M49: the pinned Windows build (it is the same program as 0.10.22 ec36352)
 - [ ] Download the new `windows-latest` zip, start Verdandi.exe, play a sound. Look for: the same as ec36352 (window, sound, `SDL3.dll` in the folder). Nothing else changed in the program.
 - [ ] (once, when you want to try it) Actions > windows-update-pins > Run workflow on linux-port: it takes about 3 hours; it ends with "nothing to update" or with a commit of a new lock on linux-port that lists the changed packages, only when the whole windows-m1 was green with them.
+
+## M50: the virtual grid on Windows (stages; the plan is `phase-m50-windows-virtual-grid-plan.md`)
+Test setup the owner named for every stage: **a real 128 and a real 256 grid together with the virtual one, and a mod like sidvagn that takes the grid in slot 2.** (More, such as a high-DPI screen, when the owner says so.)
+
+**Stage 0 (the guards get two names; no change in the program):**
+- [ ] Download the new `windows-latest` zip, start Verdandi.exe, play a sound. Look for: the same as 0.10.22 ec36352 (window, sound, `SDL3.dll` in the folder). Open the GRID button: the toast still says the virtual grid is not on Windows yet (it is still off). With your real 128 and 256 connected, both still work as before. Nothing else should change.
+
+**Stage 1 (device and protocol; the window as the Mac has it):**
+- [ ] With the real 128 and 256 connected: press GRID (or F6): a window with the keys and the 64 / 128 / 256 buttons opens; SYSTEM > DEVICES > GRID lists "virtual grid" next to your two real grids. Load a grid script: its LEDs show in the window; click keys: the script reacts. Change the size, close, start again: the size is remembered. Your real grids still work.
+- [ ] With sidvagn (or another mod that takes the grid in slot 2) active: it behaves as before (stage 3 changes who gets which slot).
+
+**Stage 2 (window features):** ROTATE (and its memory after a restart), Shift hold, Ctrl chord, right click latch, Esc and clicking another window frees the keys, the hint line, the first click on a window that has lost focus registers. Repeat with the real 128 and 256 connected. Tell me if the first click is lost (then the fallback is built).
+
+**Stage 3 (switching):** with real grids in slots 1 and 2 and sidvagn on slot 2: open the virtual grid: it takes slot 1, the real grids keep their slots (the one in slot 1 moves to the first free slot and returns when you close the virtual grid), the script's picture is on the active grid, no stuck keys; unplug and replug a real grid; restart with the virtual grid open: the saved settings are not changed.
+
+**Stage 4 (virtual grid in any slot, also on Linux):** set the slot to 2 in PARAMS: sidvagn gets the virtual grid; slot 1 and your real grids are untouched; close it: everything is back.

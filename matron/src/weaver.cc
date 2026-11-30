@@ -67,6 +67,7 @@
 #include "platform/macos/open_url.h"
 #include "platform/macos/sdl_bridge.h"
 #ifdef NORNS_LINUX_DESKTOP
+#include "platform/common/vgrid_features.h" // VGRID_SWITCH (M50)
 #include "crone_main.h"
 #include "platform/linux/aseq_out.h"
 #include "platform/linux/input_route.h"
@@ -337,8 +338,8 @@ static int _ext_sync(lua_State *l);
 static int _ext_legacy_list(lua_State *l);
 static int _ext_legacy_remove(lua_State *l);
 static int _ext_test_drop(lua_State *l);
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_SWITCH
+#ifdef VGRID_SWITCH
 static int _grid_peer(lua_State *l);
 #endif
 static int _test_fake_grid(lua_State *l);
@@ -625,12 +626,12 @@ void w_init(void) {
     lua_register_norns("ext_sync", &_ext_sync);
     lua_register_norns("ext_legacy_list", &_ext_legacy_list);     // M27: the links the old Import made in dust/audio/mac
     lua_register_norns("ext_legacy_remove", &_ext_legacy_remove);
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_SWITCH
     lua_register_norns("grid_peer", &_grid_peer); // M45 (Linux desktop only): the real grid that takes part in the copy of the LEDs (core/grid.lua)
 #endif
     if (getenv("VERDANDI_TEST_HOOKS") != NULL) {
         lua_register_norns("test_drop", &_ext_test_drop); // tests only: a drop on the window without a mouse
-#ifndef NORNS_WINDOWS
+#ifdef VGRID_SWITCH
         lua_register_norns("test_fake_grid", &_test_fake_grid); // M43, tests only: a second grid listed like a real one
         lua_register_norns("test_fake_grid_key", &_test_fake_grid_key);
         lua_register_norns("test_fake_grid_leds", &_test_fake_grid_leds);
@@ -4029,8 +4030,8 @@ int _ext_sync(lua_State *l) {
     return 1;
 }
 
-#ifndef NORNS_WINDOWS
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_SWITCH
+#ifdef VGRID_SWITCH
 /* M45: _norns.grid_peer(dev or nil): the real grid that takes part in the copy of the LEDs at a switch between it and the virtual grid (docs/port/phase-m45.md) */
 int _grid_peer(lua_State *l) {
     lua_check_num_args(1);

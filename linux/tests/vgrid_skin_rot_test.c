@@ -12,10 +12,10 @@
 #include <string.h>
 
 #include "vgrid_skin.h"
-#if defined(EXPECT_ROTATE) && !defined(VGRID_ROTATE)
-#error "the Linux desktop build has no ROTATE (VGRID_ROTATE is not defined by vgrid_skin.h)"
+#if defined(EXPECT_ROTATE) && !defined(VGRID_WINDOW)
+#error "the Linux desktop build has no ROTATE (VGRID_WINDOW is not defined by vgrid_skin.h)"
 #endif
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 #include "../linux/vgrid_view.h"
 #endif
 
@@ -39,7 +39,7 @@ typedef struct {
 
 static void render(img_t *im, int size, int rot, const uint8_t level[VGRID_MAX][VGRID_MAX], const uint8_t held[VGRID_MAX][VGRID_MAX]) {
     int cols = vgrid_sizes[size][0], rows = vgrid_sizes[size][1];
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     vgrid_skin_units_rot(cols, rows, rot, &im->w, &im->h);
 #else
     (void)rot;
@@ -47,7 +47,7 @@ static void render(img_t *im, int size, int rot, const uint8_t level[VGRID_MAX][
 #endif
     im->sf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, im->w, im->h);
     cairo_t *cr = cairo_create(im->sf);
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     vgrid_skin_geom_rot(im->w, im->h, cols, rows, rot, &im->g);
 #else
     vgrid_skin_geom(im->w, im->h, cols, rows, &im->g);
@@ -57,7 +57,7 @@ static void render(img_t *im, int size, int rot, const uint8_t level[VGRID_MAX][
     cairo_surface_flush(im->sf);
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 static void px(const img_t *im, double x, double y, int *r, int *g, int *b) {
     unsigned char *d = cairo_image_surface_get_data(im->sf);
     int st = cairo_image_surface_get_stride(im->sf);
@@ -96,7 +96,7 @@ static void test_old_picture(void) {
     }
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // the centre of the drawn key (sc, sr) in image pixels at one pixel per unit
 static void key_centre(int sc, int sr, double *x, double *y) {
     *x = MARGIN + EDGE + sc * PITCH + KEY / 2;
@@ -263,7 +263,7 @@ static void test_mac(void) {
 }
 #endif
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // M46: the hint line says all three ways to hold keys (Shift, Ctrl and the right button, which latches) and fits under the smallest grid (64 keys)
 static void test_hint(void) {
     CHECK(strstr(VGRID_HINT, "Shift") != NULL && strstr(VGRID_HINT, "Ctrl") != NULL, "the hint names Shift and Ctrl");
@@ -284,7 +284,7 @@ static void test_hint(void) {
 
 int main(void) {
     test_old_picture();
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     test_geometry();
     test_drawing();
     test_hint();
@@ -296,7 +296,7 @@ int main(void) {
         return 1;
     }
     printf("vgrid_skin_rot_test: all passed (%s)\n",
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
            "Linux desktop build"
 #else
            "the build the Mac compiles"

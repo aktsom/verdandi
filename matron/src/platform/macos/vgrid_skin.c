@@ -7,7 +7,7 @@
 #include <stdio.h>
 
 #include "vgrid_skin.h"
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 #include "../linux/vgrid_view.h"
 #endif
 
@@ -21,7 +21,7 @@ const int vgrid_sizes[4][2] = {{0, 0}, {8, 8}, {16, 8}, {16, 16}};
 #define SW_W 64.0
 #define SW_H 26.0
 #define SW_GAP 8.0
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 #define SW_N 4         // 64, 128, 256 and ROTATE
 #define SW_ROT_W 88.0  // ROTATE shows "ROT 270": wider than the size buttons
 #else
@@ -43,7 +43,7 @@ void vgrid_skin_units(int cols, int rows, int *w, int *h) {
 
 static void geom_set(int w, int h, int cols, int rows, int rot, vgrid_geom_t *g) {
     int scols = cols, srows = rows;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     vgv_screen_dims(rot, cols, rows, &scols, &srows);
 #else
     rot = 0;
@@ -65,7 +65,7 @@ void vgrid_skin_geom(int w, int h, int cols, int rows, vgrid_geom_t *g) {
     geom_set(w, h, cols, rows, 0, g);
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 void vgrid_skin_units_rot(int cols, int rows, int rot, int *w, int *h) {
     int sc, sr;
     vgv_screen_dims(rot, cols, rows, &sc, &sr);
@@ -92,7 +92,7 @@ int vgrid_skin_hit(const vgrid_geom_t *g, double x, double y, int *col, int *row
     if (ux < 0 || uy < 0 || c >= g->scols || r >= g->srows) {
         return 0;
     }
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     // c, r is the drawn key: the device key under it
     vgv_to_device(g->rot, g->cols, g->rows, c, r, &c, &r);
 #endif
@@ -102,7 +102,7 @@ int vgrid_skin_hit(const vgrid_geom_t *g, double x, double y, int *col, int *row
 }
 
 static double switch_w(int i) {
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     if (i == 4) {
         return SW_ROT_W;
     }
@@ -188,7 +188,7 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
             double l = level[r][c] / 15.0 * scale;
             if (l > 0) {
                 int sc = c, sr = r;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
                 vgv_to_screen(g->rot, g->cols, g->rows, c, r, &sc, &sr); // the device key is drawn where the turned plate has it
 #endif
                 double cx = key_x(sc) + KEY / 2, cy = key_y(sr) + KEY / 2;
@@ -205,12 +205,12 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
     for (int r = 0; r < g->rows; r++) {
         for (int c = 0; c < g->cols; c++) {
             int sc = c, sr = r;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
             vgv_to_screen(g->rot, g->cols, g->rows, c, r, &sc, &sr);
 #endif
             double x = key_x(sc), y = key_y(sr);
             double l = level[r][c] / 15.0 * scale;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
             int down = (held[r][c] & (VGRID_HELD_MOUSE | VGRID_HELD_FIRE)) != 0;
 #else
             int down = (held[r][c] & VGRID_HELD_MOUSE) != 0;
@@ -252,7 +252,7 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
                 cairo_set_source_rgba(cr, 0.95, 0.55, 0.12, 0.95);
                 cairo_stroke(cr);
             }
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
             if (held[r][c] & VGRID_HELD_STAGED) {
                 // M43: staged with Ctrl: a dashed blue outline (not the white of Shift, not the orange of a latch)
                 static const double dash[2] = {5.0, 3.0};
@@ -283,7 +283,7 @@ static void draw_switch(cairo_t *cr, const vgrid_geom_t *g, int size) {
         double bw = switch_w(i);
         int on = i == size;
         const char *label = labels[i < 4 ? i : 0];
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
         char rotlabel[16];
         if (i == 4) {
             snprintf(rotlabel, sizeof rotlabel, "ROT %d", (g->rot & 3) * 90);
@@ -343,7 +343,7 @@ void vgrid_skin_draw(cairo_t *cr, const vgrid_geom_t *g, int w, int h,
     draw_plate(cr, g);
     draw_keys(cr, g, level, intensity, held);
     draw_switch(cr, g, size);
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     {
         // M43/M46: the two modifiers and the right button, one small line in the bottom margin
         const char *hint = VGRID_HINT;

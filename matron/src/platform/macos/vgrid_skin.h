@@ -23,8 +23,10 @@ extern "C" {
 // the Linux desktop's extras (docs/port/phase-m41.md): the ROTATE button next to the size buttons and the white outline of a key that is pending for shift multi-press. not in the macOS
 // build (this file is shared with it) and not in the Windows build (the virtual grid is off there)
 // (VGRID_TEST_NO_ROTATE: a test builds the code as the Mac and Windows builds see it, on Linux: linux/tests/vgrid_no_rotate_build_test.sh)
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_ROTATE)
-#define VGRID_ROTATE 1
+#ifdef NORNS_LINUX_DESKTOP
+#include "../common/vgrid_features.h" // VGRID_WINDOW, VGRID_SWITCH (M50)
+#endif
+#ifdef VGRID_WINDOW
 #define VGRID_HINT "Shift = hold    Ctrl = chord    Right click = latch" // the line in the bottom margin of the window (M43, M46: the right button was always the latch; it is said now)
 #define VGRID_HELD_PENDING 4
 #define VGRID_HELD_STAGED 8 // M43: staged with Ctrl (a dashed blue outline; nothing is sent until Ctrl is let go)
@@ -53,7 +55,7 @@ extern int vgrid_skin_hit(const vgrid_geom_t *g, double x, double y, int *col, i
 // the size button under x/y: 1-3, 0 if none. (the Linux desktop: 4 is the ROTATE button)
 extern int vgrid_skin_hit_size(const vgrid_geom_t *g, double x, double y);
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // the same for a device turned rot x 90 degrees clockwise: the window units, the geometry; vgrid_skin_hit then gives the DEVICE key under the pointer
 extern void vgrid_skin_units_rot(int cols, int rows, int rot, int *w, int *h);
 extern void vgrid_skin_geom_rot(int w, int h, int cols, int rows, int rot, vgrid_geom_t *g);

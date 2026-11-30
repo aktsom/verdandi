@@ -54,7 +54,10 @@ extern void sdl_bridge_show_control(int kind, int n, int value);
 #define SDL_BRIDGE_ARC 2
 #define SDL_BRIDGE_KEYS 3
 extern void sdl_bridge_toggle_window(int which);
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef NORNS_LINUX_DESKTOP
+#include "../common/vgrid_features.h" // VGRID_SWITCH (M50)
+#endif
+#ifdef VGRID_SWITCH
 // M43, tests only (VERDANDI_TEST_HOOKS=1): a second grid that is listed like a real one; its key, its LEDs
 extern int sdl_bridge_test_fake_grid(int on);
 extern void sdl_bridge_test_fake_grid_key(int x, int y, int down);

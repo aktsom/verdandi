@@ -141,7 +141,7 @@ void dev_monome_set_rotation(struct dev_monome *md, uint8_t rotation) {
 }
 
 static void refresh_raw(struct dev_monome *md);
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_SWITCH
 // M43: the LEDs of one grid shown on another (a switch between the real grid and the virtual one). the data is by quad in the script's coordinates; the copy goes key by key for the part the two have in common
 int dev_monome_copy_leds(struct dev_monome *src, struct dev_monome *dst) {
     if (src == NULL || dst == NULL || src == dst || src->m == NULL || dst->m == NULL || src->type != DEVICE_MONOME_TYPE_GRID || dst->type != DEVICE_MONOME_TYPE_GRID) {

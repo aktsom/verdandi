@@ -170,7 +170,7 @@ void vgrid_key(vgrid_device_t *g, int x, int y, int down) {
     send_bytes(g, m, 3);
 }
 
-#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
+#ifdef VGRID_WINDOW
 void vgrid_key_batch(vgrid_device_t *g, const uint8_t (*xy)[2], int n, int down) {
     uint8_t m[3 * 256];
     int used = 0;

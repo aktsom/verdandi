@@ -1,0 +1,52 @@
+# M50 stage 0: the conditionals of the 11 files that carry virtual grid parts, evaluated with unifdef for three builds, before (commit d1709040 + this stage's parent) and after.
+# tool: docs/port/phase-m50-views.sh (old = VGRID_ROTATE names, new = VGRID_WINDOW/VGRID_SWITCH). per file and view: identical, or the diff.
+identical  LIN.matron_src_device_device_list.cc
+identical  LIN.matron_src_device_device_list.h
+identical  LIN.matron_src_device_device_monome.cc
+identical  LIN.matron_src_device_device_monome.h
+identical  LIN.matron_src_platform_macos_sdl_bridge.cc
+DIFFERS    LIN.matron_src_platform_macos_sdl_bridge.h
+49a50
+> #include "../common/vgrid_features.h" // VGRID_SWITCH (M50)
+identical  LIN.matron_src_platform_macos_vgrid_device.c
+DIFFERS    LIN.matron_src_platform_macos_vgrid_device.h
+17a18
+> #include "../common/vgrid_features.h" // VGRID_WINDOW (M50)
+identical  LIN.matron_src_platform_macos_vgrid_skin.c
+DIFFERS    LIN.matron_src_platform_macos_vgrid_skin.h
+26,27c26
+< #if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_ROTATE)
+< #define VGRID_ROTATE 1
+---
+> #include "../common/vgrid_features.h" // VGRID_WINDOW, VGRID_SWITCH (M50)
+32d30
+< #endif
+identical  LIN.matron_src_weaver.cc
+identical  MAC.matron_src_device_device_list.cc
+identical  MAC.matron_src_device_device_list.h
+identical  MAC.matron_src_device_device_monome.cc
+identical  MAC.matron_src_device_device_monome.h
+identical  MAC.matron_src_platform_macos_sdl_bridge.cc
+identical  MAC.matron_src_platform_macos_sdl_bridge.h
+identical  MAC.matron_src_platform_macos_vgrid_device.c
+identical  MAC.matron_src_platform_macos_vgrid_device.h
+identical  MAC.matron_src_platform_macos_vgrid_skin.c
+identical  MAC.matron_src_platform_macos_vgrid_skin.h
+identical  MAC.matron_src_weaver.cc
+identical  WIN.matron_src_device_device_list.cc
+identical  WIN.matron_src_device_device_list.h
+identical  WIN.matron_src_device_device_monome.cc
+identical  WIN.matron_src_device_device_monome.h
+identical  WIN.matron_src_platform_macos_sdl_bridge.cc
+DIFFERS    WIN.matron_src_platform_macos_sdl_bridge.h
+50a51
+> #include "../common/vgrid_features.h" // VGRID_SWITCH (M50)
+identical  WIN.matron_src_platform_macos_vgrid_device.c
+DIFFERS    WIN.matron_src_platform_macos_vgrid_device.h
+17a18
+> #include "../common/vgrid_features.h" // VGRID_WINDOW (M50)
+identical  WIN.matron_src_platform_macos_vgrid_skin.c
+DIFFERS    WIN.matron_src_platform_macos_vgrid_skin.h
+25a26
+> #include "../common/vgrid_features.h" // VGRID_WINDOW, VGRID_SWITCH (M50)
+identical  WIN.matron_src_weaver.cc

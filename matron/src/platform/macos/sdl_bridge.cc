@@ -125,7 +125,7 @@ extern "C" int pin_native_topmost(SDL_Window *w);
 #endif
 #include "vgrid_device.h"
 #include "vgrid_skin.h"
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 #include "../linux/vgrid_view.h"
 #endif
 #include "vkeys_skin.h"
@@ -1433,14 +1433,14 @@ static uint8_t grid_held[VGRID_MAX][VGRID_MAX];
 static int grid_size = 0;                        // 1-3: 64, 128, 256 (vgrid_sizes); 0 = not read yet
 
 // the flags that hold a key down (the outlines of a pending or staged key are flags of the drawing only and do not)
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 #define GRID_DOWN_FLAGS(r, c) (grid_held[r][c] & (VGRID_HELD_MOUSE | VGRID_HELD_LATCH | VGRID_HELD_FIRE))
 #else
 #define GRID_DOWN_FLAGS(r, c) (grid_held[r][c] & (VGRID_HELD_MOUSE | VGRID_HELD_LATCH))
 #endif
 static int grid_mouse_c = -1, grid_mouse_r = -1; // key held by the left button
 static int grid_pending = 0;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // M41 (docs/port/phase-m41.md): the device turned in the window (0-3 x 90 degrees clockwise; scripts do not see it) and shift multi-press (vgrid_view.h)
 static int grid_rot = 0;
 static bool grid_rot_loaded = false;
@@ -1470,7 +1470,7 @@ static void grid_redraw(void) {
         return;
     }
     int cols = vgrid_sizes[grid_size][0], rows = vgrid_sizes[grid_size][1];
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     if (resized || grid_geom.cols != cols || grid_geom.rows != rows || grid_geom.rot != grid_rot) {
         vgrid_skin_geom_rot(grid_pane.w, grid_pane.h, cols, rows, grid_rot, &grid_geom);
     }
@@ -1517,7 +1517,7 @@ static void grid_save_size(void) {
     }
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // the rotation, in the norns home next to .vgrid-size (norns.sh sets HOME): one number 0-3; a missing or bad file is 0
 static void grid_rot_path(char *buf, size_t n) {
     const char *home = getenv("HOME");
@@ -1661,7 +1661,7 @@ static void grid_set_size(int size) {
     }
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // ROTATE: the device is turned 90 degrees clockwise in the window. nothing is plugged out (the script keeps its device, its keys and its leds); the window changes shape when the plate does (a 16 x 8
 // stands up). it keeps its place (its top left corner) and its scale, and is moved back into the screen if the new shape would leave it. pending keys are thrown away without sending (the keys the
 // user meant are not where they were); held keys stay (they are device keys)
@@ -1744,7 +1744,7 @@ static void unplug(vgrid_device_t *g) {
 
 static void toggle_grid(void) {
     if (vgrid != NULL) {
-#ifdef VGRID_ROTATE
+#ifdef VGRID_SWITCH
         {
             // M43/M45: the real grid that takes slot 1 back takes over: what the script has drawn is on it before the virtual grid goes (none when no real grid was in slot 1: a real grid in another slot is not written to) (the vports follow in Lua, core/grid.lua, when the removal arrives)
             char other[512];
@@ -1757,7 +1757,7 @@ static void toggle_grid(void) {
         vgrid = NULL;
         pane_close(&grid_pane);
         memset(grid_held, 0, sizeof grid_held);
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
         vgv_device_gone(&grid_multi); // pending keys were never sent and held ones go with the device: nothing to send
 #endif
         grid_mouse_c = grid_mouse_r = -1;
@@ -1769,7 +1769,7 @@ static void toggle_grid(void) {
     if (grid_size == 0) {
         grid_load_size();
     }
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     if (!grid_rot_loaded) {
         grid_load_rot();
         vgv_reset(&grid_multi);
@@ -1786,7 +1786,7 @@ static void toggle_grid(void) {
     }
     // one unit per point; arrange_windows fits the windows on the screen
     int uw, uh;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     vgrid_skin_units_rot(cols, rows, grid_rot, &uw, &uh);
 #else
     vgrid_skin_units(cols, rows, &uw, &uh);
@@ -1795,7 +1795,7 @@ static void toggle_grid(void) {
         arrange_windows();
     }
     plug_in(vgrid, "virtual grid");
-#ifdef VGRID_ROTATE
+#ifdef VGRID_SWITCH
     {
         // M43/M45: the virtual grid takes over slot 1: what the script has drawn on the real grid that was in slot 1 is on it at once (none when slot 1 had no real grid)
         char other[512];
@@ -1830,14 +1830,14 @@ static void grid_let_go(int c, int r) {
     }
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // M43: the buttons of the bar (the sizes and ROTATE) act when the button is let go over the same button, as a click does. before, the size changed when the button went DOWN: the window was made
 // again under the pressed button, so that the release went to a window that was gone and SDL kept the button as pressed: the next click on a key was lost (found with openbox)
 static int grid_bar_down = 0;
 #endif
 
 static void grid_button(const SDL_MouseButtonEvent *b) {
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     if (b->button == SDL_BUTTON_LEFT && b->type == SDL_MOUSEBUTTONUP && grid_bar_down != 0) {
         double px, py;
         pane_pixels(&grid_pane, b->x, b->y, &px, &py);
@@ -1875,7 +1875,7 @@ static void grid_button(const SDL_MouseButtonEvent *b) {
     int c, r;
     bool hit = grid_key_at(b->x, b->y, &c, &r);
     bool ctrl = (SDL_GetModState() & KMOD_CTRL) != 0;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     // shift multi-press (vgrid_view.h). the shift state comes from the shift key events and is asked again here with every click, so a shift key-up that did not reach this window is found at once
     if (b->button == SDL_BUTTON_LEFT) {
         vgv_act_t acts[VGV_MAXACT];
@@ -1936,7 +1936,7 @@ static void grid_button(const SDL_MouseButtonEvent *b) {
             grid_let_go(grid_mouse_c, grid_mouse_r);
             grid_mouse_c = grid_mouse_r = -1;
         }
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     } else if (b->button == SDL_BUTTON_RIGHT && b->type == SDL_MOUSEBUTTONDOWN && hit) { // M43: Ctrl + the left button stages a chord; the right button is the latch
 #else
     } else if ((b->button == SDL_BUTTON_RIGHT || ctrl) && b->type == SDL_MOUSEBUTTONDOWN && hit) {
@@ -1954,7 +1954,7 @@ static void grid_button(const SDL_MouseButtonEvent *b) {
     grid_redraw();
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
 // a key of the grid window. true = taken (Esc that let keys go). the shift keys are told to the multi-press and go on (nothing else in the window uses them: the arc window's shift is the arc window's)
 static bool grid_key_event(const SDL_KeyboardEvent *k) {
     vgv_act_t acts[VGV_MAXACT];
@@ -1997,7 +1997,7 @@ static void grid_focus_lost(void) {
 
 static void grid_motion(const SDL_MouseMotionEvent *m) {
     int c, r;
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
     {
         vgv_act_t acts[VGV_MAXACT];
         int n = vgv_shift(&grid_multi, (SDL_GetModState() & KMOD_SHIFT) != 0, acts);
@@ -2040,7 +2040,7 @@ static void grid_motion(const SDL_MouseMotionEvent *m) {
     grid_redraw();
 }
 
-#ifdef VGRID_ROTATE
+#ifdef VGRID_SWITCH
 // M43, tests only (VERDANDI_TEST_HOOKS=1): a second grid that is listed like a real one (a pseudo terminal that libmonome opens), so that the switch between a real grid and the virtual one can be tried without
 // hardware. the window code never touches it
 static vgrid_device_t *fake_real = NULL;
@@ -4562,7 +4562,7 @@ void sdl_bridge_run(void) {
                     redraw(false);
                     screen_refresh();
                 }
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
             } else if (ev.user.code == 20) {
                 grid_chord_release(); // M43: the hold time of a fired chord is over
 #endif
@@ -4649,7 +4649,7 @@ void sdl_bridge_run(void) {
             break;
         case SDL_KEYDOWN:
         case SDL_KEYUP:
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
             // the grid window: the shift keys tell the multi-press when shift is let go (SDL_GetModState is asked as well, with every mouse event), Esc lets the held keys go. a key the window
             // took is not passed on; every other key (and Esc with nothing to let go) goes on as before
             if (is_pane(&grid_pane, ev.key.windowID) && vgrid != NULL && grid_key_event(&ev.key)) {
@@ -4707,7 +4707,7 @@ void sdl_bridge_run(void) {
             if (is_pane(&grid_pane, id)) {
                 if (e == SDL_WINDOWEVENT_CLOSE) {
                     toggle_grid();
-#ifdef VGRID_ROTATE
+#ifdef VGRID_WINDOW
                 } else if (e == SDL_WINDOWEVENT_FOCUS_LOST) {
                     grid_focus_lost();
 #endif
