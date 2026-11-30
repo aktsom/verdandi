@@ -20,7 +20,7 @@ for name in ('package', 'package-asio'):
     if j[name].get('continue-on-error'): bad.append(name + ' must not be continue-on-error: a failed check holds the zip back')
 def step_timeout(job):
     return max([st.get('timeout-minutes', 0) for st in j[job]['steps']] + [0])
-if j['package-asio'].get('timeout-minutes') != 90 or step_timeout('package-asio') != 75: bad.append('package-asio keeps the M30 limits: 90 minutes for the job, 75 for the step')
+if j['package-asio'].get('timeout-minutes') != 90 or step_timeout('package-asio') != 40: bad.append('package-asio keeps its limits: 90 minutes for the job, 40 for the step (M48: was 75; the healthy run takes 17 minutes)')
 if j['package'].get('timeout-minutes', 0) < 110 or step_timeout('package') < 100: bad.append('package keeps its limits (110 / 100)')
 rel = j['release']
 for need in ('assemble', 'package', 'package-asio', 'report'):
