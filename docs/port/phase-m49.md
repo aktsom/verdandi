@@ -29,3 +29,14 @@ normally with exit code 0 and there was no minidump, so this was no crash. The s
 The wait for that answer is now 120 s (`windows/ci/maiden_probe.py`). The check itself is unchanged: the answer must
 come and the server must live. Because the release job leaves `windows-latest` alone when a check fails, the
 windows-latest release still holds ec36352; the zip of e2d3a25 is published as `windows-e2d3a25` only.
+
+## Result on 510d362 (all green)
+
+- windows-m1: **130 passed, 0 failed, 1 skipped**; the release job replaced `windows-latest` (0.10.22, 510d362).
+- Zip compared with the ec36352 zip: the same 1674 files, `SDL3.dll` included. The MSYS2 DLLs are byte-identical.
+  What is built in the run (norns.exe, Verdandi.exe, libportaudio.dll, the SuperCollider binaries, the plug-in
+  .scx files, the text files with the build id) differs byte for byte but has the same sizes; a new compile gives
+  different bytes.
+- The `SOURCE-REVISION.txt` of sc3-plugins, mi-UGens and PortedPlugins equal the pinned commits in `windows/ci/pins.env`.
+- linux-tests on 510d362f: all six shards green.
+- Not yet run: `windows-update-pins.yml` (manual; about 3 h).
