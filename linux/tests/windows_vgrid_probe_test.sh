@@ -24,6 +24,9 @@ grep -q 'm0_run m50-run-vgrid-probe run_vgrid_probe' $S && grep -q 'm0_run m50-c
 grep -q 'cp "$HERE/vgridprobe.lua"' $S && ok "the smoke script puts vgridprobe.lua into the probe's home" || fail "vgridprobe.lua is not copied into the probe's home"
 bash -n $S && ok "the smoke script parses" || fail "the smoke script has a syntax error"
 python3 -I -c "import ast,sys; ast.parse(open('$P').read())" && ok "the probe parses" || fail "the probe has a syntax error"
+# 2b. the clean-run check looks for crash reports (a file), not for words in the logs: "default" contains "fault" and failed the first run of this check (windows-m1 9282c76)
+if sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'grep.*-E "grid\.\*(crash|fault)'; then fail "chk_vgrid searches the logs for the words crash or fault (the word 'default' contains 'fault')"; else ok "chk_vgrid does not search the logs for the words crash or fault"; fi
+sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'logs/crash' && ok "chk_vgrid looks for crash reports in logs/crash" || fail "chk_vgrid does not look for crash reports"
 # 3. the Windows device is the real pipe device
 if grep -q 'not on Windows (switched off)' $D; then fail "the Windows device still has the switch-off"; else ok "the Windows device has no switch-off"; fi
 grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $D && grep -q 'verdandi-grid-%lu-%d-m0000001' $D && ok "vgrid_open is the pipe device with the serial the Linux virtual grid has (m0000001)" || fail "vgrid_open is not the pipe device with serial m0000001"

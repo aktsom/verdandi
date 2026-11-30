@@ -853,7 +853,8 @@ chk_vgrid() {
     fi
     # the program ended by itself with the window open: normal exit
     has "$out/logs/norns.log" "norns.exe ends with exit code 0|ends with exit code 0" "norns.exe ended normally with the grid window open" || bad=1
-    if grep -a -i -E "grid.*(crash|fault)|STOPPED WHILE RUNNING" "$out/logs/norns.log" "$out/logs/launcher.log" 2> /dev/null | head -3 | grep -q .; then echo "NOT FOUND: a clean run (the log mentions a crash)"; bad=1; fi
+    # no crash report: the program writes one to <home>/logs/crash/ when it dies (a text search for "crash" or "fault" in the logs finds harmless words such as "default")
+    if ls "$out/logs/crash"/* > /dev/null 2>&1; then echo "NOT FOUND: a clean run (crash reports exist):"; ls -l "$out/logs/crash"; bad=1; else echo "found: no crash report"; fi
     return "$bad"
 }
 # M15: cheat codes 2 on the owner's route (windows/ci/maiden_probe.py, VERDANDI_PROBE=cc2, docs/port/phase-m15.md): maiden installs cheat_codes_2 (with its git submodule lib/nb) and nb, util.file_exists is true for folders,
