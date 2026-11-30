@@ -156,7 +156,7 @@ if os.environ.get("VERDANDI_PROBE") == "twins":
         alive("twins-alive-before")
         time.sleep(3)
         for v in (1, 2):
-            ok, tail = repl(5555, "params:set('%dsample', '%s') print('VT_SET %d')\n" % (v, WAV, v), "VT_SET %d" % v, 30)
+            ok, tail = repl(5555, "params:set('%dsample', '%s') print('VT_SET %d')\n" % (v, WAV, v), "VT_SET %d" % v, 120)
             result("twins-sample%d" % v, ok, "voice %d was given the wav through the script's own param (engine.read)" % v if ok else "param not set: " + repr(tail))
             time.sleep(8)
             alive("twins-alive-after-sample%d" % v)

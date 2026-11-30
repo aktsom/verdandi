@@ -19,3 +19,13 @@ Run 46317591791 (36acddc8, the first with the lock, still learning the hashes): 
 
 ## The second run (windows-m1 run 46320142087, commit 02e11e6f, the strict pins)
 Every pin held (the 89 and 50 package files matched their sha256, SuperCollider, libmonome, FFTW and MinGit matched; the installed packages equalled the lock twice per job) and 129 of 130 checks passed. One failed: `m20-check-asio-reopen`: its probe was refused ("WinError 10061") right after "asio-reopen-refused-goes-back ok" while the launcher log shows a normal end by `--exit-after=85` and no crash: on a slower runner the case's several driver reopenings need more than the 85 seconds the program is given, so the program ended before the probe's last step. Not a pin problem (the same check passed on ec36352 and earlier runs). Fix: the case `reopen` gets `--exit-after=140`, as the `vanish` case has (smoke-m1.sh); every check of the case is unchanged. Because a check failed, `windows-latest` was left as it was (ec36352, the same program); the per-commit release `windows-02e11e6` was published.
+
+## Third run (e2d3a25): one probe wait too short
+
+The run on e2d3a25 passed 129 of 130 checks. The failed one was `m10-check-twins-engine`, scenario `extlong`
+(the sample under the 237-character path): the probe waited 30 s for the answer of `params:set('1sample', ...)` and
+did not get it. The server answered every `serverRunning` probe afterwards (`twins-alive-*` all ok), norns.exe ended
+normally with exit code 0 and there was no minidump, so this was no crash. The same step passed on ec36352 and 02e11e6.
+The wait for that answer is now 120 s (`windows/ci/maiden_probe.py`). The check itself is unchanged: the answer must
+come and the server must live. Because the release job leaves `windows-latest` alone when a check fails, the
+windows-latest release still holds ec36352; the zip of e2d3a25 is published as `windows-e2d3a25` only.
