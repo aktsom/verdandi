@@ -507,6 +507,112 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
             time.sleep(2)
         ok, tail = wait_dev(16, 8)
         result("vgrid-rounds", ok and "VT_DEV 3" in tail, "after five more rounds of closing and opening: three grids, the virtual one at 16x8: " + tail.strip()[-50:])
+        # ---- stage 2 (docs/port/phase-m50-2.md): the window features the Linux desktop has: ROTATE, Shift hold, Ctrl chord, Esc, focus lost. the window is driven through the functions its mouse and key events call
+        import struct
+        def png_dims(n):
+            try:
+                with open(os.path.join(HOME, "grid_window_%d.png" % n), "rb") as f:
+                    b = f.read(24)
+                return struct.unpack(">II", b[16:24])
+            except Exception:
+                return (0, 0)
+        def rot_file():
+            try:
+                with open(os.path.join(HOME, ".vgrid-rotation")) as f:
+                    return f.read().strip()
+            except Exception:
+                return "none"
+        def keys(clear=False):
+            ok, tail = run("print('VT_KS [' .. table.concat(GP.keys, ' ') .. ']')\n" if not clear else "GP.keys = {} GP.times = {} print('VT_KS []')\n", "VT_KS", 10)
+            m = re.search(r"VT_KS \[([^\]]*)\]", tail)
+            return m.group(1) if m else "?"
+        def hook(what, c=0, r=0, v=0):
+            run("print('VT_H ' .. tostring(_norns.grid_test(%d, %d, %d, %d)))\n" % (what, c, r, v), "VT_H", 10)
+        def click(c, r):
+            hook(1, c, r, 1); hook(1, c, r, 0)
+        hook(5, 1, 0, 0); hook(5, 2, 0, 0)  # no modifier held
+        keys(True)
+        # ROTATE: four presses turn the plate 90 degrees each; the device does not change: the same key (3,2) is always 4,3 for the script. a 128 is wide, turned 90 or 270 degrees it stands up
+        shape = []
+        rkeys = []
+        for i in range(5):
+            hook(4, 0, 0, 20 + i)
+            shape.append(png_dims(20 + i))
+            click(3, 2)
+            time.sleep(0.5)
+            rkeys.append(keys(True))
+            if i < 4:
+                hook(3, 4, 0, 0)
+                time.sleep(1.5)
+        wide = lambda d: d[0] > d[1] > 0
+        tall = lambda d: 0 < d[0] < d[1]
+        files = []
+        result("vgrid-w2-rotate", wide(shape[0]) and tall(shape[1]) and wide(shape[2]) and tall(shape[3]) and wide(shape[4]), "ROTATE turns the plate: the window is wide, tall, wide, tall, wide: " + " ".join("%dx%d" % d for d in shape))
+        result("vgrid-w2-rotkeys", all(k == "4,3:1 4,3:0" for k in rkeys), "the same click on the device key 4,3 reaches the script at every rotation: " + " | ".join(rkeys))
+        # the rotation file: one number, 0 to 3. three presses now: 1, 2, 3
+        got = []
+        for i in range(3):
+            hook(3, 4, 0, 0)
+            time.sleep(1.5)
+            got.append(rot_file())
+        # the size switch while turned: 64 and back to 128 keep the rotation (3 now)
+        hook(3, 1, 0, 0)
+        ok1, t1 = wait_dev(8, 8)
+        f64 = rot_file()
+        hook(3, 2, 0, 0)
+        ok2, t2 = wait_dev(16, 8)
+        f128 = rot_file()
+        hook(4, 0, 0, 30)
+        d30 = png_dims(30)
+        result("vgrid-w2-rotsize", got == ["1", "2", "3"] and ok1 and ok2 and f64 == "3" and f128 == "3" and tall(d30), "the rotation file went 1 2 3 (%s), the size switch kept it (%s %s) and the window is still tall (%dx%d)" % (",".join(got), f64, f128, d30[0], d30[1]))
+        hook(3, 4, 0, 0); time.sleep(1.5)  # back to rotation 0
+        # Shift: keys clicked while Shift is held are collected (nothing is sent); Shift up sends all their key-downs in one burst; they stay held until the next plain click lets them go (and that click is itself a key)
+        keys(True)
+        hook(5, 1, 0, 1)
+        click(1, 1); click(2, 1)
+        time.sleep(0.5)
+        k1 = keys()
+        hook(5, 1, 0, 0)
+        time.sleep(1)
+        k2 = keys()
+        click(5, 5)
+        time.sleep(1)
+        k3 = keys()
+        result("vgrid-w2-shift", k1 == "" and k2 == "2,2:1 3,2:1" and k3 == "2,2:1 3,2:1 2,2:0 3,2:0 6,6:1 6,6:0", "Shift collects (%r), Shift up sends both key-downs (%r), the next plain click lets them go and is a key itself (%r)" % (k1, k2, k3))
+        # Esc lets held keys go
+        keys(True)
+        hook(5, 1, 0, 1); click(1, 3); hook(5, 1, 0, 0)
+        time.sleep(1)
+        e1 = keys()
+        hook(6, 0, 0, 0)
+        time.sleep(1)
+        e2 = keys()
+        result("vgrid-w2-esc", e1 == "2,4:1" and e2 == "2,4:1 2,4:0", "a Shift-held key stays down (%r) and Esc lets it go (%r)" % (e1, e2))
+        # Ctrl: keys clicked while Ctrl is held are staged (nothing is sent); Ctrl up fires them in one batch, holds them 100 ms and lets them all go together. the left click with Ctrl is NOT a latch any more
+        keys(True)
+        hook(5, 2, 0, 1)
+        click(1, 1); click(3, 3); click(5, 5)
+        time.sleep(0.5)
+        c1 = keys()
+        hook(5, 2, 0, 0)
+        time.sleep(1.5)
+        ok, tail = run("print('VT_CH [' .. table.concat(GP.keys, ' ') .. '] ' .. table.concat(GP.times, ' '))\n", "VT_CH", 10)
+        m = re.search(r"VT_CH \[([^\]]*)\] (.*)", tail)
+        ck, ts = (m.group(1), [float(x) for x in m.group(2).split()]) if m else ("?", [])
+        spread_dn = max(ts[:3]) - min(ts[:3]) if len(ts) >= 6 else 9
+        spread_up = max(ts[3:6]) - min(ts[3:6]) if len(ts) >= 6 else 9
+        hold = min(ts[3:6]) - max(ts[:3]) if len(ts) >= 6 else -1
+        result("vgrid-w2-chord", c1 == "" and ck == "2,2:1 4,4:1 6,6:1 2,2:0 4,4:0 6,6:0" and spread_dn < 0.06 and spread_up < 0.06 and 0.06 < hold < 0.5, "Ctrl stages (%r), Ctrl up fires three key-downs within %.0f ms, holds %.0f ms, lets them go within %.0f ms: %s" % (c1, spread_dn * 1000, hold * 1000, spread_up * 1000, ck))
+        # focus lost while keys are pending: nothing is sent, now or when Shift comes up
+        keys(True)
+        hook(5, 1, 0, 1); click(7, 7)
+        hook(7, 0, 0, 0)
+        time.sleep(0.5)
+        hook(5, 1, 0, 0)
+        time.sleep(1)
+        f1 = keys()
+        result("vgrid-w2-focus", f1 == "", "pending keys are thrown away when the window loses the focus, nothing is sent (%r)" % f1)
+        hook(5, 1, 0, 0); hook(5, 2, 0, 0)
     except Exception as e:
         result("vgrid-error", False, "%s" % e)
     sys.exit(0)

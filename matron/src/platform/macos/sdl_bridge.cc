@@ -2583,7 +2583,8 @@ static bool grid_test_point(int what, int c, int r, int *x, int *y) {
     return false;
 }
 
-// what: 1 a key (c, r) clicked with the left button (value 1 down, 0 up), 2 the same with the right button (the latch), 3 a size button (c = 1..3) clicked (press and release), 4 the picture <home>/grid_window_<value>.png
+// what: 1 a key (c, r) clicked with the left button (value 1 down, 0 up), 2 the same with the right button (the latch), 3 a button of the bar clicked (c = 1..3 the sizes, 4 ROTATE: press and release),
+// 4 the picture <home>/grid_window_<value>.png, 5 a modifier key (c = 1 Shift, 2 Ctrl; value 1 down, 0 up: the key event and the modifier state SDL would report), 6 the Esc key (down and up), 7 the window loses the focus
 static int grid_test(int what, int c, int r, int value) {
     if (vgrid == NULL || grid_pane.window == NULL) {
         return 0;
@@ -2602,6 +2603,37 @@ static int grid_test(int what, int c, int r, int value) {
         fprintf(stderr, "grid test: picture %s: %s\n", path.c_str(), ok ? "saved" : "NOT saved");
         return ok;
     }
+#ifdef VGRID_WINDOW
+    if (what == 5 || what == 6 || what == 7) {
+        if (what == 7) {
+            grid_focus_lost();
+            fprintf(stderr, "grid test: the grid window lost the focus\n");
+            return 1;
+        }
+        SDL_KeyboardEvent k;
+        SDL_zero(k);
+        k.windowID = b.windowID;
+        if (what == 5) {
+            int shift = c == 1;
+            Uint16 mod = SDL_GetModState();
+            Uint16 bit = shift ? KMOD_SHIFT : KMOD_CTRL;
+            SDL_SetModState((SDL_Keymod)(value ? (mod | (shift ? KMOD_LSHIFT : KMOD_LCTRL)) : (mod & ~bit)));
+            k.type = value ? SDL_KEYDOWN : SDL_KEYUP;
+            k.keysym.scancode = shift ? SDL_SCANCODE_LSHIFT : SDL_SCANCODE_LCTRL;
+            grid_key_event(&k);
+            fprintf(stderr, "grid test: %s %s\n", shift ? "shift" : "ctrl", value ? "down" : "up");
+            return 1;
+        }
+        k.type = SDL_KEYDOWN;
+        k.keysym.scancode = SDL_SCANCODE_ESCAPE;
+        bool taken = grid_key_event(&k);
+        k.type = SDL_KEYUP;
+        grid_key_event(&k);
+        fprintf(stderr, "grid test: Esc %s\n", taken ? "let keys go" : "had nothing to let go");
+        return 1;
+    }
+#endif
+    grid_redraw(); // (the geometry of the plate is made when it is drawn: after ROTATE or a size change it is new)
     int x = 0, y = 0;
     if (what < 1 || what > 3 || !grid_test_point(what == 3 ? 3 : 1, c, r, &x, &y)) {
         fprintf(stderr, "grid test: no point in the window for %d %d %d\n", what, c, r);
@@ -2609,12 +2641,11 @@ static int grid_test(int what, int c, int r, int value) {
     }
     b.x = x;
     b.y = y;
-    SDL_SetModState(KMOD_NONE);
     if (what == 3) {
         b.button = SDL_BUTTON_LEFT;
         b.type = SDL_MOUSEBUTTONDOWN;
         grid_button(&b);
-        b.type = SDL_MOUSEBUTTONUP; // (a size button acts on the press on the Mac and on Windows; on the release on the Linux desktop: both ways get both events)
+        b.type = SDL_MOUSEBUTTONUP; // (a button of the bar acts on the press on the Mac and on the release on the Linux desktop and on Windows since stage 2: both ways get both events)
         if (vgrid != NULL && grid_pane.window != NULL) {
             grid_button(&b);
         }

@@ -1,0 +1,36 @@
+# M50 stage 2: the conditionals of the 11 files that carry virtual grid parts, evaluated with unifdef for three builds: stage 1 (d07c3769) against stage 2. tool: docs/port/phase-m50-views.sh (new names).
+# expected: Linux and Mac views identical; the Windows view gets the window features (VGRID_WINDOW) and not the switch
+# note: the WIN column of the tool still evaluates with VGRID_WINDOW undefined (its flags are fixed): it shows only the test hook as changed; what the Windows build has is shown by view (d) of vgrid_no_rotate_build_test.sh (compiles with -DNORNS_WINDOWS)
+identical  LIN.matron_src_device_device_list.cc
+identical  LIN.matron_src_device_device_list.h
+identical  LIN.matron_src_device_device_monome.cc
+identical  LIN.matron_src_device_device_monome.h
+identical  LIN.matron_src_platform_macos_sdl_bridge.cc
+identical  LIN.matron_src_platform_macos_sdl_bridge.h
+identical  LIN.matron_src_platform_macos_vgrid_device.c
+identical  LIN.matron_src_platform_macos_vgrid_device.h
+identical  LIN.matron_src_platform_macos_vgrid_skin.c
+identical  LIN.matron_src_platform_macos_vgrid_skin.h
+identical  LIN.matron_src_weaver.cc
+identical  MAC.matron_src_device_device_list.cc
+identical  MAC.matron_src_device_device_list.h
+identical  MAC.matron_src_device_device_monome.cc
+identical  MAC.matron_src_device_device_monome.h
+identical  MAC.matron_src_platform_macos_sdl_bridge.cc
+identical  MAC.matron_src_platform_macos_sdl_bridge.h
+identical  MAC.matron_src_platform_macos_vgrid_device.c
+identical  MAC.matron_src_platform_macos_vgrid_device.h
+identical  MAC.matron_src_platform_macos_vgrid_skin.c
+identical  MAC.matron_src_platform_macos_vgrid_skin.h
+identical  MAC.matron_src_weaver.cc
+identical  WIN.matron_src_device_device_list.cc
+identical  WIN.matron_src_device_device_list.h
+identical  WIN.matron_src_device_device_monome.cc
+identical  WIN.matron_src_device_device_monome.h
+DIFFERS    WIN.matron_src_platform_macos_sdl_bridge.cc (7 changed lines)
+identical  WIN.matron_src_platform_macos_sdl_bridge.h
+identical  WIN.matron_src_platform_macos_vgrid_device.c
+identical  WIN.matron_src_platform_macos_vgrid_device.h
+identical  WIN.matron_src_platform_macos_vgrid_skin.c
+identical  WIN.matron_src_platform_macos_vgrid_skin.h
+identical  WIN.matron_src_weaver.cc

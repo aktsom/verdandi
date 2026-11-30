@@ -140,6 +140,8 @@ cc $CFLAGS "$M/vgrid_test.c" "$P/vgrid_proto.c" "$P/vgrid_device.c" -L/usr/local
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/vgrid_view_test.c -o "$T/vgv" && run "c:vgrid view (M41: the turn of the plate for 4 rotations and 3 sizes, the saved rotation file also when bad, shift multi-press as event tables)" "$T/vgv"
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -DEXPECT_ROTATE -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_rot_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsr_l" \
     && run "c:vgrid skin turned (M41: units, hit test, drawing at 4 rotations and 3 sizes, the fourth button, the white outline of a pending key, the old picture at rotation 0)" "$T/vsr_l"
+cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -DNORNS_WINDOWS -DEXPECT_ROTATE -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_rot_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsr_w" \
+    && run "c:vgrid skin as the Windows build has it (M50 stage 2: the same turned plate, fourth button, pending outline and hint line as the Linux desktop; the picture at rotation 0 is the old one)" "$T/vsr_w"
 cc -std=gnu11 -Wall -Wextra -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_rot_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsr_m" \
     && run "c:vgrid skin as the Mac builds it (M41: the picture is the old one, three buttons, no ROTATE)" "$T/vsr_m"
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" -I matron/src/platform/linux -I/usr/local/include $(pkg-config --cflags cairo) linux/tests/vgrid_rot_e2e_test.c "$P/vgrid_device.c" "$P/vgrid_proto.c" \

@@ -916,7 +916,15 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] The virtual grid is on the next free slot (not slot 1 yet: that is stage 3): with real grids in slots 1 and 2 it is in slot 3. A mod that takes the grid in slot 2 (sidvagn) still gets your real grid in slot 2 and works as before.
 - [ ] Quit Verdandi with the grid window open: it ends normally. Tell me if a size button click ever makes the next click get lost (the Mac rule acts on the press; stage 2 changes that to the Linux rule).
 
-**Stage 2 (window features):** ROTATE (and its memory after a restart), Shift hold, Ctrl chord, right click latch, Esc and clicking another window frees the keys, the hint line, the first click on a window that has lost focus registers. Repeat with the real 128 and 256 connected. Tell me if the first click is lost (then the fallback is built).
+**Stage 2 (window features; the same as the Linux window):** (setup: real 128 and 256 connected, the virtual grid open, a grid script that shows the keys you press: it should print or light them)
+- [ ] The window now has four buttons (64, 128, 256, ROTATE) and a line under the keys: "Shift = hold    Ctrl = chord    Right click = latch". The buttons act when you let go of the mouse button.
+- [ ] ROTATE: press it four times. The picture of the plate turns 90 degrees each time and the 128 window stands up and lies down. A key you click must be the same key for the script at every rotation (the script does not know about the rotation). Close and start Verdandi again: the rotation is kept. Press 64 / 128 while turned: the rotation stays.
+- [ ] Right click on a key latches it (orange outline, the script sees it held); a second right click lets it go. Ctrl + click is no longer a latch.
+- [ ] Shift: hold Shift and click or drag over several keys: they get a white outline and the script sees nothing. Let go of Shift: the script gets all their key-downs at once and they stay down. A plain click anywhere lets them all go (and presses that key). Esc also lets them go.
+- [ ] Ctrl: hold Ctrl and click several keys (dashed blue, nothing sent); let go of Ctrl: the script sees them go down together and up together after a moment (a chord). A script that reads chords (zilchmos) should react.
+- [ ] Click on another window while Shift keys are collected: the white outlines vanish and nothing is sent.
+- [ ] **The first click:** click on another window (for example the norns window), then click ONE key in the grid window: that first click must press the key (not only bring the window forward). Tell me if it does not: then the fallback is built.
+- [ ] With your real 128 and 256 connected nothing about them changes; sidvagn on slot 2 is fine as in stage 1. (The virtual grid still takes the next free slot until stage 3.)
 
 **Stage 3 (switching):** with real grids in slots 1 and 2 and sidvagn on slot 2: open the virtual grid: it takes slot 1, the real grids keep their slots (the one in slot 1 moves to the first free slot and returns when you close the virtual grid), the script's picture is on the active grid, no stuck keys; unplug and replug a real grid; restart with the virtual grid open: the saved settings are not changed.
 

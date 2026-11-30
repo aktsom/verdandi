@@ -8,7 +8,7 @@ ok() { echo "ok   $*"; }
 S=matron/src/platform/macos
 H=matron/src/platform/common/vgrid_features.h
 [ -f $H ] && ok "$H exists" || fail "$H is missing"
-grep -q '^#if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_ROTATE)$' $H && grep -q '^#define VGRID_WINDOW 1$' $H && grep -q '^#define VGRID_SWITCH 1$' $H && ok "VGRID_WINDOW and VGRID_SWITCH are defined for the Linux desktop only (not Windows, not the Mac)" || fail "VGRID_WINDOW / VGRID_SWITCH are not behind the Linux desktop guard"
+grep -q '^#if defined(NORNS_LINUX_DESKTOP) && !defined(VGRID_TEST_NO_ROTATE)$' $H && grep -q '^#define VGRID_WINDOW 1$' $H && grep -q '^#if !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_SWITCH)$' $H && grep -q '^#define VGRID_SWITCH 1$' $H && ok "VGRID_WINDOW is defined for the Linux desktop and Windows (not the Mac), VGRID_SWITCH for the Linux desktop only (not Windows yet, not the Mac)" || fail "VGRID_WINDOW / VGRID_SWITCH are not behind the right guards"
 if grep -rn "VGRID_ROTATE" matron --include=*.c --include=*.cc --include=*.h | grep -v "until M50 this was called"; then fail "the old name VGRID_ROTATE is still used"; else ok "the old name VGRID_ROTATE is gone from the sources"; fi
 # the old guard "Linux desktop and not Windows" may stay only where it is not about the virtual grid (capture folder, MIDI): a new place needs a decision, and a note here
 allowed="matron/src/platform/common/vgrid_features.h matron/src/device/device_midi.h matron/src/device/device_midi.cc matron/src/device/device_list.cc matron/src/platform/macos/sdl_bridge.cc" # (device_list.cc: its one place is about ALSA MIDI, not the grid)
@@ -46,6 +46,8 @@ for f in $S/vgrid_skin.c $S/sdl_bridge.cc; do
         END { exit found }' "$f" || fail "$f uses the new names outside VGRID_WINDOW"
 done
 [ "$bad" = 0 ] && ok "the shared files use the new names only inside VGRID_WINDOW"
+# M50 stage 2: the Windows device has the key batch the chord needs
+grep -q 'void vgrid_key_batch' matron/src/platform/windows/vgrid_device_win.c && ok "vgrid_device_win.c has vgrid_key_batch" || fail "vgrid_device_win.c has no vgrid_key_batch"
 # M50 stage 1: the Windows virtual grid is on (the pipe device, serial m0000001, no switch-off line, no "not on Windows" toast); the window features and the switch are still not in the Windows build (stages 2 and 3)
 W=matron/src/platform/windows/vgrid_device_win.c
 if grep -q 'not on Windows (switched off)' $W; then fail "$W still switches the virtual grid off"; else ok "the Windows virtual grid is not switched off (M50 stage 1)"; fi

@@ -31,6 +31,9 @@ sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'logs/crash' && ok "chk_vgrid looks f
 if grep -q 'not on Windows (switched off)' $D; then fail "the Windows device still has the switch-off"; else ok "the Windows device has no switch-off"; fi
 grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $D && grep -q 'verdandi-grid-%lu-%d-m0000001' $D && ok "vgrid_open is the pipe device with the serial the Linux virtual grid has (m0000001)" || fail "vgrid_open is not the pipe device with serial m0000001"
 grep -q 'sdl_bridge_grid_test' matron/src/weaver.cc matron/src/platform/macos/sdl_bridge.h && ok "the window test hook (grid_test) is declared and registered" || fail "the grid_test hook is missing"
+# 3b. M50 stage 2: the Windows build has the window features (VGRID_WINDOW) and its device has the one-write key batch; the test hook does the modifiers, Esc and focus loss
+grep -q 'void vgrid_key_batch' $D && ok "the Windows device has vgrid_key_batch (a chord is one write)" || fail "the Windows device has no vgrid_key_batch"
+grep -q 'what == 5 || what == 6 || what == 7' matron/src/platform/macos/sdl_bridge.cc && ok "the grid_test hook drives modifiers, Esc and focus loss" || fail "the grid_test hook cannot drive modifiers, Esc and focus loss"
 # 4. the probe's script against a stub of the grid API: finds the virtual grid on port 3 beside two real grids, draws the diagonal, records keys, is told of an add and a remove
 out=$(lua5.3 - << 'LUA' 2>&1
 local lit, all_calls, refreshes = {}, 0, 0
@@ -44,6 +47,8 @@ end
 grid = {vports = {vport("fake 128 m1000001", 16, 8), vport("fake 256 m1000002", 16, 16), vport("virtual grid m0000001", 16, 8), vport("none", 0, 0)}}
 function grid.connect(i) return grid.vports[i] end
 screen = setmetatable({}, {__index = function() return function() end end})
+local clock = 0
+util = {time = function() clock = clock + 0.001; return clock end}
 dofile("windows/ci/vgridprobe.lua")
 init()
 local fails = 0
@@ -52,7 +57,7 @@ check(GP.ready and GP.port == 3 and GP.name == "virtual grid m0000001", "the scr
 check(#lit == 8 and lit[1] == "1,1=15" and lit[8] == "8,8=15", "it drew the diagonal of the 16 x 8 grid (" .. #lit .. " leds)")
 check(refreshes == 1, "it refreshed once")
 grid.vports[3].key(4, 3, 1); grid.vports[3].key(4, 3, 0)
-check(table.concat(GP.keys, " ") == "4,3:1 4,3:0", "it recorded the keys: " .. table.concat(GP.keys, " "))
+check(table.concat(GP.keys, " ") == "4,3:1 4,3:0" and #GP.times == 2 and GP.times[2] > GP.times[1], "it recorded the keys and their times: " .. table.concat(GP.keys, " "))
 grid.vports[3].cols, grid.vports[3].rows = 16, 16
 grid.remove({}); grid.add({})
 check(GP.adds == 1 and GP.removes == 1 and #lit == 16, "it counted an add and a remove and drew the 16 x 16 diagonal again (" .. GP.adds .. " " .. GP.removes .. " " .. #lit .. ")")

@@ -1,0 +1,8 @@
+# M50 stage 2: the new tests run against the code of stage 1 (d07c3769 plus the new test files only)
+FAIL: the Windows device has no vgrid_key_batch
+FAIL: the grid_test hook cannot drive modifiers, Esc and focus loss
+windows_vgrid_probe_test: failed
+FAIL: VGRID_WINDOW / VGRID_SWITCH are not behind the right guards
+FAIL: vgrid_device_win.c has no vgrid_key_batch
+vgrid_view_guard_test: failed
+vgrid_no_rotate_build_test: all passed

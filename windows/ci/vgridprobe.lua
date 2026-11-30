@@ -1,7 +1,7 @@
 -- vgridprobe.lua: a small script for the CI check of the virtual grid on Windows (windows/ci/maiden_probe.py, VERDANDI_PROBE=vgrid). it finds the port that the virtual grid is on, draws a diagonal
 -- on it and records the keys it gets and how often the grid was added or removed, the way a script from a normal install does (grid.connect(n), g.key, g:led, g:refresh, grid.add / grid.remove).
 -- GP is read from the console afterwards.
-GP = {name = "none", port = 0, keys = {}, adds = 0, removes = 0, ready = false}
+GP = {name = "none", port = 0, keys = {}, times = {}, adds = 0, removes = 0, ready = false}
 local g
 
 local function light()
@@ -18,7 +18,7 @@ function init()
   end
   if g then
     GP.name = g.name
-    g.key = function(x, y, z) GP.keys[#GP.keys + 1] = x .. "," .. y .. ":" .. z end
+    g.key = function(x, y, z) GP.keys[#GP.keys + 1] = x .. "," .. y .. ":" .. z; GP.times[#GP.times + 1] = util.time() end
     GP.ready = true
     light()
   end
