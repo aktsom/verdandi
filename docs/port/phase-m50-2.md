@@ -27,3 +27,7 @@ Through the functions the mouse and key events call: ROTATE five times (the wind
 
 ## Not checked here
 The Windows build (windows-m1), the real mouse and keyboard on Windows (modifier keys, AltGr, Sticky Keys), and the first click into a window that has lost the focus: `SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH` is set for every window of the program, but the CI has no real focus. The owner's list is in HARDWARE-CHECKLIST.md (M50 stage 2). If the first click is lost on his PC the fallback of the plan (section 3) is built.
+
+## First CI run (4396b496): six of seven new checks passed, one was my probe's bug, and the job ran out of time
+- windows-m1: `vgrid-w2-rotate`, `-rotsize`, `-shift`, `-esc`, `-chord` (downs within the timer resolution, hold 100 ms) and `-focus` were ok in the real Windows program. `vgrid-w2-rotkeys` failed because my probe helper cleared the recorded keys before it read them (every rotation read an empty list): fixed (read, then clear); the test now pins the order.
+- The step "Start it headless and check" has a 100 minute limit and the run needed about 97 before stage 2; the longer probe (the program is given 400 s) took it over: the job was cut during the restart cycles, so 122 of 132 checks ran. The limits are now 120 for the step and 130 for the job (both were 100 and 110, M30). Nothing was weakened: the checks are the same; the run is longer by the probe.

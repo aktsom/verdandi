@@ -523,9 +523,13 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
             except Exception:
                 return "none"
         def keys(clear=False):
-            ok, tail = run("print('VT_KS [' .. table.concat(GP.keys, ' ') .. ']')\n" if not clear else "GP.keys = {} GP.times = {} print('VT_KS []')\n", "VT_KS", 10)
+            """the keys the script has recorded so far (as one string); with clear=True they are forgotten after they were read"""
+            ok, tail = run("print('VT_KS [' .. table.concat(GP.keys, ' ') .. ']')\n", "VT_KS", 10)
             m = re.search(r"VT_KS \[([^\]]*)\]", tail)
-            return m.group(1) if m else "?"
+            got = m.group(1) if m else "?"
+            if clear:
+                run("GP.keys = {} GP.times = {} print('VT_KC')\n", "VT_KC", 10)
+            return got
         def hook(what, c=0, r=0, v=0):
             run("print('VT_H ' .. tostring(_norns.grid_test(%d, %d, %d, %d)))\n" % (what, c, r, v), "VT_H", 10)
         def click(c, r):

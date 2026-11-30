@@ -27,6 +27,10 @@ python3 -I -c "import ast,sys; ast.parse(open('$P').read())" && ok "the probe pa
 # 2b. the clean-run check looks for crash reports (a file), not for words in the logs: "default" contains "fault" and failed the first run of this check (windows-m1 9282c76)
 if sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'grep.*-E "grid\.\*(crash|fault)'; then fail "chk_vgrid searches the logs for the words crash or fault (the word 'default' contains 'fault')"; else ok "chk_vgrid does not search the logs for the words crash or fault"; fi
 sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'logs/crash' && ok "chk_vgrid looks for crash reports in logs/crash" || fail "chk_vgrid does not look for crash reports"
+# 2c. M50 stage 2 first CI run (windows-m1 4396b49): the probe's keys() helper cleared the list BEFORE it read it (rotkeys saw nothing), and the long job was cut at its 100 minute step limit during the restart cycles (the run had grown to 97 minutes)
+sed -n '/def keys(clear=False)/,/return got/p' $P | grep -q 'VT_KS \[' && sed -n '/def keys(clear=False)/,/return got/p' $P | awk '/VT_KS/ && !r {r=NR} /VT_KC/ && !c {c=NR} END {exit !(r && c && r < c)}' && ok "the probe reads the keys before it clears them" || fail "the probe's keys() helper does not read before it clears"
+step=$(awk '/name: Start it headless and check$/ {f=1} f && /timeout-minutes:/ {print $2; exit}' .github/workflows/windows-m1.yml)
+[ "${step:-0}" -ge 120 ] && ok "the long headless step has room for the virtual grid probe ($step minutes)" || fail "the long headless step limit is $step minutes: the run needs about 105 with the stage 2 probe"
 # 3. the Windows device is the real pipe device
 if grep -q 'not on Windows (switched off)' $D; then fail "the Windows device still has the switch-off"; else ok "the Windows device has no switch-off"; fi
 grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $D && grep -q 'verdandi-grid-%lu-%d-m0000001' $D && ok "vgrid_open is the pipe device with the serial the Linux virtual grid has (m0000001)" || fail "vgrid_open is not the pipe device with serial m0000001"

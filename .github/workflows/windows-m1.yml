@@ -325,7 +325,7 @@ jobs:
     needs: [assemble]
     if: ${{ always() && needs.assemble.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
-    timeout-minutes: 110
+    timeout-minutes: 130   # M50 stage 2: was 110 (the run had grown to 97 minutes of its 100: the virtual grid probe of stage 2 took it over and the job was cut during the restart cycles)
     defaults:
       run:
         shell: bash
@@ -336,7 +336,7 @@ jobs:
           name: m1-zip
           path: m1-stage
       - name: Start it headless and check
-        timeout-minutes: 100
+        timeout-minutes: 120
         run: ZIP="$PWD/m1-stage/Verdandi-windows-latest.zip" WORK="$RUNNER_TEMP/m1" SMOKE_SECONDS=90 SMOKE_PART=main windows/ci/smoke-m1.sh
       - name: What failed
         if: always()
