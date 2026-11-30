@@ -1,0 +1,19 @@
+# M50 stage 1: the new tests run against the code before the stage (commit 744a74a1 plus the new test files and vgridprobe.lua only)
+FAIL: could not read the check names of the probe or of chk_vgrid
+FAIL: the probe writes 'vgrid-size-128' but chk_vgrid never reads it
+FAIL: the probe writes 'vgrid-size-256' but chk_vgrid never reads it
+FAIL: the probe writes 'vgrid-size-64' but chk_vgrid never reads it
+FAIL: the virtual grid steps are not registered in the smoke script
+FAIL: vgridprobe.lua is not copied into the probe's home
+ok   the smoke script parses
+ok   the probe parses
+FAIL: the Windows device still has the switch-off
+FAIL: vgrid_open is not the pipe device with serial m0000001
+FAIL: the grid_test hook is missing
+ok   vgridprobe.lua finds the virtual grid among real ones, draws, records keys and counts adds and removes
+windows_vgrid_probe_test: failed
+exit=1
+FAIL: matron/src/platform/windows/vgrid_device_win.c still switches the virtual grid off
+FAIL: vgrid_open on Windows is not the pipe device with serial m0000001
+FAIL: sdl_bridge.cc still says the virtual grid is not on Windows
+vgrid_view_guard_test: failed

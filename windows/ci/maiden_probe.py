@@ -409,6 +409,108 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         result("arc-error", False, "%s" % e)
     sys.exit(0)
 
+# VERDANDI_PROBE=vgrid (M50 stage 1, docs/port/phase-m50-1.md): the virtual grid on Windows in the real program (VERDANDI_TEST_HOOKS=1), together with two fake grids (a 128 and a 256) as the owner has them. the grid window is opened the way the GRID
+# button opens it (window_action "grid"), the device must be listed with its name, serial m0000001 and size, a picture is saved dark, a small script (windows/ci/vgridprobe.lua) lights a diagonal and counts the keys, the window is clicked through the
+# function the mouse events call (left button, right button latch, the size buttons), a picture is saved lit, the size files are read, the window is closed and opened again. the results are 'PROBE vgrid-... ok|FAIL' lines
+if os.environ.get("VERDANDI_PROBE") == "vgrid":
+    import re
+    def run(line, want, seconds=30):
+        return repl(5555, line, want, seconds)
+    def wait_dev(cols, rows, tries=25):
+        tail = ""
+        for _ in range(tries):
+            ok, tail = run("local n, v = 0, 'none' for _, d in pairs(grid.devices) do n = n + 1 if tostring(d.name):find('^virtual grid') then v = d.name .. ' ' .. tostring(d.serial) .. ' ' .. d.cols .. 'x' .. d.rows .. ' port ' .. tostring(d.port) end end print('VT_DEV ' .. n .. ' | ' .. v)\n", "VT_DEV", 8)
+            if ok and ("%dx%d" % (cols, rows)) in tail:
+                return True, tail
+            time.sleep(1)
+        return False, tail
+    def size_file():
+        try:
+            with open(os.path.join(HOME, ".vgrid-size")) as f:
+                return f.read().strip()
+        except Exception as e:
+            return "none (%s)" % e
+    try:
+        up = False
+        for _ in range(100):
+            try:
+                ok, _t = run("print('VT_UP ' .. tostring(norns.state.name))\n", "VT_UP", 8)
+                if ok: up = True; break
+            except Exception:
+                pass
+            time.sleep(2)
+        result("vgrid-up", up, "norns answers")
+        time.sleep(3)
+        # the owner's real grids: a 128 and a 256 (fakes that are listed like real ones)
+        ok, tail = run("print('VT_G ' .. _norns.fake_grid(16, 8, 'fake 128') .. ' ' .. _norns.fake_grid(16, 16, 'fake 256'))\n", "VT_G", 20)
+        time.sleep(3)
+        ok, tail = run("local n = 0 for _ in pairs(grid.devices) do n = n + 1 end print('VT_N ' .. n)\n", "VT_N", 10)
+        result("vgrid-fakes", ok and "VT_N 2" in tail, "two real grids (fakes) are listed: " + tail.strip()[-20:])
+        # the grid window, the way the GRID button opens it
+        ok, tail = run("print('VT_OPEN ' .. tostring(_norns.window_action('grid')))\n", "VT_OPEN true", 20)
+        result("vgrid-open", ok, "the GRID action reached the window" if ok else "the window did not take the GRID action: " + repr(tail))
+        ok, tail = wait_dev(16, 8)
+        result("vgrid-device", ok and "virtual grid" in tail and "m0000001" in tail and "VT_DEV 3" in tail, "the virtual grid is listed beside the two real ones, serial m0000001, 128 keys: " + tail.strip()[-60:])
+        ok, tail = run("print('VT_SHOT0 ' .. tostring(_norns.grid_test(4, 0, 0, 0)))\n", "VT_SHOT0", 10)
+        result("vgrid-shot-dark", ok and "VT_SHOT0 true" in tail, "the grid window was saved with the LEDs off (grid_window_0.png)")
+        # the small script
+        ok, tail = run("norns.script.load('/home/we/dust/code/vgridprobe/vgridprobe.lua') print('VT_LOAD ' .. 'sent')\n", "VT_LOAD sent", 20)
+        ready = False
+        for _ in range(30):
+            ok, tail = run("print('VT_READY ' .. tostring(GP and GP.ready) .. ' ' .. tostring(GP and GP.name))\n", "VT_READY", 8)
+            if ok and "VT_READY true" in tail:
+                ready = True; break
+            time.sleep(1)
+        result("vgrid-script", ready, "the script started and found the virtual grid: " + tail.strip()[-50:] if ready else "the script did not find it: " + repr(tail))
+        time.sleep(2)
+        ok, tail = run("print('VT_SHOT1 ' .. tostring(_norns.grid_test(4, 0, 0, 1)))\n", "VT_SHOT1", 10)
+        result("vgrid-shot-lit", ok and "VT_SHOT1 true" in tail, "the window was saved with the script's LEDs (grid_window_1.png)")
+        # the left button on key (3,2): down, up. the script hears x 4, y 3 (1-based)
+        run("GP.keys = {} print('VT_CLR')\n", "VT_CLR", 10)
+        ok1, _t = run("print('VT_K1 ' .. tostring(_norns.grid_test(1, 3, 2, 1)))\n", "VT_K1", 10)
+        time.sleep(1)
+        ok2, _t = run("print('VT_K2 ' .. tostring(_norns.grid_test(1, 3, 2, 0)))\n", "VT_K2", 10)
+        time.sleep(1)
+        ok, tail = run("print('VT_KEYS [' .. table.concat(GP.keys, ' ') .. ']')\n", "VT_KEYS", 10)
+        result("vgrid-key", ok and "VT_KEYS [4,3:1 4,3:0]" in tail, "a click on key 4,3 reached the script as a down and an up: " + tail.strip()[-40:])
+        # the right button latches a key: it stays down after the click and goes up with the second click
+        run("GP.keys = {} print('VT_CLR')\n", "VT_CLR", 10)
+        run("_norns.grid_test(2, 5, 1, 1) _norns.grid_test(2, 5, 1, 0) print('VT_R1')\n", "VT_R1", 10)
+        time.sleep(1)
+        ok, tail = run("print('VT_LATCH [' .. table.concat(GP.keys, ' ') .. ']')\n", "VT_LATCH", 10)
+        down_only = ok and "VT_LATCH [6,2:1]" in tail
+        run("_norns.grid_test(2, 5, 1, 1) _norns.grid_test(2, 5, 1, 0) print('VT_R2')\n", "VT_R2", 10)
+        time.sleep(1)
+        ok, tail2 = run("print('VT_LATCH2 [' .. table.concat(GP.keys, ' ') .. ']')\n", "VT_LATCH2", 10)
+        result("vgrid-latch", down_only and "VT_LATCH2 [6,2:1 6,2:0]" in tail2, "the right button latches key 6,2 (down stays) and the next right click lets it go: " + tail.strip()[-22:] + " then " + tail2.strip()[-26:])
+        # the size buttons: 256, 64, 128. the device is plugged out and in at the new size; the size is kept in the file
+        for want, cols, rows, name in ((3, 16, 16, "256"), (1, 8, 8, "64"), (2, 16, 8, "128")):
+            run("print('VT_SZ ' .. tostring(_norns.grid_test(3, %d, 0, 0)))\n" % want, "VT_SZ", 10)
+            ok, tail = wait_dev(cols, rows)
+            kept = size_file()
+            result("vgrid-size-" + name, ok and kept == name and "VT_DEV 3" in tail, "the size button %s: the device is %dx%d and the file has %s: %s" % (name, cols, rows, kept, tail.strip()[-50:]))
+            time.sleep(2)
+        ok, tail = run("print('VT_ADDS ' .. GP.adds .. ' ' .. GP.removes .. ' ' .. GP.port)\n", "VT_ADDS", 10)
+        m = re.search(r"VT_ADDS (\d+) (\d+) (\d+)", tail)
+        result("vgrid-script-told", bool(m) and int(m.group(1)) >= 3 and int(m.group(2)) >= 3, "the script was told of every size change (adds, removes, port): " + (m.group(0) if m else repr(tail)))
+        # closed and opened again: the device goes and comes back, the two real grids stay
+        ok, tail = run("print('VT_CLOSE ' .. tostring(_norns.window_action('grid')))\n", "VT_CLOSE", 10)
+        time.sleep(3)
+        ok, tail = run("local n = 0 for _, d in pairs(grid.devices) do n = n + 1 end print('VT_AFTERCLOSE ' .. n)\n", "VT_AFTERCLOSE", 10)
+        result("vgrid-close", ok and "VT_AFTERCLOSE 2" in tail, "closing the window removes only the virtual grid, the two real ones stay: " + tail.strip()[-30:])
+        ok, tail = run("print('VT_REOPEN ' .. tostring(_norns.window_action('grid')))\n", "VT_REOPEN", 10)
+        ok, tail = wait_dev(16, 8)
+        result("vgrid-reopen", ok and "VT_DEV 3" in tail, "opened again: three grids, the virtual one at the saved size: " + tail.strip()[-50:])
+        # ten more close/open toggles (five rounds): nothing is left behind, the window is open at the end and the program ends with it open
+        for i in range(10):
+            run("_norns.window_action('grid') print('VT_RND')\n", "VT_RND", 10)
+            time.sleep(2)
+        ok, tail = wait_dev(16, 8)
+        result("vgrid-rounds", ok and "VT_DEV 3" in tail, "after five more rounds of closing and opening: three grids, the virtual one at 16x8: " + tail.strip()[-50:])
+    except Exception as e:
+        result("vgrid-error", False, "%s" % e)
+    sys.exit(0)
+
 # VERDANDI_PROBE=cc2 (M15, docs/port/phase-m15.md): the owner's route to cheat codes 2, in the real program. maiden installs cheat_codes_2 from the community catalog (the real list, the real repository, with the git submodule
 # lib/nb that the script checks for) and nb by its address; util.file_exists is asked about those folders; cheat codes 2 is loaded with the OLD util.file_exists (io.open only: the owner's failure: its own "something is missing"
 # script is loaded inside the load and the next include fails) and then with the real one (it loads). no network (the catalog does not arrive): 'PROBE cc2-network SKIP', nothing else is asked.

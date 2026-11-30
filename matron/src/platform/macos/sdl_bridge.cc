@@ -1780,7 +1780,7 @@ static void toggle_grid(void) {
     if (vgrid == NULL) {
         fprintf(stderr, "sdl_bridge: virtual grid failed\n");
 #ifdef NORNS_WINDOWS
-        post_toast("VIRTUAL GRID: NOT ON WINDOWS YET");
+        post_toast("VIRTUAL GRID: COULD NOT BE OPENED");
 #endif
         return;
     }
@@ -2556,6 +2556,83 @@ int sdl_bridge_arc_test(int what, int ring, int value) {
         return 0;
     }
     sdl_bridge_show_control(SDL_BRIDGE_SHOW_ARC_TEST, what * 16 + ring, value);
+    return 1;
+}
+#endif
+#ifdef NORNS_WINDOWS
+// CI only (VERDANDI_TEST_HOOKS=1, _norns.grid_test): the virtual grid window is driven through the same function the mouse events call (grid_button), at points found by asking the window's own hit tests, and its picture is saved.
+// docs/port/phase-m50-1.md
+static bool grid_test_point(int what, int c, int r, int *x, int *y) {
+    if (grid_pane.window == NULL) {
+        return false;
+    }
+    int ww = 1, wh = 1;
+    SDL_GetWindowSize(grid_pane.window, &ww, &wh);
+    double k = grid_pane.w > 0 && ww > 0 ? (double)grid_pane.w / ww : 1;
+    for (int py = 0; py < wh; py += 2) {
+        for (int px = 0; px < ww; px += 2) {
+            double dx = px * k, dy = py * k;
+            int hc, hr;
+            if (what == 1 ? (vgrid_skin_hit(&grid_geom, dx, dy, &hc, &hr) && hc == c && hr == r) : vgrid_skin_hit_size(&grid_geom, dx, dy) == c) {
+                *x = px;
+                *y = py;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// what: 1 a key (c, r) clicked with the left button (value 1 down, 0 up), 2 the same with the right button (the latch), 3 a size button (c = 1..3) clicked (press and release), 4 the picture <home>/grid_window_<value>.png
+static int grid_test(int what, int c, int r, int value) {
+    if (vgrid == NULL || grid_pane.window == NULL) {
+        return 0;
+    }
+    SDL_MouseButtonEvent b;
+    SDL_zero(b);
+    b.windowID = SDL_GetWindowID(grid_pane.window);
+    if (what == 4) {
+        const char *home = getenv("HOME");
+        if (home == NULL || grid_pane.canvas == NULL) {
+            return 0;
+        }
+        grid_redraw();
+        std::string path = std::string(home) + "/grid_window_" + std::to_string(value) + ".png";
+        int ok = cairo_surface_write_to_png(grid_pane.canvas, path.c_str()) == CAIRO_STATUS_SUCCESS;
+        fprintf(stderr, "grid test: picture %s: %s\n", path.c_str(), ok ? "saved" : "NOT saved");
+        return ok;
+    }
+    int x = 0, y = 0;
+    if (what < 1 || what > 3 || !grid_test_point(what == 3 ? 3 : 1, c, r, &x, &y)) {
+        fprintf(stderr, "grid test: no point in the window for %d %d %d\n", what, c, r);
+        return 0;
+    }
+    b.x = x;
+    b.y = y;
+    SDL_SetModState(KMOD_NONE);
+    if (what == 3) {
+        b.button = SDL_BUTTON_LEFT;
+        b.type = SDL_MOUSEBUTTONDOWN;
+        grid_button(&b);
+        b.type = SDL_MOUSEBUTTONUP; // (a size button acts on the press on the Mac and on Windows; on the release on the Linux desktop: both ways get both events)
+        if (vgrid != NULL && grid_pane.window != NULL) {
+            grid_button(&b);
+        }
+        fprintf(stderr, "grid test: size button %d clicked\n", c);
+        return 1;
+    }
+    b.button = what == 1 ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+    b.type = value ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+    grid_button(&b);
+    fprintf(stderr, "grid test: %s button %s on key %d,%d\n", what == 1 ? "left" : "right", value ? "down" : "up", c, r);
+    return 1;
+}
+
+int sdl_bridge_grid_test(int what, int c, int r, int value) {
+    if (!arc_test_enabled() || vgrid == NULL) {
+        return 0;
+    }
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_GRID_TEST, what * 4096 + c * 256 + r * 16 + (value & 15), value >> 4);
     return 1;
 }
 #endif
@@ -4219,6 +4296,10 @@ static void handle_show(int kind, int n, int value) {
 #ifdef NORNS_WINDOWS
     if (kind == SDL_BRIDGE_SHOW_ARC_TEST) {
         arc_test(n / 16, n % 16, value);
+        return;
+    }
+    if (kind == SDL_BRIDGE_SHOW_GRID_TEST) {
+        grid_test(n / 4096, (n / 256) % 16, (n / 16) % 16, (value << 4) | (n % 16));
         return;
     }
 #endif

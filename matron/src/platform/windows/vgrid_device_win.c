@@ -5,8 +5,8 @@
  * (windows/libmonome/pipe-device.patch: no baud rate, no comm events for a pipe). the protocol on it is the unchanged mext protocol
  * of vgrid_proto.c, so norns's own monome code, arc.lua and the scripts see an arc like a real one.
  *
- * the virtual grid is NOT built on Windows (not wanted now): vgrid_open says so and returns NULL, the buttons for it stay dead.
- * docs/port/phase-m13.md.
+ * the virtual grid is the same device with the size of the window's grid (M50 stage 1, docs/port/phase-m50-1.md): \\.\pipe\verdandi-grid-<process id>-<n>-m0000001. before M50 it was not built on Windows
+ * (docs/port/phase-m13.md): vgrid_open returned NULL.
  */
 
 #include <windows.h>
@@ -173,8 +173,8 @@ static DWORD WINAPI run(LPVOID arg) {
 
 static int g_seq = 0; // the grids and arcs of this process, for names and serials
 
-// rings > 0: an arc, otherwise a grid of cols x rows
-static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings, void (*on_change)(void *ctx), void *ctx) {
+// rings > 0: an arc, otherwise a grid of cols x rows. virt: the virtual grid of the window (serial m0000001, the serial the Linux virtual grid has); the CI's fake grids have their own serials
+static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings, int virt, void (*on_change)(void *ctx), void *ctx) {
     vgrid_device_t *g = (vgrid_device_t *)calloc(1, sizeof *g);
     if (g == NULL) {
         return NULL;
@@ -183,6 +183,8 @@ static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings
     int seq = ++g_seq;
     if (rings > 0) {
         snprintf(g->path, sizeof g->path, "pipe\\verdandi-arc-%lu-%d-m0000002", (unsigned long)GetCurrentProcessId(), seq);
+    } else if (virt) {
+        snprintf(g->path, sizeof g->path, "pipe\\verdandi-grid-%lu-%d-m0000001", (unsigned long)GetCurrentProcessId(), seq);
     } else {
         snprintf(g->path, sizeof g->path, "pipe\\verdandi-grid-%lu-%d-m100000%d", (unsigned long)GetCurrentProcessId(), seq, seq % 10);
     }
@@ -228,21 +230,13 @@ static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings
     return g;
 }
 
-// the virtual grid is not offered on Windows (the GRID button says so); only the CI makes one (VERDANDI_TEST_HOOKS=1), as a fake grid whose messages are recorded
+// the virtual grid of the window (M50 stage 1): a pipe that libmonome opens like a USB grid, exactly as for the virtual arc. what the window and the scripts see is the same as on Linux
 vgrid_device_t *vgrid_open(const char *id, int cols, int rows, void (*on_change)(void *ctx), void *ctx) {
-    if (!test_hooks()) {
-        static int said;
-        if (!said) {
-            said = 1;
-            fprintf(stderr, "the virtual grid: not on Windows (switched off)\n");
-        }
-        return NULL;
-    }
-    return open_device(id, cols, rows, 0, on_change, ctx);
+    return open_device(id, cols, rows, 0, 1, on_change, ctx);
 }
 
 vgrid_device_t *vgrid_open_arc(const char *id, int rings, void (*on_change)(void *ctx), void *ctx) {
-    return open_device(id, 0, 0, rings, on_change, ctx);
+    return open_device(id, 0, 0, rings, 0, on_change, ctx);
 }
 
 void vgrid_close(vgrid_device_t *g) {
@@ -271,7 +265,7 @@ int vgrid_win_fake_grid(int cols, int rows, const char *name) {
     }
     for (int i = 0; i < 4; i++) {
         if (fakes[i] == NULL) {
-            fakes[i] = open_device(name, cols, rows, 0, NULL, NULL);
+            fakes[i] = open_device(name, cols, rows, 0, 0, NULL, NULL);
             if (fakes[i] == NULL) {
                 return 0;
             }

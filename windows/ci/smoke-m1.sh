@@ -798,6 +798,64 @@ chk_arc() {
     if [ "$(grep -a -c 'arc test: updown drag ring.*drag held and capture asked until the release: yes, after the release: capture off drag off' "$out/logs/norns.log" 2> /dev/null)" = 5 ]; then echo "found: five drags up and down held the capture until the release and let it go after it"; else echo "NOT FOUND: five 'updown drag ... capture off drag off' lines in norns.log"; grep -a 'arc test: updown drag' "$out/logs/norns.log" 2> /dev/null | cut -c1-260; bad=1; fi
     return "$bad"
 }
+# M50 stage 1: the virtual grid on Windows in the real program (windows/ci/maiden_probe.py, VERDANDI_PROBE=vgrid; the program runs with VERDANDI_TEST_HOOKS=1), together with two fake real grids (a 128 and a 256): the GRID action opens the window,
+# the device is listed with serial m0000001, a small script (windows/ci/vgridprobe.lua) lights a diagonal and records keys, the window is clicked through the function the mouse events call (docs/port/phase-m50-1.md), pictures are saved
+run_vgrid_probe() {
+    local H="$WORK/user home vgrid" out="$M0_OUT/vgrid"
+    rm -rf "$H" "$out"; mkdir -p "$out"
+    seed_home "$H"
+    mkdir -p "$H/dust/code/vgridprobe"
+    cp "$HERE/vgridprobe.lua" "$H/dust/code/vgridprobe/vgridprobe.lua"
+    VERDANDI_PROBE=vgrid "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
+    local probe_pid=$!
+    export VERDANDI_TEST_HOOKS=1
+    if command -v timeout > /dev/null 2>&1; then
+        timeout -k 10 400 "$APP/Verdandi$EXE" --headless --exit-after=250 --home="$(native "$H")"
+    else
+        "$APP/Verdandi$EXE" --headless --exit-after=250 --home="$(native "$H")"
+    fi
+    local rc=$?
+    unset VERDANDI_TEST_HOOKS
+    echo "$rc" > "$out/exit_code.txt"
+    wait "$probe_pid" 2> /dev/null
+    if command -v taskkill > /dev/null 2>&1; then taskkill //F //IM norns.exe //IM sclang.exe //IM scsynth.exe > /dev/null 2>&1 || true; fi
+    cp -r "$H/logs" "$out/logs" 2> /dev/null || true
+    cp "$H"/grid_window_*.png "$out/" 2> /dev/null || true
+    cp "$H"/fakedev-grid-*.log "$out/" 2> /dev/null || true
+    return 0
+}
+chk_vgrid() {
+    local bad=0 out="$M0_OUT/vgrid" f p
+    cat "$out/probe.txt" 2> /dev/null
+    for p in vgrid-up vgrid-fakes vgrid-open vgrid-device vgrid-shot-dark vgrid-script vgrid-shot-lit vgrid-key vgrid-latch vgrid-size-256 vgrid-size-64 vgrid-size-128 vgrid-script-told vgrid-close vgrid-reopen vgrid-rounds; do
+        has "$out/probe.txt" "PROBE $p ok" "the virtual grid check '$p'" || bad=1
+    done
+    for f in grid_window_0 grid_window_1; do
+        if [ -f "$out/$f.png" ]; then
+            "$PYTHON" "$(native "$HERE/png_nonblank.py")" "$(native "$out/$f.png")" && echo "found: $f.png is not blank ($(wc -c < "$out/$f.png") bytes)" || { echo "NOT FOUND: $f.png has content"; bad=1; }
+        else
+            echo "NOT FOUND: $f.png in $out"; bad=1
+        fi
+    done
+    # the picture with the script's diagonal must differ from the dark one: the script's LEDs reached the window through the pipe and libmonome
+    if [ -f "$out/grid_window_0.png" ] && [ -f "$out/grid_window_1.png" ]; then
+        if cmp -s "$out/grid_window_0.png" "$out/grid_window_1.png"; then echo "NOT FOUND: the lit picture differs from the dark one (the script's LEDs did not reach the window)"; bad=1; else echo "found: the picture with the script's LEDs differs from the dark one"; fi
+    fi
+    has "$out/logs/norns.log" "grid test: picture" "the window saved its picture" || bad=1
+    has "$out/logs/norns.log" "grid test: size button 3 clicked" "the size button was clicked through the window's own handler" || bad=1
+    # the virtual grid's device recorded its LED traffic: the script's drawing arrived in the device (one 'leds' line at least) and libmonome opened the pipe ('connected')
+    if ls "$out"/fakedev-grid-*.log > /dev/null 2>&1; then
+        local n; n=$(cat "$out"/fakedev-grid-*.log | grep -a -c " leds lit=[1-9]")
+        [ "$n" -ge 1 ] && echo "found: the devices recorded $n LED writes with lit keys" || { echo "NOT FOUND: no LED write with lit keys in the device logs"; bad=1; }
+        grep -a -q " connected " "$out"/fakedev-grid-*.log && echo "found: libmonome opened the pipe of a grid" || { echo "NOT FOUND: no 'connected' line in the device logs"; bad=1; }
+    else
+        echo "NOT FOUND: no fakedev-grid-*.log (the devices record when the program runs with the test hooks)"; bad=1
+    fi
+    # the program ended by itself with the window open: normal exit
+    has "$out/logs/norns.log" "norns.exe ends with exit code 0|ends with exit code 0" "norns.exe ended normally with the grid window open" || bad=1
+    if grep -a -i -E "grid.*(crash|fault)|STOPPED WHILE RUNNING" "$out/logs/norns.log" "$out/logs/launcher.log" 2> /dev/null | head -3 | grep -q .; then echo "NOT FOUND: a clean run (the log mentions a crash)"; bad=1; fi
+    return "$bad"
+}
 # M15: cheat codes 2 on the owner's route (windows/ci/maiden_probe.py, VERDANDI_PROBE=cc2, docs/port/phase-m15.md): maiden installs cheat_codes_2 (with its git submodule lib/nb) and nb, util.file_exists is true for folders,
 # the old check (io.open only) reproduces the owner's failure (the script's own fail_state-nb screen is loaded inside the load, then "MISSING INCLUDE: lib/cc_pattern_time"), the real one loads the script,
 # and maiden.log says what the install did. needs the network (the catalog and GitHub): without it the check says SKIP
@@ -1415,6 +1473,8 @@ if [ "${SMOKE_PART:-all}" != asio ]; then
     m0_run m12-check-audio-shot chk_audio_shot
     m0_run m13-run-arc-probe run_arc_probe
     m0_run m13-check-arc chk_arc
+    m0_run m50-run-vgrid-probe run_vgrid_probe
+    m0_run m50-check-vgrid chk_vgrid
     m0_run m16-run-pin-probe run_pin_probe
     m0_run m16-check-pin chk_pin
     m0_run m27-run-extdrop run_extdrop

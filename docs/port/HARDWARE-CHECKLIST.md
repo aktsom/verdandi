@@ -909,9 +909,12 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 **Stage 0 (the guards get two names; no change in the program):**
 - [ ] Download the new `windows-latest` zip, start Verdandi.exe, play a sound. Look for: the same as 0.10.22 ec36352 (window, sound, `SDL3.dll` in the folder). Open the GRID button: the toast still says the virtual grid is not on Windows yet (it is still off). With your real 128 and 256 connected, both still work as before. Nothing else should change.
 
-**Stage 1 (device and protocol; the window as the Mac has it):**
-- [ ] With the real 128 and 256 connected: press GRID (or F6): a window with the keys and the 64 / 128 / 256 buttons opens; SYSTEM > DEVICES > GRID lists "virtual grid" next to your two real grids. Load a grid script: its LEDs show in the window; click keys: the script reacts. Change the size, close, start again: the size is remembered. Your real grids still work.
-- [ ] With sidvagn (or another mod that takes the grid in slot 2) active: it behaves as before (stage 3 changes who gets which slot).
+**Stage 1 (device and protocol; the window as the Mac has it):** (same setup: real 128 and 256 connected, sidvagn or another mod that takes the grid in slot 2)
+- [ ] Download `windows-latest`, start Verdandi.exe, press GRID (or F6). Look for: a window with the keys and three buttons 64 / 128 / 256 (no ROTATE yet). Close it with GRID again.
+- [ ] SYSTEM > DEVICES > GRID: "virtual grid" is listed next to your real grids. Load a grid script (for example a grid test or one you know): its LEDs show in the window; click keys, drag across keys, right click (or Ctrl + click) a key to latch it: the script reacts. Your real grids still work at the same time (check each one lights and sends keys).
+- [ ] Press 64, then 256, then 128: the window changes size and the script gets the new size (it may need to read the size again: some scripts do not). Close and start Verdandi again: the size you left is the size you get (the file is `.vgrid-size` in the Verdandi folder).
+- [ ] The virtual grid is on the next free slot (not slot 1 yet: that is stage 3): with real grids in slots 1 and 2 it is in slot 3. A mod that takes the grid in slot 2 (sidvagn) still gets your real grid in slot 2 and works as before.
+- [ ] Quit Verdandi with the grid window open: it ends normally. Tell me if a size button click ever makes the next click get lost (the Mac rule acts on the press; stage 2 changes that to the Linux rule).
 
 **Stage 2 (window features):** ROTATE (and its memory after a restart), Shift hold, Ctrl chord, right click latch, Esc and clicking another window frees the keys, the hint line, the first click on a window that has lost focus registers. Repeat with the real 128 and 256 connected. Tell me if the first click is lost (then the fallback is built).
 

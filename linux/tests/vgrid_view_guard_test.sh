@@ -46,6 +46,9 @@ for f in $S/vgrid_skin.c $S/sdl_bridge.cc; do
         END { exit found }' "$f" || fail "$f uses the new names outside VGRID_WINDOW"
 done
 [ "$bad" = 0 ] && ok "the shared files use the new names only inside VGRID_WINDOW"
-grep -q 'not on Windows (switched off)' matron/src/platform/windows/vgrid_device_win.c && ok "the Windows virtual grid is still switched off" || fail "the Windows switch-off line is gone"
-git diff --quiet HEAD~0 -- matron/src/platform/windows/vgrid_device_win.c 2> /dev/null && ok "vgrid_device_win.c has no uncommitted change"
+# M50 stage 1: the Windows virtual grid is on (the pipe device, serial m0000001, no switch-off line, no "not on Windows" toast); the window features and the switch are still not in the Windows build (stages 2 and 3)
+W=matron/src/platform/windows/vgrid_device_win.c
+if grep -q 'not on Windows (switched off)' $W; then fail "$W still switches the virtual grid off"; else ok "the Windows virtual grid is not switched off (M50 stage 1)"; fi
+grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $W && grep -q 'verdandi-grid-%lu-%d-m0000001' $W && ok "vgrid_open opens the pipe device with the serial m0000001" || fail "vgrid_open on Windows is not the pipe device with serial m0000001"
+if grep -q 'VIRTUAL GRID: NOT ON WINDOWS YET' $S/sdl_bridge.cc; then fail "sdl_bridge.cc still says the virtual grid is not on Windows"; else ok "the toast 'not on Windows yet' is gone for the grid"; fi
 [ "$bad" = 0 ] && echo "vgrid_view_guard_test: all passed" || { echo "vgrid_view_guard_test: failed"; exit 1; }

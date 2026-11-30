@@ -1,0 +1,66 @@
+#!/bin/bash
+# M50 stage 1 (docs/port/phase-m50-1.md): the pieces of the Windows CI check of the virtual grid that can be checked without Windows. the device and the window run only in the Windows build; here the probe itself is tested: the check lists
+# and the probe agree (a check that the probe never writes would fail for ever, one that the check never reads would never fail), the check is registered in the smoke script, the small script of the probe does what the probe expects
+# (against a stub of the grid API), and the Windows device is the real pipe device (not the switched-off stub).
+cd "$(dirname "$0")/../.." || exit 1
+bad=0
+fail() { echo "FAIL: $*"; bad=1; }
+ok() { echo "ok   $*"; }
+P=windows/ci/maiden_probe.py S=windows/ci/smoke-m1.sh L=windows/ci/vgridprobe.lua D=matron/src/platform/windows/vgrid_device_win.c
+# 1. every 'vgrid-...' result of the probe is read by chk_vgrid, and every one chk_vgrid reads is written by the probe (size checks are written as "vgrid-size-" + name)
+probe=$(sed -n '/VERDANDI_PROBE") == "vgrid"/,/^    sys.exit(0)/p' $P | grep -o 'result("vgrid-[a-z0-9-]*"' | sed 's/result("//; s/"//' | sort -u)
+probe="$probe
+vgrid-size-256
+vgrid-size-64
+vgrid-size-128"
+probe=$(echo "$probe" | grep -v '^vgrid-size-$' | sort -u)
+chk=$(sed -n '/^chk_vgrid()/,/^}/p' $S | grep -o 'for p in [^;]*' | sed 's/for p in //' | tr ' ' '\n' | grep '^vgrid' | sort -u)
+[ -n "$probe" ] && [ -n "$chk" ] || fail "could not read the check names of the probe or of chk_vgrid"
+for n in $chk; do echo "$probe" | grep -qx "$n" || fail "chk_vgrid reads '$n' but the probe never writes it"; done
+for n in $probe; do case $n in vgrid-error) continue;; esac; echo "$chk" | grep -qx "$n" || fail "the probe writes '$n' but chk_vgrid never reads it"; done
+[ "$bad" = 0 ] && ok "the probe and chk_vgrid agree on $(echo "$chk" | wc -l) checks"
+# 2. registered in the smoke script, with the probe script copied into the home
+grep -q 'm0_run m50-run-vgrid-probe run_vgrid_probe' $S && grep -q 'm0_run m50-check-vgrid chk_vgrid' $S && ok "the virtual grid probe and its check are steps of the smoke script" || fail "the virtual grid steps are not registered in the smoke script"
+grep -q 'cp "$HERE/vgridprobe.lua"' $S && ok "the smoke script puts vgridprobe.lua into the probe's home" || fail "vgridprobe.lua is not copied into the probe's home"
+bash -n $S && ok "the smoke script parses" || fail "the smoke script has a syntax error"
+python3 -I -c "import ast,sys; ast.parse(open('$P').read())" && ok "the probe parses" || fail "the probe has a syntax error"
+# 3. the Windows device is the real pipe device
+if grep -q 'not on Windows (switched off)' $D; then fail "the Windows device still has the switch-off"; else ok "the Windows device has no switch-off"; fi
+grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $D && grep -q 'verdandi-grid-%lu-%d-m0000001' $D && ok "vgrid_open is the pipe device with the serial the Linux virtual grid has (m0000001)" || fail "vgrid_open is not the pipe device with serial m0000001"
+grep -q 'sdl_bridge_grid_test' matron/src/weaver.cc matron/src/platform/macos/sdl_bridge.h && ok "the window test hook (grid_test) is declared and registered" || fail "the grid_test hook is missing"
+# 4. the probe's script against a stub of the grid API: finds the virtual grid on port 3 beside two real grids, draws the diagonal, records keys, is told of an add and a remove
+out=$(lua5.3 - << 'LUA' 2>&1
+local lit, all_calls, refreshes = {}, 0, 0
+local function vport(name, cols, rows)
+  local v = {name = name, cols = cols, rows = rows, device = name ~= "none" and {} or nil}
+  function v:all(z) all_calls = all_calls + 1; lit = {} end
+  function v:led(x, y, z) lit[#lit + 1] = x .. "," .. y .. "=" .. z end
+  function v:refresh() refreshes = refreshes + 1 end
+  return v
+end
+grid = {vports = {vport("fake 128 m1000001", 16, 8), vport("fake 256 m1000002", 16, 16), vport("virtual grid m0000001", 16, 8), vport("none", 0, 0)}}
+function grid.connect(i) return grid.vports[i] end
+screen = setmetatable({}, {__index = function() return function() end end})
+dofile("windows/ci/vgridprobe.lua")
+init()
+local fails = 0
+local function check(c, w) if not c then fails = fails + 1; print("FAIL " .. w) end end
+check(GP.ready and GP.port == 3 and GP.name == "virtual grid m0000001", "the script found the virtual grid on port 3 (" .. tostring(GP.port) .. " " .. tostring(GP.name) .. ")")
+check(#lit == 8 and lit[1] == "1,1=15" and lit[8] == "8,8=15", "it drew the diagonal of the 16 x 8 grid (" .. #lit .. " leds)")
+check(refreshes == 1, "it refreshed once")
+grid.vports[3].key(4, 3, 1); grid.vports[3].key(4, 3, 0)
+check(table.concat(GP.keys, " ") == "4,3:1 4,3:0", "it recorded the keys: " .. table.concat(GP.keys, " "))
+grid.vports[3].cols, grid.vports[3].rows = 16, 16
+grid.remove({}); grid.add({})
+check(GP.adds == 1 and GP.removes == 1 and #lit == 16, "it counted an add and a remove and drew the 16 x 16 diagonal again (" .. GP.adds .. " " .. GP.removes .. " " .. #lit .. ")")
+-- no virtual grid: the script says so and does not fail
+grid.vports[3] = vport("none", 0, 0)
+dofile("windows/ci/vgridprobe.lua")
+init()
+check(GP.ready == false and GP.port == 0, "without a virtual grid the script is not ready")
+print(fails == 0 and "lua ok" or "lua failed")
+LUA
+)
+echo "$out" | grep -q "^lua ok$" && ok "vgridprobe.lua finds the virtual grid among real ones, draws, records keys and counts adds and removes" || { echo "$out"; fail "vgridprobe.lua does not do what the probe expects"; }
+[ "$bad" = 0 ] && { echo "windows_vgrid_probe_test: all passed"; exit 0; }
+echo "windows_vgrid_probe_test: failed"; exit 1

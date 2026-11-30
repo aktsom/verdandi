@@ -431,6 +431,9 @@ static int _window_test(lua_State *l);
 #endif
 #ifdef NORNS_WINDOWS
 static int _arc_test(lua_State *l);
+#ifdef NORNS_WINDOWS
+static int _grid_test(lua_State *l);
+#endif
 static int _fake_grid(lua_State *l);
 static int _fake_grid_stall(lua_State *l);
 static int _test_quit(lua_State *l);
@@ -872,6 +875,9 @@ void w_init(void) {
 #endif
 #ifdef NORNS_WINDOWS
     lua_register_norns("arc_test", &_arc_test);
+#ifdef NORNS_WINDOWS
+    lua_register_norns("grid_test", &_grid_test); // CI only (VERDANDI_TEST_HOOKS=1): the virtual grid window driven like a mouse (docs/port/phase-m50-1.md)
+#endif
     lua_register_norns("fake_grid", &_fake_grid);
     lua_register_norns("fake_grid_stall", &_fake_grid_stall);
     lua_register_norns("test_quit", &_test_quit);
@@ -4566,6 +4572,22 @@ int _arc_test(lua_State *l) {
     lua_pushboolean(l, sdl_bridge_arc_test((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2) - 1, (int)luaL_checkinteger(l, 3)) != 0);
     return 1;
 }
+
+#ifdef NORNS_WINDOWS
+/***
+ * Windows CI only (needs VERDANDI_TEST_HOOKS=1): drive the virtual grid window through the function the mouse events call
+ * @function grid_test
+ * @tparam integer what 1 left button on key (c, r), 2 right button, value 1 down / 0 up; 3 size button c (1 to 3) clicked; 4 save the picture as grid_window_<value>.png in the norns home
+ * @tparam integer c column (0-based) or size button
+ * @tparam integer r row (0-based)
+ * @tparam integer value
+ * @treturn boolean true if the window was open and the action was handed over
+ */
+int _grid_test(lua_State *l) {
+    lua_pushboolean(l, sdl_bridge_grid_test((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), (int)luaL_checkinteger(l, 4)) != 0);
+    return 1;
+}
+#endif
 #endif
 
 #ifdef NORNS_LINUX_DESKTOP

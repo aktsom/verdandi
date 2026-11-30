@@ -43,6 +43,7 @@ extern void sdl_bridge_destroy_window(SDL_Window *window);
 #endif
 #ifdef NORNS_WINDOWS
 #define SDL_BRIDGE_SHOW_ARC_TEST 13 // CI only: n = what * 16 + ring, value (see arc_test in sdl_bridge.cc)
+#define SDL_BRIDGE_SHOW_GRID_TEST 17 // CI only: n = what * 4096 + c * 256 + r * 16 + (value and 15), value = value / 16 (see grid_test in sdl_bridge.cc)
 #endif
 #define SDL_BRIDGE_SHOW_ENC_DRAW 12 // (internal) the timer of the throttled knob redraw (platform/common/redraw_throttle.h)
 #define SDL_BRIDGE_SHOW_ARC_DRAW 14 // (internal, Linux and Windows) the same for the arc window
@@ -108,6 +109,8 @@ extern int sdl_bridge_arc_turn(int n, int ticks);
 #ifdef NORNS_WINDOWS
 // CI only, any thread: drive the arc window like a mouse (wheel, drag, ring press) and save its picture; 0 unless VERDANDI_TEST_HOOKS=1 and the window is open
 extern int sdl_bridge_arc_test(int what, int ring, int value);
+// CI only, any thread: drive the virtual grid window like a mouse (a key with the left or right button, a size button) and save its picture; 0 unless VERDANDI_TEST_HOOKS=1 and the window is open
+extern int sdl_bridge_grid_test(int what, int c, int r, int value);
 #endif
 #ifdef NORNS_LINUX_DESKTOP
 // CI only, any thread: log what SDL (and Windows) say about the always-on-top state of every window (0 unless VERDANDI_TEST_HOOKS=1)
