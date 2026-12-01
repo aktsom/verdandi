@@ -206,6 +206,19 @@ local function is_virtual(g)
   return g ~= nil and g.name ~= nil and g.name:find(VIRTUAL) ~= nil
 end
 
+-- M50 stage 4 (docs/port/phase-m50-4.md): the slot the virtual grid takes (1 to 4, default 1: as in M43/M45). the setting "virtual grid slot" in PARAMS, kept in norns.state.grid_virtual_slot. the same rules as for
+-- slot 1 hold for any slot N: the virtual grid takes slot N, the real grid that was in N moves to a free slot (never slot 1 unless N is 1: a real grid never shows up in slot 1 by itself), every other real grid
+-- keeps its slot, everything is put back when the virtual grid goes. the copy of the LEDs is for N = 1 only (only then the grid that scripts use on port 1 changes)
+Grid.vslot = 1
+local function clamp_slot(n)
+  n = math.floor(tonumber(n) or 1)
+  if n < 1 then n = 1 elseif n > 4 then n = 4 end
+  return n
+end
+local function virtual_name(n)
+  return type(n) == "string" and n:find(VIRTUAL) ~= nil
+end
+
 -- the script hears a key-up for every key that is down on this grid, then the table is empty
 local function let_go(g)
   local keys = held[g.id]
@@ -232,6 +245,7 @@ function Grid.persistent_name(i)
   local nm = Grid.vports[i].name
   local sw = Grid.switch
   if sw and sw.ov and sw.ov[i] and sw.ov[i].set == nm then return sw.ov[i].pre end
+  if switching and virtual_name(nm) then return "none" end -- a virtual grid is never a saved setting (it is not a device the owner has: the slot it takes is the setting "virtual grid slot")
   return nm
 end
 
@@ -239,22 +253,25 @@ end
 local function publish_peer()
   if not (switching and _norns.grid_peer) then return end
   local peer
-  local sw = Grid.switch
-  local want = sw and sw.prev or Grid.vports[1].name
-  for _, d in pairs(Grid.devices) do
-    if not is_virtual(d) and d.name == want then peer = d end
+  if Grid.vslot == 1 then -- (the LEDs are copied only when the virtual grid takes slot 1: with another slot no grid that a script uses on port 1 changes)
+    local sw = Grid.switch
+    local want = sw and sw.prev or Grid.vports[1].name
+    for _, d in pairs(Grid.devices) do
+      if not is_virtual(d) and d.name == want then peer = d end
+    end
   end
   _norns.grid_peer(peer and peer.dev or nil)
 end
 
 Grid.publish_peer = publish_peer
 
--- the virtual grid was added (pre: the slot names before it was added): it is the active grid, in slot 1
+-- the virtual grid was added (pre: the slot names before it was added): it is the active grid in its slot (slot 1 unless the setting says otherwise)
 local function take_over(g, pre)
+  local N = Grid.vslot
   pre = pre or slot_names()
-  for i = 1, 4 do if pre[i] == g.name then pre[i] = "none" end end -- (a saved name of the virtual grid itself is no setting of a real grid)
-  for i = 1, 4 do Grid.vports[i].name = pre[i] end                 -- (undo the autofill of Grid.new)
-  local prev = pre[1]
+  for i = 1, 4 do if virtual_name(pre[i]) then pre[i] = "none" end end -- (a saved name of a virtual grid is no setting of a real grid)
+  for i = 1, 4 do Grid.vports[i].name = pre[i] end                     -- (undo the autofill of Grid.new)
+  local prev = pre[N]
   local ov = {}
   local prev_dev, moved_to
   if prev ~= "none" then
@@ -262,8 +279,9 @@ local function take_over(g, pre)
       if d ~= g and d.name == prev then prev_dev = d end
     end
     if prev_dev then let_go(prev_dev) end
-    for i = 2, 4 do -- the grid that was in slot 1 goes to the first free slot (none when all are taken: it has no port until it is back)
-      if Grid.vports[i].name == "none" then
+    -- the grid that was in the slot goes to the first free slot after the others (for N = 1: slots 2 to 4; for another N: never slot 1, which it would not have had by itself). none free: it has no port until it is back
+    for i = 2, 4 do
+      if i ~= N and Grid.vports[i].name == "none" then
         Grid.vports[i].name = prev
         ov[i] = {set = prev, pre = "none"}
         moved_to = i
@@ -271,29 +289,30 @@ local function take_over(g, pre)
       end
     end
   end
-  Grid.vports[1].name = g.name
-  ov[1] = {set = g.name, pre = prev}
-  Grid.switch = {prev = prev ~= "none" and prev or nil, moved_to = moved_to, ov = ov, id = g.id}
+  Grid.vports[N].name = g.name
+  ov[N] = {set = g.name, pre = prev}
+  Grid.switch = {prev = prev ~= "none" and prev or nil, moved_to = moved_to, ov = ov, id = g.id, slot = N}
   Grid.update_devices()
-  -- the grid that was pushed out of slot 1: dark, unless a script listens on the port it is on now
+  -- the grid that was pushed out of its slot: dark, unless a script listens on the port it is on now
   if prev_dev and prev_dev.port and Grid.vports[prev_dev.port] and Grid.vports[prev_dev.port].key == nil then
     prev_dev:all(0)
     prev_dev:refresh()
   end
 end
 
--- the virtual grid is going: its slot goes back to what it was, a real grid it had pushed out of slot 1 is in slot 1 again, nothing else changes. returns the real grid that is in slot 1 again, or nil
+-- the virtual grid is going: its slot goes back to what it was, a real grid it had pushed out of its slot is there again, nothing else changes. returns the real grid that is in the slot again, or nil
 local function give_back(g)
   let_go(g)
   local sw = Grid.switch
   Grid.switch = nil
   local target
   if sw and sw.ov then
-    for i = 4, 1, -1 do -- (the slot the real grid was moved to first, then slot 1)
+    for i = 4, 1, -1 do -- (the slot the real grid was moved to first, then the virtual grid's own slot)
       local o = sw.ov[i]
       if o and Grid.vports[i].name == o.set then Grid.vports[i].name = o.pre end
     end
-    if sw.prev and Grid.vports[1].name == sw.prev then
+    local N = sw.slot or 1
+    if sw.prev and Grid.vports[N].name == sw.prev then
       for _, d in pairs(Grid.devices) do
         if d ~= g and not is_virtual(d) and d.name == sw.prev then target = d end
       end
@@ -304,6 +323,58 @@ local function give_back(g)
     end
   end
   return target
+end
+
+-- M50 stage 4: the setting "virtual grid slot" (PARAMS, and the choice of "virtual grid" for a slot on SYSTEM > DEVICES > GRID). while the virtual grid is on, the change is made at once: it goes back to where it was and takes the new slot
+local function announce(dev)
+  if dev and Grid.devices[dev.id] == dev and Grid.add ~= nil then
+    local ok, err = pcall(Grid.add, dev)
+    if not ok then print("grid.add failed: " .. tostring(err)) end
+  end
+end
+
+function Grid.set_virtual_slot(n)
+  n = clamp_slot(n)
+  local was = Grid.vslot
+  Grid.vslot = n
+  if norns and norns.state then norns.state.grid_virtual_slot = n end
+  if params and params.lookup and params.lookup["virtual_grid_slot"] and params:get("virtual_grid_slot") ~= n then
+    params:set("virtual_grid_slot", n, true) -- (silent: the action is this function)
+  end
+  if n == was then return end
+  local vg
+  for _, d in pairs(Grid.devices) do if is_virtual(d) then vg = d end end
+  if vg and Grid.switch then
+    local target = give_back(vg)
+    Grid.update_devices()
+    take_over(vg, nil)
+    announce(target)
+    announce(vg)
+  else
+    Grid.update_devices() -- (the peer follows the setting)
+  end
+end
+
+-- read at the start (core/state.lua) after the saved state was loaded: the setting, and no virtual grid among the saved slots (stage 1 and 2 of M50 on Windows could save the virtual grid's name in a slot)
+function Grid.load_virtual_slot()
+  if norns and norns.state and norns.state.grid_virtual_slot then Grid.vslot = clamp_slot(norns.state.grid_virtual_slot) end
+end
+
+function Grid.clean_virtual_names()
+  for i = 1, 4 do
+    if virtual_name(Grid.vports[i].name) then Grid.vports[i].name = "none" end
+  end
+end
+
+function Grid.add_params()
+  params:add_group("GRID", 1)
+  params:add_option("virtual_grid_slot", "virtual grid slot", {"1", "2", "3", "4"}, Grid.vslot)
+  params:set_action("virtual_grid_slot", function(x) Grid.set_virtual_slot(x) end)
+  params:set_save("virtual_grid_slot", false)
+end
+-- (only where the virtual grid switches: the Linux desktop and Windows. the Mac and the device have none of these)
+if not switching then
+  Grid.set_virtual_slot, Grid.load_virtual_slot, Grid.clean_virtual_names, Grid.add_params = nil, nil, nil, nil
 end
 
 -- grid add

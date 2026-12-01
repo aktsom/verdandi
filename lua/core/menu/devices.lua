@@ -324,6 +324,9 @@ m.key = function(n,z)
         midi.vports[m.setpos].name = s
         check_and_rename(midi,m.setpos,s)
         midi.update_devices()
+      elseif m.section == "grid" and grid.set_virtual_slot and s:find("^virtual grid") then
+        -- Linux desktop and Windows (M50 stage 4): the virtual grid is not a device that is set in a slot like the others: this is the setting "virtual grid slot" (PARAMS), with its rules for the other grids
+        grid.set_virtual_slot(m.setpos)
       elseif m.section == "grid" then
         grid.vports[m.setpos].name = s
         check_and_rename(grid,m.setpos,s)

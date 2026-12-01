@@ -65,6 +65,10 @@ state.resume = function()
     dofile(_path.data..'system.state')
   end
 
+  -- Linux desktop and Windows (M50 stage 4): the slot the virtual grid takes, and no virtual grid among the saved slots (an older version could save its name)
+  if grid.clean_virtual_names then grid.clean_virtual_names() end
+  if grid.load_virtual_slot then grid.load_virtual_slot() end
+
   -- if previously-saved state.clock.midi_out is a number,
   -- make it a table
   if type(state.clock.midi_out) == 'number' then
@@ -161,6 +165,9 @@ state.save_state = function()
   end
   for i=1,4 do
     io.write("grid.vports[" .. i .. "].name = '" .. (grid.persistent_name and grid.persistent_name(i) or grid.vports[i].name) .. "'\n")
+  end
+  if grid.set_virtual_slot then
+    io.write("norns.state.grid_virtual_slot = " .. tostring(grid.vslot) .. "\n")
   end
   for i=1,4 do
     io.write("arc.vports[" .. i .. "].name = '" .. arc.vports[i].name .. "'\n")

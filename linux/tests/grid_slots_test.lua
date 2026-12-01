@@ -166,6 +166,116 @@ check(slots() == NV .. "|" .. N1 .. "|none|none", "8b: a saved virtual-grid name
 virtual_off()
 check(slots() == "none|" .. N1 .. "|none|none", "8b: after off: " .. slots())
 
+-- M50 stage 4 (docs/port/phase-m50-4.md): the slot the virtual grid takes is a setting (1 to 4, default 1): the same rules for any slot N
+local R3, R4 = {tag = "r3", rows = 16, cols = 16}, {tag = "r4", rows = 8, cols = 16}
+local N3, N4 = "monome 256 m3", "monome 64 m4"
+local function reset4()
+  reset()
+  Grid.vslot = 1
+  peer_log = {}
+end
+local function keyed() local t = {} for _, k in ipairs(printed) do t[#t + 1] = k end return t end
+-- 9. N = 2 with two real grids in slots 1 and 2: slot 1 never changes, the grid of slot 2 moves to slot 3 and comes back, no LED copy at all
+reset4()
+plug(1, "m1", "monome 128", R1)
+plug(2, "m2", "monome 128", R2)
+check(slots() == N1 .. "|" .. N2 .. "|none|none", "9 setup: " .. slots())
+Grid.set_virtual_slot(2)
+check(Grid.vslot == 2, "9: the setting is 2")
+for round = 1, 5 do
+  virtual_on()
+  check(slots() == N1 .. "|" .. NV .. "|" .. N2 .. "|none", "9 on, round " .. round .. ": slot 1 is untouched, the virtual grid is in slot 2, the real grid of slot 2 is in slot 3 (" .. slots() .. ")")
+  check(persist(1) == N1 and persist(2) == N2 and persist(3) == "none", "9 on, round " .. round .. ": the saved settings are the ones before (" .. persist(1) .. "|" .. persist(2) .. "|" .. persist(3) .. ")")
+  check(last_peer() == "nil", "9 on, round " .. round .. ": no LED copy for another slot than 1 (the peer is " .. tostring(last_peer()) .. ")")
+  check(Grid.devices[1].port == 1 and Grid.devices[2].port == 3 and Grid.devices[9].port == 2, "9 on, round " .. round .. ": ports 1, 3 and 2")
+  virtual_off()
+  check(slots() == N1 .. "|" .. N2 .. "|none|none", "9 off, round " .. round .. ": everything is as before (" .. slots() .. ")")
+  check(Grid.devices[2].port == 2, "9 off, round " .. round .. ": the real grid is on port 2")
+end
+-- 10. N = 3 and slot 3 is free: nothing moves; N = 4 with all four slots taken: the real grid of slot 4 has no port until the virtual grid goes
+reset4()
+plug(1, "m1", "monome 128", R1)
+plug(2, "m2", "monome 128", R2)
+Grid.set_virtual_slot(3)
+virtual_on()
+check(slots() == N1 .. "|" .. N2 .. "|" .. NV .. "|none", "10 N=3, slot 3 free: nothing moves (" .. slots() .. ")")
+virtual_off()
+check(slots() == N1 .. "|" .. N2 .. "|none|none", "10 N=3 off: " .. slots())
+reset4()
+plug(1, "m1", "monome 128", R1)
+plug(2, "m2", "monome 128", R2)
+plug(3, "m3", "monome 256", R3)
+plug(4, "m4", "monome 64", R4)
+check(slots() == N1 .. "|" .. N2 .. "|" .. N3 .. "|" .. N4, "10 setup four: " .. slots())
+Grid.set_virtual_slot(4)
+virtual_on()
+check(slots() == N1 .. "|" .. N2 .. "|" .. N3 .. "|" .. NV, "10 N=4, all taken: the real grid of slot 4 has no slot (" .. slots() .. ")")
+check(Grid.devices[4].port == nil, "10 N=4: that real grid has no port")
+check(persist(4) == N4, "10 N=4: the saved settings still have it in slot 4 (" .. persist(4) .. ")")
+virtual_off()
+check(slots() == N1 .. "|" .. N2 .. "|" .. N3 .. "|" .. N4 and Grid.devices[4].port == 4, "10 N=4 off: all four are back (" .. slots() .. ")")
+-- 11. a displaced real grid is never put in slot 1 when slot 1 is free: N = 3, slot 1 free, grids in 2 and 3
+reset4()
+set_slots("none", N2, N3)
+plug(2, "m2", "monome 128", R2)
+plug(3, "m3", "monome 256", R3)
+set_slots("none", N2, N3, "none")
+Grid.set_virtual_slot(3)
+virtual_on()
+check(slots() == "none|" .. N2 .. "|" .. NV .. "|" .. N3, "11 the grid of slot 3 goes to slot 4, not into the free slot 1 (" .. slots() .. ")")
+virtual_off()
+check(slots() == "none|" .. N2 .. "|" .. N3 .. "|none", "11 off: " .. slots())
+-- 12. the setting changed while the virtual grid is on: it goes back where it was and takes the new slot at once; the grids are announced
+reset4()
+plug(1, "m1", "monome 128", R1)
+plug(2, "m2", "monome 128", R2)
+virtual_on()
+check(slots() == NV .. "|" .. N2 .. "|" .. N1 .. "|none", "12 start N=1: " .. slots())
+local adds = {}
+Grid.add = function(dev) adds[#adds + 1] = dev.name end
+Grid.set_virtual_slot(2)
+check(slots() == N1 .. "|" .. NV .. "|" .. N2 .. "|none", "12 changed to 2 while on: the real grid is in slot 1 again, the virtual grid in 2, the real grid of slot 2 in 3 (" .. slots() .. ")")
+check(persist(1) == N1 and persist(2) == N2 and persist(3) == "none", "12 the saved settings are the ones before (" .. persist(1) .. "|" .. persist(2) .. "|" .. persist(3) .. ")")
+check(last_peer() == "nil", "12 no LED copy for slot 2")
+check(#adds >= 2, "12 the grids that changed are announced (" .. #adds .. ")")
+Grid.set_virtual_slot(1)
+check(slots() == NV .. "|" .. N2 .. "|" .. N1 .. "|none", "12 back to 1 while on: " .. slots())
+check(last_peer() == "r1", "12 the LED copy is back for slot 1 (" .. tostring(last_peer()) .. ")")
+Grid.add = nil
+virtual_off()
+check(slots() == N1 .. "|" .. N2 .. "|none|none", "12 off: " .. slots())
+-- 13. the setting while no virtual grid is on: nothing changes in the slots; the setting is clamped
+reset4()
+plug(1, "m1", "monome 128", R1)
+Grid.set_virtual_slot(3)
+check(slots() == N1 .. "|none|none|none" and Grid.vslot == 3, "13 no virtual grid: the slots stay, the setting is 3")
+Grid.set_virtual_slot(9)
+check(Grid.vslot == 4, "13 9 is clamped to 4 (" .. tostring(Grid.vslot) .. ")")
+Grid.set_virtual_slot("x")
+check(Grid.vslot == 1, "13 something that is no number is 1 (" .. tostring(Grid.vslot) .. ")")
+-- 14. the saved settings never have a virtual grid in them: hand-assigned in a slot (the old way of putting it in slot 2, which lost the real grid), or left over from an older version
+reset4()
+plug(1, "m1", "monome 128", R1)
+virtual_on()
+Grid.vports[3].name = NV -- (as the menu used to do it, in another slot than the one the virtual grid has)
+check(persist(3) == "none", "14 a virtual grid's name in a slot is not saved (" .. persist(3) .. ")")
+Grid.vports[3].name = "none"
+virtual_off()
+reset4()
+Grid.vports[3].name = NV
+Grid.vports[1].name = "monome 128 m1"
+Grid.clean_virtual_names()
+check(Grid.vports[3].name == "none" and Grid.vports[1].name == "monome 128 m1", "14 a name left over from an older version is cleared at the start, the real grid's name stays (" .. slots() .. ")")
+-- 15. the setting is read from the saved state
+reset4()
+norns = {state = {grid_virtual_slot = 3}}
+Grid.load_virtual_slot()
+check(Grid.vslot == 3, "15 the saved setting is read (" .. tostring(Grid.vslot) .. ")")
+Grid.set_virtual_slot(2)
+check(norns.state.grid_virtual_slot == 2, "15 a change is written to the state that is saved")
+norns = nil
+Grid.vslot = 1
+
 -- no error in the log
 for _, l in ipairs(printed) do
   if l:find("failed") or l:find("error") or l:find("boom") then check(false, "an error in the log: " .. l) end

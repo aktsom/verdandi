@@ -1,0 +1,11 @@
+# M50 stage 4: the new grid_slots_test.lua cases against the Lua of stage 3 (e5c1cff5): no setting exists there
+## NORNS_PLATFORM=linux
+lua5.3: linux/tests/grid_slots_test.lua:183: attempt to call a nil value (field 'set_virtual_slot')
+stack traceback:
+	linux/tests/grid_slots_test.lua:183: in main chunk
+	[C]: in ?
+## NORNS_PLATFORM=windows
+lua5.3: linux/tests/grid_slots_test.lua:183: attempt to call a nil value (field 'set_virtual_slot')
+stack traceback:
+	linux/tests/grid_slots_test.lua:183: in main chunk
+	[C]: in ?

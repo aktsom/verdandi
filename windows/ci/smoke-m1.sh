@@ -812,9 +812,9 @@ run_vgrid_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 880 "$APP/Verdandi$EXE" --headless --exit-after=720 --home="$(native "$H")"
+        timeout -k 10 1000 "$APP/Verdandi$EXE" --headless --exit-after=840 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=720 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=840 --home="$(native "$H")"
     fi
     local rc=$?
     unset VERDANDI_TEST_HOOKS
@@ -829,7 +829,7 @@ run_vgrid_probe() {
 chk_vgrid() {
     local bad=0 out="$M0_OUT/vgrid" f p
     cat "$out/probe.txt" 2> /dev/null
-    for p in vgrid-up vgrid-fakes vgrid-open vgrid-device vgrid-shot-dark vgrid-script vgrid-shot-lit vgrid-key vgrid-latch vgrid-size-256 vgrid-size-64 vgrid-size-128 vgrid-script-told vgrid-close vgrid-reopen vgrid-rounds vgrid-w2-rotate vgrid-w2-rotkeys vgrid-w2-rotsize vgrid-w2-shift vgrid-w2-esc vgrid-w2-chord vgrid-w2-focus vgrid-w3-base vgrid-w3-script vgrid-w3-slots vgrid-w3-keyup vgrid-w3-leds vgrid-w3-virtualkey vgrid-w3-saved vgrid-w3-back vgrid-w3-rounds vgrid-w3-replug; do
+    for p in vgrid-up vgrid-fakes vgrid-open vgrid-device vgrid-shot-dark vgrid-script vgrid-shot-lit vgrid-key vgrid-latch vgrid-size-256 vgrid-size-64 vgrid-size-128 vgrid-script-told vgrid-close vgrid-reopen vgrid-rounds vgrid-w2-rotate vgrid-w2-rotkeys vgrid-w2-rotsize vgrid-w2-shift vgrid-w2-esc vgrid-w2-chord vgrid-w2-focus vgrid-w3-base vgrid-w3-script vgrid-w3-slots vgrid-w3-keyup vgrid-w3-leds vgrid-w3-virtualkey vgrid-w3-saved vgrid-w3-back vgrid-w3-rounds vgrid-w3-replug vgrid-w4-param vgrid-w4-open vgrid-w4-nocopy vgrid-w4-keys vgrid-w4-saved vgrid-w4-live vgrid-w4-back; do
         has "$out/probe.txt" "PROBE $p ok" "the virtual grid check '$p'" || bad=1
     done
     for f in grid_window_0 grid_window_1; do

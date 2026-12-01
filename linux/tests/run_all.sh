@@ -158,6 +158,10 @@ run "lua:grid switch on Windows (M50 stage 3: the same switch as on the Linux de
 run "lua:grid slots (M45: the virtual grid never moves a real grid's slot for good: a real grid in slot 2 stays, a real grid in slot 1 moves and comes back, unplug and replug, nothing wrong saved; this test was written in M45 and not registered here until M50)" env NORNS_PLATFORM=linux lua5.3 linux/tests/grid_slots_test.lua
 run "lua:grid slots on Windows (M50 stage 3: the same M45 rules in the Windows build, also for a real grid on a COM port: the rules go by the device's name)" env NORNS_PLATFORM=windows lua5.3 linux/tests/grid_slots_test.lua
 run "lua:grid slots on the Mac (nothing changes: the test is skipped)" env NORNS_PLATFORM=macos lua5.3 linux/tests/grid_slots_test.lua
+run "lua:the slot of the virtual grid is a setting (M50 stage 4: any slot 1 to 4 with the M45 rules, never slot 1 for a displaced grid unless the setting is 1, no LED copy for another slot, changed while on, clamped, no virtual grid ever saved, a leftover name cleared, the saved setting read)" env NORNS_PLATFORM=linux lua5.3 linux/tests/grid_slots_test.lua
+run "lua:SYSTEM > DEVICES > GRID: choosing the virtual grid for a slot is the setting (M50 stage 4), Linux and Windows" env NORNS_PLATFORM=linux lua5.3 linux/tests/devices_grid_virtual_test.lua
+run "lua:SYSTEM > DEVICES > GRID on Windows: the same" env NORNS_PLATFORM=windows lua5.3 linux/tests/devices_grid_virtual_test.lua
+run "lua:SYSTEM > DEVICES > GRID on the Mac: unchanged, no setting (M50 stage 4)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_grid_virtual_test.lua
 run "c:vgrid window code compiles without VGRID_WINDOW (M43: the Mac and Windows view of sdl_bridge.cc; the Windows CI found a macro that only the Linux build had)" bash linux/tests/vgrid_no_rotate_build_test.sh
 run "midi:vgrid guard (M41: ROTATE and the multi-press are Linux desktop only: not in the Mac build, not on Windows)" bash linux/tests/vgrid_view_guard_test.sh
 # libmonome's write to a port that is slow to take data: no message cut in the middle (linux/patches/libmonome-write-retry.patch)
