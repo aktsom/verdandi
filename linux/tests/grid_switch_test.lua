@@ -1,9 +1,10 @@
 -- M43 (docs/port/phase-m43.md): the switch between a real grid and the virtual grid (lua/core/grid.lua). run from the repo root:
 --   NORNS_PLATFORM=linux lua5.3 linux/tests/grid_switch_test.lua        (the Linux desktop: the virtual grid is the active grid at once)
+--   NORNS_PLATFORM=windows lua5.3 linux/tests/grid_switch_test.lua      (the Windows build, M50 stage 3: the same as the Linux desktop)
 --   NORNS_PLATFORM=macos lua5.3 linux/tests/grid_switch_test.lua        (the Mac: nothing changes, the virtual grid joins the list as before)
 -- the C side (the copy of the LEDs) is checked by the headless test (probe_grid_switch.lua); here: the vports, the keys that were down, the announcement, repeated switches, no errors
 package.path = "lua/?.lua;lua/core/?.lua;lua/lib/?.lua;" .. package.path
-local linux = os.getenv("NORNS_PLATFORM") == "linux"
+local linux = os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows"
 local fails = 0
 local real_print = print
 local function check(ok, what) if not ok then fails = fails + 1; real_print("FAIL " .. what) end end

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "device.h"
+#ifdef NORNS_LINUX_DESKTOP
+#include "../platform/common/vgrid_features.h" // VGRID_SWITCH (M50)
+#endif
 #include <lualib.h>
 #include <stdbool.h>
 
@@ -44,6 +47,12 @@ extern int dev_list_monome_info(const char *path, char *name, size_t namen, char
 // let go of every port of this node at once (its handles are closed, Lua is told): for a card that must not be open (the virtual MIDI card a DAW reads); unlike dev_list_remove it does not wait for the card to
 // vanish. returns how many ports were released
 extern int dev_list_midi_release(const char *node);
+#endif
+#if defined(VGRID_SWITCH) && defined(NORNS_WINDOWS)
+// M50 stage 3: the Windows build has the switch between a real grid and the virtual one. the same three functions as above (declared there under #ifndef NORNS_WINDOWS, together with MIDI calls the Windows build does not have)
+extern void dev_list_grid_peer_set(const char *path);
+extern int dev_list_grid_peer(char *out, size_t n);
+extern int dev_list_grid_copy_leds(const char *from_path, const char *to_path);
 #endif
 
 #ifdef __cplusplus

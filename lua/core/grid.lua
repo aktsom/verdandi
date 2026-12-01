@@ -196,7 +196,7 @@ _norns.grid = {}
 -- (it takes port 1, the grid that had port 1 moves to the virtual grid's place), and when it goes the grid that was active before takes port 1 back; keys that were held on the grid that is left are
 -- let go for the script (a key-up for each), the picture the script has drawn is on the grid that takes over (the copy of the LEDs is done in C, matron/src/device/device_monome.cc, before this
 -- runs), a grid that is left is dark unless a script listens on its new port, and the script is told again that there is a grid (Grid.add) so that it reads the size again
-local switching = os.getenv("NORNS_PLATFORM") == "linux"
+local switching = os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" -- (M50 stage 3: the Windows build has it too)
 local guarded_key -- (defined below with the key handler)
 local VIRTUAL = "^virtual grid"
 local held = {} -- [device id] = {["x,y"] = {x, y}}: the keys that are down on each grid (to be let go for the script when its grid is left)

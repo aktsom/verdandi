@@ -926,6 +926,14 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] **The first click:** click on another window (for example the norns window), then click ONE key in the grid window: that first click must press the key (not only bring the window forward). Tell me if it does not: then the fallback is built.
 - [ ] With your real 128 and 256 connected nothing about them changes; sidvagn on slot 2 is fine as in stage 1. (The virtual grid still takes the next free slot until stage 3.)
 
-**Stage 3 (switching):** with real grids in slots 1 and 2 and sidvagn on slot 2: open the virtual grid: it takes slot 1, the real grids keep their slots (the one in slot 1 moves to the first free slot and returns when you close the virtual grid), the script's picture is on the active grid, no stuck keys; unplug and replug a real grid; restart with the virtual grid open: the saved settings are not changed.
+**Stage 3 (switching; the M45 rules as on Linux):** setup: your real 128 and real 256 on their COM ports, sidvagn (or another mod that takes the grid in slot 2) active, a script that draws on grid 1 and shows keys. First look at SYSTEM > DEVICES > GRID and note the slots (for example 1 = the 128, 2 = the 256, 3 and 4 none).
+- [ ] Open the virtual grid (GRID or F6). It takes slot 1 at once: the script is now on the virtual grid and its picture is on it. The real 128 moves to the first free slot (3); the real 256 stays in slot 2; sidvagn on slot 2 keeps working with the 256 as before. The real 128 goes dark (the script is not on its new slot).
+- [ ] Hold a key on the real 128 (press and keep it down), then open the virtual grid: the script must not be left with a stuck key (it hears the key-up).
+- [ ] Close the virtual grid: the 128 is in slot 1 again, the 256 in slot 2, slot 3 none; the picture is on the 128 again; a key of the 128 reaches the script.
+- [ ] Open and close it five times: the slots are the same every time; the 256's lights are not touched.
+- [ ] With the virtual grid open, unplug the real 128's USB cable and plug it in again: it comes back in its slot (3). Do the same with the 256 (slot 2).
+- [ ] With the virtual grid open, choose SYSTEM > RESTART (or quit and start Verdandi): after the start, SYSTEM > DEVICES > GRID shows your real slots as you had them before (the virtual grid is not remembered in slot 1; nothing wrong was saved).
+- [ ] With the real 128 in slot 1 and the real 256 in slot 2, put the 256 in slot 1 and the 128 in slot 2 by hand on SYSTEM > DEVICES > GRID, then open and close the virtual grid: the slots come back as you set them.
+- [ ] Tell me about anything that differs: a real grid that stays dark after the virtual grid is closed, a stuck key, a slot that changed for good.
 
 **Stage 4 (virtual grid in any slot, also on Linux):** set the slot to 2 in PARAMS: sidvagn gets the virtual grid; slot 1 and your real grids are untouched; close it: everything is back.

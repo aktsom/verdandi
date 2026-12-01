@@ -6,17 +6,17 @@
  *   VGRID_SWITCH  the switch between a real grid and the virtual grid below the window: the real grid that takes part (_norns.grid_peer), the copy of the LEDs, and the
  *                 test hooks with a second grid (M43, M45)
  *
- * the macOS build defines neither. the Linux desktop defines both. the Windows build defines VGRID_WINDOW since M50 stage 2 (the window is the shared code of the Linux desktop: ROTATE, Shift,
- * Ctrl chord, right click latch, hint line) and VGRID_SWITCH not yet (stage 3: the switch between a real grid and the virtual one). VGRID_TEST_NO_ROTATE: a test builds the code as the Mac
- * build sees it, on Linux (linux/tests/vgrid_no_rotate_build_test.sh).
+ * the macOS build defines neither. the Linux desktop and the Windows build define both: VGRID_WINDOW since M50 stage 2 (the window is the shared code of the Linux desktop: ROTATE, Shift,
+ * Ctrl chord, right click latch, hint line) and VGRID_SWITCH since stage 3 (the switch between a real grid and the virtual one, with the M45 rules for the slots). VGRID_TEST_NO_ROTATE: a test
+ * builds the code as the Mac build sees it, on Linux (linux/tests/vgrid_no_rotate_build_test.sh).
  */
 
 #pragma once
 
-// (VGRID_TEST_NO_SWITCH: the Linux desktop with the window but without the switch; the Windows build is now like that: stage 2 of M50)
+// (VGRID_TEST_NO_SWITCH: the window without the switch: what the Windows build was between stage 2 and stage 3 of M50; kept so that the window code never needs the switch to compile)
 #if defined(NORNS_LINUX_DESKTOP) && !defined(VGRID_TEST_NO_ROTATE)
 #define VGRID_WINDOW 1
-#if !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_SWITCH)
+#ifndef VGRID_TEST_NO_SWITCH
 #define VGRID_SWITCH 1
 #endif
 #endif

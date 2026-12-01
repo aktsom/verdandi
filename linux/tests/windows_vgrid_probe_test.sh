@@ -38,6 +38,35 @@ grep -q 'sdl_bridge_grid_test' matron/src/weaver.cc matron/src/platform/macos/sd
 # 3b. M50 stage 2: the Windows build has the window features (VGRID_WINDOW) and its device has the one-write key batch; the test hook does the modifiers, Esc and focus loss
 grep -q 'void vgrid_key_batch' $D && ok "the Windows device has vgrid_key_batch (a chord is one write)" || fail "the Windows device has no vgrid_key_batch"
 grep -q 'what == 5 || what == 6 || what == 7' matron/src/platform/macos/sdl_bridge.cc && ok "the grid_test hook drives modifiers, Esc and focus loss" || fail "the grid_test hook cannot drive modifiers, Esc and focus loss"
+# 3c. M50 stage 3: the switch is in the Windows build and the probe has a script for it
+grep -q 'vgridswitch.lua' $S && ok "the smoke script puts vgridswitch.lua into the probe's home" || fail "vgridswitch.lua is not copied into the probe's home"
+grep -q 'fake_grid_key' matron/src/weaver.cc && ok "the CI hook for a key of a fake grid is registered" || fail "no CI hook for a key of a fake grid"
+out3=$(lua5.3 - << 'LUA' 2>&1
+local lit, refreshes = {}, 0
+local function vport(name, cols, rows)
+  local v = {name = name, cols = cols, rows = rows}
+  function v:all(z) lit = {} end
+  function v:led(x, y, z) lit[#lit + 1] = x .. "," .. y end
+  function v:refresh() refreshes = refreshes + 1 end
+  return v
+end
+local p1 = vport("fake 128 m1000001", 16, 8)
+grid = {vports = {p1}}
+function grid.connect(i) return grid.vports[i] end
+screen = setmetatable({}, {__index = function() return function() end end})
+dofile("windows/ci/vgridswitch.lua")
+init()
+local fails = 0
+local function check(c, w) if not c then fails = fails + 1; print("FAIL " .. w) end end
+check(SW.ready and #lit == 8 and refreshes == 1, "it drew the diagonal of the grid on port 1 once (" .. #lit .. ")")
+p1.key(3, 3, 1); p1.key(3, 3, 0)
+check(table.concat(SW.keys, " ") == "3,3:1 3,3:0", "it recorded the keys")
+grid.add({}); grid.add({}); grid.remove({})
+check(SW.adds == 2 and SW.removes == 1 and #lit == 8 and refreshes == 1, "it counts the adds and removes and does not draw again (a switch shows what the program copied)")
+print(fails == 0 and "lua ok" or "lua failed")
+LUA
+)
+echo "$out3" | grep -q "^lua ok$" && ok "vgridswitch.lua uses port 1, draws once, records keys, counts adds and removes" || { echo "$out3"; fail "vgridswitch.lua does not do what the probe expects"; }
 # 4. the probe's script against a stub of the grid API: finds the virtual grid on port 3 beside two real grids, draws the diagonal, records keys, is told of an add and a remove
 out=$(lua5.3 - << 'LUA' 2>&1
 local lit, all_calls, refreshes = {}, 0, 0

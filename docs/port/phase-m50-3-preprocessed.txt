@@ -1,0 +1,24 @@
+# M50 stage 3: the conditionals of the 11 files that carry virtual grid parts, evaluated with unifdef for the Linux and Mac builds: stage 2 (91f988e7) against stage 3. tool: docs/port/phase-m50-views.sh (new names).
+# note: the tool's WIN column is not shown (its flags are fixed: window and switch undefined); what the Windows build has is shown by view (d) of vgrid_no_rotate_build_test.sh
+identical  LIN.matron_src_device_device_list.cc
+identical  LIN.matron_src_device_device_list.h
+identical  LIN.matron_src_device_device_monome.cc
+identical  LIN.matron_src_device_device_monome.h
+identical  LIN.matron_src_platform_macos_sdl_bridge.cc
+identical  LIN.matron_src_platform_macos_sdl_bridge.h
+identical  LIN.matron_src_platform_macos_vgrid_device.c
+identical  LIN.matron_src_platform_macos_vgrid_device.h
+identical  LIN.matron_src_platform_macos_vgrid_skin.c
+identical  LIN.matron_src_platform_macos_vgrid_skin.h
+identical  LIN.matron_src_weaver.cc
+identical  MAC.matron_src_device_device_list.cc
+identical  MAC.matron_src_device_device_list.h
+identical  MAC.matron_src_device_device_monome.cc
+identical  MAC.matron_src_device_device_monome.h
+identical  MAC.matron_src_platform_macos_sdl_bridge.cc
+identical  MAC.matron_src_platform_macos_sdl_bridge.h
+identical  MAC.matron_src_platform_macos_vgrid_device.c
+identical  MAC.matron_src_platform_macos_vgrid_device.h
+identical  MAC.matron_src_platform_macos_vgrid_skin.c
+identical  MAC.matron_src_platform_macos_vgrid_skin.h
+identical  MAC.matron_src_weaver.cc

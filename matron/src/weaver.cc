@@ -435,6 +435,7 @@ static int _arc_test(lua_State *l);
 static int _grid_test(lua_State *l);
 #endif
 static int _fake_grid(lua_State *l);
+static int _fake_grid_key(lua_State *l);
 static int _fake_grid_stall(lua_State *l);
 static int _test_quit(lua_State *l);
 #endif
@@ -879,6 +880,7 @@ void w_init(void) {
     lua_register_norns("grid_test", &_grid_test); // CI only (VERDANDI_TEST_HOOKS=1): the virtual grid window driven like a mouse (docs/port/phase-m50-1.md)
 #endif
     lua_register_norns("fake_grid", &_fake_grid);
+    lua_register_norns("fake_grid_key", &_fake_grid_key); // M50 stage 3, CI only: a key of a fake grid (the index fake_grid returned)
     lua_register_norns("fake_grid_stall", &_fake_grid_stall);
     lua_register_norns("test_quit", &_test_quit);
 #endif
@@ -4616,6 +4618,7 @@ int _window_test(lua_State *l) {
 
 #ifdef NORNS_WINDOWS
 extern "C" int vgrid_win_fake_grid(int cols, int rows, const char *name);
+extern "C" int vgrid_win_fake_key(int index, int x, int y, int down);
 extern "C" int vgrid_win_fake_stall(int index, int on);
 static bool test_hooks_on(void) {
     const char *e = getenv("VERDANDI_TEST_HOOKS");
@@ -4632,6 +4635,15 @@ static bool test_hooks_on(void) {
  */
 int _fake_grid(lua_State *l) {
     lua_pushinteger(l, test_hooks_on() ? vgrid_win_fake_grid((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), luaL_checkstring(l, 3)) : 0);
+    return 1;
+}
+
+/***
+ * Windows CI only (needs VERDANDI_TEST_HOOKS=1): a key of a fake grid goes down or up (x, y 0-based)
+ * @function fake_grid_key
+ */
+int _fake_grid_key(lua_State *l) {
+    lua_pushboolean(l, test_hooks_on() && vgrid_win_fake_key((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), lua_toboolean(l, 4)) != 0);
     return 1;
 }
 

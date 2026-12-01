@@ -1,9 +1,11 @@
 -- M45 (docs/port/phase-m45.md): the virtual grid never moves a real grid's slot for good (lua/core/grid.lua). run from the repo root:
 --   NORNS_PLATFORM=linux lua5.3 linux/tests/grid_slots_test.lua     (the Linux desktop)
+--   NORNS_PLATFORM=windows lua5.3 linux/tests/grid_slots_test.lua   (the Windows build, M50 stage 3: the same rules)
 --   NORNS_PLATFORM=macos lua5.3 linux/tests/grid_slots_test.lua     (the Mac: skipped, nothing changes there)
 -- the owner's case first: the real grid is in slot 2 and slot 1 is "none" (a mod takes over the grid that is set in slot 2): the virtual grid takes slot 1, goes again, the real grid stays in slot 2
 package.path = "lua/?.lua;lua/core/?.lua;lua/lib/?.lua;" .. package.path
-if os.getenv("NORNS_PLATFORM") ~= "linux" then print("grid_slots_test: skipped (not the Linux desktop)") os.exit(0) end
+local platform = os.getenv("NORNS_PLATFORM")
+if platform ~= "linux" and platform ~= "windows" then print("grid_slots_test: skipped (not the Linux desktop or Windows)") os.exit(0) end
 local fails = 0
 local real_print = print
 local function check(ok, what) if not ok then fails = fails + 1; real_print("FAIL " .. what) end end

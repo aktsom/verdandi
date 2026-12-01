@@ -4,7 +4,7 @@
 #   (a) -DVGRID_TEST_NO_ROTATE: neither feature (the Mac build, and the Windows build today)
 #   (b) -DVGRID_TEST_NO_SWITCH: the window without the switch (the Linux desktop with the switch taken out)
 #   (c) nothing: both (the Linux desktop)
-#   (d) -DNORNS_WINDOWS=1: the Windows build since M50 stage 2: the window, not the switch (the files that are part of the Windows build; its own Windows code is compiled by windows-m1 only)
+#   (d) -DNORNS_WINDOWS=1: the Windows build since M50 stage 3: the window and the switch (the files that are part of the Windows build; its own Windows code is compiled by windows-m1 only)
 # skips when the headers are not here (no SDL, no Lua headers).
 cd "$(dirname "$0")/../.." || exit 1
 if ! pkg-config --exists sdl2 cairo lua5.3 glib-2.0 2> /dev/null; then echo "SKIP: the development headers of SDL2, Cairo, Lua or GLib are not installed"; exit 77; fi
@@ -14,7 +14,7 @@ DEFS='-DVERSION_MAJOR=0 -DVERSION_MINOR=0 -DVERSION_PATCH=0 -DVERSION_HASH="x" -
 CXXFILES="matron/src/platform/macos/sdl_bridge.cc matron/src/weaver.cc matron/src/device/device_list.cc matron/src/device/device_monome.cc"
 CFILES="matron/src/platform/macos/vgrid_skin.c matron/src/platform/macos/vgrid_device.c"
 bad=0
-for view in "a:-DVGRID_TEST_NO_ROTATE:neither" "b:-DVGRID_TEST_NO_SWITCH:the window without the switch" "c::both" "d:-DNORNS_WINDOWS=1:the Windows view (the window without the switch)"; do
+for view in "a:-DVGRID_TEST_NO_ROTATE:neither" "b:-DVGRID_TEST_NO_SWITCH:the window without the switch" "c::both" "d:-DNORNS_WINDOWS=1:the Windows view (the window and the switch)"; do
     IFS=: read -r tag flag what <<< "$view"
     for f in $CXXFILES; do
         out="$(eval g++ -std=c++14 -fsyntax-only $flag $DEFS $INC $SYS $f 2>&1)" || { echo "$out" | grep -E "error" | head -3; echo "FAIL: ($tag) $f does not compile with $what"; bad=1; }

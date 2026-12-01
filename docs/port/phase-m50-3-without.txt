@@ -1,0 +1,24 @@
+# M50 stage 3: the new and changed tests run against the code of stage 2 (91f988e7 plus the new test files and vgridswitch.lua only)
+## NORNS_PLATFORM=windows grid_slots_test.lua
+FAIL 1 on, round 1: the saved settings have slot 1 none and slot 2 the real grid (virtual grid v0, monome 128 m1)
+FAIL 1 on, round 1: no real grid hands its LEDs to the virtual grid (the peer is nil)
+FAIL 1 off, round 1: only slot 1 is cleared, the real grid is still in slot 2 (virtual grid v0|monome 128 m1|none|none)
+FAIL 1 off, round 1: no peer (nil)
+FAIL 1 on, round 2: the saved settings have slot 1 none and slot 2 the real grid (virtual grid v0, monome 128 m1)
+FAIL 1 on, round 2: no real grid hands its LEDs to the virtual grid (the peer is nil)
+## NORNS_PLATFORM=windows grid_switch_test.lua
+FAIL the virtual grid took port 1 at once (port 1 is device 1)
+FAIL the real grid moved to port 2 (it is device 2)
+FAIL the real grid that was left is dark (nobody listens on port 2)
+FAIL keys of the active grid reach the script ()
+FAIL keys of the grid that is not active do not reach the script on port 1
+FAIL no stuck key: the script heard a key-up for the key that was down ()
+## guard test
+FAIL: VGRID_WINDOW / VGRID_SWITCH are not behind the right guards
+FAIL: core/grid.lua does not switch on Windows
+FAIL: device_list.h does not declare the peer and the LED copy for Windows
+FAIL: the Windows device has no test key of a fake grid
+vgrid_view_guard_test: failed
+## probe test
+FAIL: vgridswitch.lua is not copied into the probe's home
+windows_vgrid_probe_test: failed

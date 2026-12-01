@@ -617,6 +617,105 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         f1 = keys()
         result("vgrid-w2-focus", f1 == "", "pending keys are thrown away when the window loses the focus, nothing is sent (%r)" % f1)
         hook(5, 1, 0, 0); hook(5, 2, 0, 0)
+        # ---- stage 3 (docs/port/phase-m50-3.md): the switch between a real grid and the virtual grid, the M45 rules, with the owner's setup: a real 128 in slot 1 and a real 256 in slot 2 (the two fakes), the virtual grid opened and closed.
+        # the fakes record what they are sent in <home>/fakedev-grid-<n>.log: n = 1 the 128, n = 2 the 256 (they were made first)
+        run("function SLOTS() local t, p = {}, {} for i = 1, 4 do t[i] = grid.vports[i].name p[i] = grid.persistent_name(i) end return table.concat(t, '|'), table.concat(p, '|') end print('VT_FN')\n", "VT_FN", 10)
+        def slots():
+            ok, tail = run("local a, b = SLOTS() print('VT_SL <' .. a .. '> <' .. b .. '>')\n", "VT_SL", 10)
+            m = re.search(r"VT_SL <([^>]*)> <([^>]*)>", tail)
+            return (m.group(1), m.group(2)) if m else ("?", "?")
+        def led_lines(n):
+            try:
+                with open(os.path.join(HOME, "fakedev-grid-%d.log" % n), errors="replace") as f:
+                    return [int(x) for x in re.findall(r" leds lit=(\d+)", f.read())]
+            except Exception:
+                return []
+        def swkeys():
+            ok, tail = run("print('VT_SW [' .. table.concat(SW.keys, ' ') .. ']')\n", "VT_SW", 10)
+            m = re.search(r"VT_SW \[([^\]]*)\]", tail)
+            return m.group(1) if m else "?"
+        def vleds():
+            ok, tail = run("print('VT_VL ' .. tostring((_norns.test_vgrid_leds())))\n", "VT_VL", 10)
+            m = re.search(r"VT_VL (-?\d+)", tail)
+            return int(m.group(1)) if m else -9
+        def toggle():
+            run("_norns.window_action('grid') print('VT_TG')\n", "VT_TG", 10)
+        # the virtual grid is open now: close it, then the script goes on the real 128 in slot 1
+        toggle(); time.sleep(3)
+        base, base_p = slots()
+        names = base.split("|")
+        result("vgrid-w3-base", len(names) == 4 and names[0].startswith("fake 128") and names[1].startswith("fake 256") and names[2] == "none" and names[3] == "none" and base == base_p, "closed: the real 128 is in slot 1 and the real 256 in slot 2 (%s), the saved names are the same" % base)
+        ok, tail = run("norns.script.load('/home/we/dust/code/vgridswitch/vgridswitch.lua') print('VT_LOAD3 sent')\n", "VT_LOAD3", 20)
+        ready = False
+        for _ in range(30):
+            ok, tail = run("print('VT_R3 ' .. tostring(SW and SW.ready))\n", "VT_R3", 8)
+            if ok and "VT_R3 true" in tail:
+                ready = True; break
+            time.sleep(1)
+        time.sleep(2)
+        l128 = led_lines(1); l256 = led_lines(2)
+        result("vgrid-w3-script", ready and l128 and l128[-1] == 8, "the script is on the real 128 (port 1) and drew its diagonal there: the 128 has %s lit keys" % (l128[-1] if l128 else "no LED line"))
+        run("print('VT_K ' .. tostring(_norns.fake_grid_key(1, 2, 2, true)))\n", "VT_K", 10)
+        time.sleep(1)
+        k0 = swkeys()
+        # open the virtual grid: it takes slot 1; the real 128 moves to the first free slot (3); the real 256 stays in slot 2; the saved names are the ones before; the key held on the 128 is let go for the script; the picture is on the virtual grid
+        n256_before = len(led_lines(2))
+        toggle(); ok, t = wait_dev(16, 8)
+        time.sleep(2)
+        so, po = slots()
+        want = "virtual grid m0000001|%s|%s|none" % (names[1], names[0])
+        result("vgrid-w3-slots", so == want and po == base, "open: the virtual grid is in slot 1, the 256 stays in slot 2, the 128 moved to slot 3 (%s); the saved names are unchanged (%s)" % (so, po))
+        k1 = swkeys()
+        result("vgrid-w3-keyup", k0 == "3,3:1" and k1 == "3,3:1 3,3:0", "the key held on the 128 was let go for the script when the grid was switched (%r then %r)" % (k0, k1))
+        l128 = led_lines(1)
+        result("vgrid-w3-leds", vleds() == 8 and l128 and l128[-1] == 0 and len(led_lines(2)) == n256_before, "the script's picture is on the virtual grid (%d lit), the 128 that was left is dark (%s), nothing was written to the 256" % (vleds(), l128[-1] if l128 else "?"))
+        click(5, 5); time.sleep(1)
+        k2 = swkeys()
+        result("vgrid-w3-virtualkey", k2 == "3,3:1 3,3:0 6,6:1 6,6:0", "a click on the virtual grid reaches the script on port 1: %r" % k2)
+        # what is saved at this moment: the names before the switch, not the virtual grid in slot 1 and the moved 128 in slot 3
+        ok, tail = run("norns.state.save() local f = io.open(_path.data .. 'system.state') local t = {} for l in f:lines() do local i, n = l:match(\"^grid%.vports%[(%d)%]%.name = '(.*)'\") if i then t[tonumber(i)] = n end end f:close() print('VT_SAVED <' .. table.concat(t, '|') .. '>')\n", "VT_SAVED", 15)
+        m = re.search(r"VT_SAVED <([^>]*)>", tail)
+        result("vgrid-w3-saved", bool(m) and m.group(1) == base, "the saved settings while the virtual grid is on are the ones before the switch: %s" % (m.group(1) if m else repr(tail)))
+        # close it: the 128 takes slot 1 back, the slots are as before, the picture is copied back to the 128, a key of the 128 reaches the script, the script was told of the grid again
+        run("SW.keys = {} print('VT_C3')\n", "VT_C3", 10)
+        toggle(); time.sleep(3)
+        sc, pc = slots()
+        l128 = led_lines(1)
+        run("_norns.fake_grid_key(1, 0, 0, true) _norns.fake_grid_key(1, 0, 0, false) print('VT_K3')\n", "VT_K3", 10)
+        time.sleep(1)
+        k3 = swkeys()
+        ok, tail = run("print('VT_AD ' .. SW.adds)\n", "VT_AD", 10)
+        adds = int(re.search(r"VT_AD (\d+)", tail).group(1)) if re.search(r"VT_AD (\d+)", tail) else -1
+        result("vgrid-w3-back", sc == base and pc == base and l128 and l128[-1] == 8 and k3 == "1,1:1 1,1:0" and adds >= 2, "closed: the slots are as before (%s), the picture is copied back to the 128 (%s lit), a key of the 128 reaches the script (%r), the script was told of the grids %d times" % (sc, l128[-1] if l128 else "?", k3, adds))
+        # five rounds: the slots are right every time and the 256 is never written to
+        n256_before = len(led_lines(2))
+        bad_rounds = []
+        for i in range(5):
+            toggle(); time.sleep(2.5)
+            so, po = slots()
+            if so != want or po != base:
+                bad_rounds.append("open %d: %s / %s" % (i + 1, so, po))
+            toggle(); time.sleep(2.5)
+            sc, pc = slots()
+            if sc != base or pc != base:
+                bad_rounds.append("closed %d: %s / %s" % (i + 1, sc, pc))
+        result("vgrid-w3-rounds", not bad_rounds and len(led_lines(2)) == n256_before, "five rounds of open and close: the slots are right every time, the 256 was not written to" + (": " + "; ".join(bad_rounds) if bad_rounds else ""))
+        # a real grid that is unplugged and plugged in again while the virtual grid is on gets its slot back (the test grid of M43 as a third real grid: slot 4)
+        toggle(); time.sleep(3)
+        run("print('VT_F ' .. tostring(_norns.test_fake_grid(true)))\n", "VT_F", 15)
+        time.sleep(3)
+        s1, _p = slots()
+        run("print('VT_F ' .. tostring(_norns.test_fake_grid(false)))\n", "VT_F", 15)
+        time.sleep(3)
+        s2, _p = slots()
+        run("print('VT_F ' .. tostring(_norns.test_fake_grid(true)))\n", "VT_F", 15)
+        time.sleep(3)
+        s3, _p = slots()
+        ok, tail = run("local port for _, d in pairs(grid.devices) do if tostring(d.name):find('^fake real grid') then port = d.port end end print('VT_FP ' .. tostring(port))\n", "VT_FP", 10)
+        fl = s1.split("|")
+        result("vgrid-w3-replug", len(fl) == 4 and fl[3].startswith("fake real grid") and s2 == s1 and s3 == s1 and "VT_FP 4" in tail, "a real grid in slot 4 unplugged and plugged in again is in slot 4 again with the virtual grid on (%s | %s | %s, port %s)" % (s1, s2, s3, tail.strip()[-8:]))
+        run("print('VT_F ' .. tostring(_norns.test_fake_grid(false)))\n", "VT_F", 15)
+        time.sleep(2)
     except Exception as e:
         result("vgrid-error", False, "%s" % e)
     sys.exit(0)

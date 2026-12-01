@@ -276,6 +276,15 @@ int vgrid_win_fake_grid(int cols, int rows, const char *name) {
     return 0;
 }
 
+// M50 stage 3: a key of a fake grid goes down (1) or up (0): the fake grid is a real grid for the switch tests (a key held on the grid that is left)
+int vgrid_win_fake_key(int index, int x, int y, int down) {
+    if (!test_hooks() || index < 1 || index > 4 || fakes[index - 1] == NULL) {
+        return 0;
+    }
+    vgrid_key(fakes[index - 1], x, y, down);
+    return 1;
+}
+
 int vgrid_win_fake_stall(int index, int on) {
     if (!test_hooks() || index < 1 || index > 4 || fakes[index - 1] == NULL) {
         return 0;

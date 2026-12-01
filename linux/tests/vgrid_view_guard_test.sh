@@ -8,7 +8,11 @@ ok() { echo "ok   $*"; }
 S=matron/src/platform/macos
 H=matron/src/platform/common/vgrid_features.h
 [ -f $H ] && ok "$H exists" || fail "$H is missing"
-grep -q '^#if defined(NORNS_LINUX_DESKTOP) && !defined(VGRID_TEST_NO_ROTATE)$' $H && grep -q '^#define VGRID_WINDOW 1$' $H && grep -q '^#if !defined(NORNS_WINDOWS) && !defined(VGRID_TEST_NO_SWITCH)$' $H && grep -q '^#define VGRID_SWITCH 1$' $H && ok "VGRID_WINDOW is defined for the Linux desktop and Windows (not the Mac), VGRID_SWITCH for the Linux desktop only (not Windows yet, not the Mac)" || fail "VGRID_WINDOW / VGRID_SWITCH are not behind the right guards"
+grep -q '^#if defined(NORNS_LINUX_DESKTOP) && !defined(VGRID_TEST_NO_ROTATE)$' $H && grep -q '^#define VGRID_WINDOW 1$' $H && grep -q '^#ifndef VGRID_TEST_NO_SWITCH$' $H && grep -q '^#define VGRID_SWITCH 1$' $H && ok "VGRID_WINDOW and VGRID_SWITCH are defined for the Linux desktop and Windows (not the Mac); the test flag can take the switch out" || fail "VGRID_WINDOW / VGRID_SWITCH are not behind the right guards"
+# M50 stage 3: the Windows build has the switch: Lua (core/grid.lua), the three functions of the peer and the LED copy are declared for it, the test key of a fake grid
+grep -q 'local switching = os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows"' lua/core/grid.lua && ok "core/grid.lua switches on Linux and on Windows (not on the Mac)" || fail "core/grid.lua does not switch on Windows"
+grep -q 'defined(VGRID_SWITCH) && defined(NORNS_WINDOWS)' matron/src/device/device_list.h && ok "device_list.h declares the peer and the LED copy for Windows" || fail "device_list.h does not declare the peer and the LED copy for Windows"
+grep -q 'int vgrid_win_fake_key' matron/src/platform/windows/vgrid_device_win.c && ok "the Windows device has the test key of a fake grid" || fail "the Windows device has no test key of a fake grid"
 if grep -rn "VGRID_ROTATE" matron --include=*.c --include=*.cc --include=*.h | grep -v "until M50 this was called"; then fail "the old name VGRID_ROTATE is still used"; else ok "the old name VGRID_ROTATE is gone from the sources"; fi
 # the old guard "Linux desktop and not Windows" may stay only where it is not about the virtual grid (capture folder, MIDI): a new place needs a decision, and a note here
 allowed="matron/src/platform/common/vgrid_features.h matron/src/device/device_midi.h matron/src/device/device_midi.cc matron/src/device/device_list.cc matron/src/platform/macos/sdl_bridge.cc" # (device_list.cc: its one place is about ALSA MIDI, not the grid)
