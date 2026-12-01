@@ -1066,7 +1066,7 @@ run_asio_case() { # mode
     esac
     # M49: the case "reopen" runs several driver closes and opens one after the other; on a slow runner (windows-m1 run 46320142087, 2026-11-30) the program ended by its --exit-after=85 before the probe's last step ("asio-reopen-again"), the probe was
     # refused and the check failed on a run that had nothing wrong. the program gets the time of the vanish case (the probe's checks are the same; a hang is still found by their own time limits and by the limit of 260 s)
-    if [ "$mode" = reopen ]; then exit_after=140; fi
+    if [ "$mode" = reopen ]; then exit_after=220; fi
     VERDANDI_PROBE=asio VERDANDI_ASIO_MODE="$mode" "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
     local probe_pid=$!
     export VERDANDI_STUB_ASIO="$stubenv" VERDANDI_STUB_RATE="$srate" VERDANDI_STUB_HOLD="$shold" VERDANDI_STUB_REAL="$sreal" VERDANDI_STUB_LOG="$(native "$out/stub.log")"
