@@ -619,9 +619,9 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         hook(5, 1, 0, 0); hook(5, 2, 0, 0)
         # ---- stage 3 (docs/port/phase-m50-3.md): the switch between a real grid and the virtual grid, the M45 rules, with the owner's setup: a real 128 in slot 1 and a real 256 in slot 2 (the two fakes), the virtual grid opened and closed.
         # the fakes record what they are sent in <home>/fakedev-grid-<n>.log: n = 1 the 128, n = 2 the 256 (they were made first)
-        run("function SLOTS() local t, p = {}, {} for i = 1, 4 do t[i] = grid.vports[i].name p[i] = grid.persistent_name(i) end return table.concat(t, '|'), table.concat(p, '|') end print('VT_FN')\n", "VT_FN", 10)
         def slots():
-            ok, tail = run("local a, b = SLOTS() print('VT_SL <' .. a .. '> <' .. b .. '>')\n", "VT_SL", 10)
+            # (the function is sent with every call: a script load clears the globals the console made)
+            ok, tail = run("local t, p = {}, {} for i = 1, 4 do t[i] = grid.vports[i].name p[i] = grid.persistent_name(i) end print('VT_SL <' .. table.concat(t, '|') .. '> <' .. table.concat(p, '|') .. '>')\n", "VT_SL", 10)
             m = re.search(r"VT_SL <([^>]*)> <([^>]*)>", tail)
             return (m.group(1), m.group(2)) if m else ("?", "?")
         def led_lines(n):

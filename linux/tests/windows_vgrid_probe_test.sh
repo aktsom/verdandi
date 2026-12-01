@@ -30,7 +30,11 @@ sed -n '/^chk_vgrid()/,/^}/p' $S | grep -q 'logs/crash' && ok "chk_vgrid looks f
 # 2c. M50 stage 2 first CI run (windows-m1 4396b49): the probe's keys() helper cleared the list BEFORE it read it (rotkeys saw nothing), and the long job was cut at its 100 minute step limit during the restart cycles (the run had grown to 97 minutes)
 sed -n '/def keys(clear=False)/,/return got/p' $P | grep -q 'VT_KS \[' && sed -n '/def keys(clear=False)/,/return got/p' $P | awk '/VT_KS/ && !r {r=NR} /VT_KC/ && !c {c=NR} END {exit !(r && c && r < c)}' && ok "the probe reads the keys before it clears them" || fail "the probe's keys() helper does not read before it clears"
 step=$(awk '/name: Start it headless and check$/ {f=1} f && /timeout-minutes:/ {print $2; exit}' .github/workflows/windows-m1.yml)
-[ "${step:-0}" -ge 120 ] && ok "the long headless step has room for the virtual grid probe ($step minutes)" || fail "the long headless step limit is $step minutes: the run needs about 105 with the stage 2 probe"
+[ "${step:-0}" -ge 140 ] && ok "the long headless step has room for the virtual grid probe ($step minutes)" || fail "the long headless step limit is $step minutes: the run needs about 105 with the stage 3 probe"
+# 2d. M50 stage 3 first CI run (windows-m1 bbabdb6): the console function SLOTS was defined before the script was loaded and a script load clears the globals: every later call said "?"; the probe also ran out of its program time (exit-after) before the last two checks
+grep -q 'function SLOTS' $P && fail "the probe defines SLOTS as a console global (a script load clears it)" || ok "the probe sends the slot function with every call"
+ea=$(sed -n '/^run_vgrid_probe()/,/^}/p' $S | grep -o 'exit-after=[0-9]*' | head -1 | cut -d= -f2)
+[ "${ea:-0}" -ge 700 ] && ok "the virtual grid probe's program lives long enough for all its steps (exit-after=$ea)" || fail "exit-after=$ea is too short for the virtual grid probe"
 # 3. the Windows device is the real pipe device
 if grep -q 'not on Windows (switched off)' $D; then fail "the Windows device still has the switch-off"; else ok "the Windows device has no switch-off"; fi
 grep -q 'return open_device(id, cols, rows, 0, 1, on_change, ctx);' $D && grep -q 'verdandi-grid-%lu-%d-m0000001' $D && ok "vgrid_open is the pipe device with the serial the Linux virtual grid has (m0000001)" || fail "vgrid_open is not the pipe device with serial m0000001"

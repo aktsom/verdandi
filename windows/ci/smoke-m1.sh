@@ -812,9 +812,9 @@ run_vgrid_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 720 "$APP/Verdandi$EXE" --headless --exit-after=560 --home="$(native "$H")"
+        timeout -k 10 880 "$APP/Verdandi$EXE" --headless --exit-after=720 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=560 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=720 --home="$(native "$H")"
     fi
     local rc=$?
     unset VERDANDI_TEST_HOOKS
