@@ -46,13 +46,24 @@ static inline bool is_serialosc_service(const Svc &s) {
     return false;
 }
 
-static inline bool present(const State &s) { return !s.procs.empty() || !s.services.empty(); }
+// serialosc is running when one of its processes is alive or one of its services is in the Running state. a service that is only installed and stopped holds no port: no warning
+static inline bool present(const State &s) {
+    if (!s.procs.empty()) return true;
+    for (const auto &v : s.services) if (v.running) return true;
+    return false;
+}
+
+// the running service's name (a process-only case: none). the stopped ones are not named as the cause
+static inline const Svc *running_service(const State &s) {
+    for (const auto &v : s.services) if (v.running) return &v;
+    return nullptr;
+}
 
 // what the page says about serialosc, in plain words
 static inline std::string note(const State &s) {
     if (!present(s)) return "";
     std::string t = "serialosc is running";
-    if (!s.services.empty()) t += " as a Windows service (" + s.services[0].name + ")";
+    if (const Svc *r = running_service(s)) t += " as a Windows service (" + r->name + ")";
     t += ". It keeps the grids' serial ports, so Verdandi cannot open them. K3 stops it (asks once). Verdandi needs no serialosc.";
     return t;
 }
@@ -64,8 +75,8 @@ static inline std::string admin_manual_command(const Svc &s) { return "sc config
 // how to keep it from coming back, for the help text
 static inline std::string prevent_text(const State &s) {
     std::string t = "If serialosc starts again by itself: ";
-    if (!s.services.empty()) {
-        t += "it is a Windows service. In an administrator Command Prompt: " + admin_stop_command(s.services[0]) + " then " + admin_manual_command(s.services[0]) + " (start type manual).";
+    if (const Svc *r = running_service(s)) {
+        t += "it is a Windows service. In an administrator Command Prompt: " + admin_stop_command(*r) + " then " + admin_manual_command(*r) + " (start type manual).";
     } else {
         t += "remove it from Windows startup (Task Manager > Startup apps), or do not start its app.";
     }

@@ -4,6 +4,7 @@
 - **Stage 1 (done, owner-tested on his Windows PC, 0.10.22 d07c376):** the Windows virtual grid: the pipe device (serial m0000001), the window as the Mac has it, CI probe with two fake real grids. Note `phase-m50-1.md`.
 - **Stage 2 (done, owner-tested on his Windows PC, 0.10.22 91f988e):** the window features of the Linux desktop on Windows (ROTATE, Shift hold, Ctrl chord, right click latch, Esc and focus-loss release, the hint line). Note `phase-m50-2.md`.
 - **Stage 3 (done, owner-tested on his Windows PC, 0.10.22 e5c1cff):** the switch on Windows with the M45 rules. Note `phase-m50-3.md`.
+- **Serialosc row (Windows only):** a stopped serialosc service no longer shows "SERIALOSC running" (only a live process or a Running service does), note in `phase-m50-4.md`.
 - **Stage 4 (owner-tested on Windows; fix in CI):** the slot of the virtual grid is a setting (PARAMS, 1 to 4, default 1), the M45 rules for any slot N, the LED copy only for N = 1, no virtual grid ever saved in a slot. After his test of 94a248e: the setting was seen only while the virtual grid was open (cause not reproduced; it is a plain PARAMS entry now, "virtual grid" is also always a choice on DEVICES > GRID, and the real program's PARAMS page is asked in CI), and a change is written to system.state at once with a CI check of the restore. Note `phase-m50-4.md`. **Needs a Linux tag and package, to be made after this fix.** Stage 5 only on the owner's word.
 
 ## M49 (CI only): the Windows build inputs are pinned (green on 510d362: 130 checks, windows-latest replaced)

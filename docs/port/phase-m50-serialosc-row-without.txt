@@ -1,0 +1,5 @@
+FAIL: a service that is stopped needs no action and is not 'serialosc running'
+FAIL: serialosc installed and Stopped, no process: not present
+FAIL: a live process with a stopped service: present, the stopped service is not named as the cause
+FAIL: ...and the hint is the program one
+serialosc_core: 4 failures
