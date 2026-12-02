@@ -39,3 +39,25 @@ FAIL after two loads one after the other all 30 are free (29)
 metro_watchdog: 4 failures
 -- Mac (NORNS_PLATFORM unset)
 metro_watchdog: passed
+
+== devices_slots_save_test.lua on lua/core/menu/devices.lua of HEAD (before: a slot chosen on DEVICES is not saved)
+-- NORNS_PLATFORM=linux
+FAIL arc: slot 2 is in the file right after the choice
+FAIL hid: slot 4 is in the file right after the choice
+FAIL grid: a later choice is in the file too
+lua5.3: cannot open /tmp/lua_1mOgQ3/system.state: No such file or directory
+stack traceback:
+	[C]: in function 'dofile'
+	linux/tests/devices_slots_save_test.lua:83: in main chunk
+	[C]: in ?
+-- NORNS_PLATFORM=windows
+FAIL arc: slot 2 is in the file right after the choice
+FAIL hid: slot 4 is in the file right after the choice
+FAIL grid: a later choice is in the file too
+lua5.3: cannot open /tmp/lua_7svR8v/system.state: No such file or directory
+stack traceback:
+	[C]: in function 'dofile'
+	linux/tests/devices_slots_save_test.lua:83: in main chunk
+	[C]: in ?
+-- Mac
+devices_slots_save: passed

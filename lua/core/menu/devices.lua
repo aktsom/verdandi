@@ -180,6 +180,16 @@ local function set_len_for_list()
   end
 end
 
+-- Linux desktop and Windows (M51): a slot chosen here is written to system.state at once. it was written only at the next script load, SLEEP or RESTART, so a Verdandi that was closed after the choice
+-- started with the old slots (the real grid back in slot 1). the Mac and the device keep the upstream way
+local save_at_once = os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows"
+local function keep_slots()
+  if not save_at_once then return end
+  if not (norns and norns.state and norns.state.save_state) then return end
+  local ok, err = pcall(norns.state.save_state)
+  if not ok then print("devices: the slots were not saved: " .. tostring(err)) end
+end
+
 local function check_and_rename(dev_type,pos,name)
   for i = 1,#dev_type.vports do
     if i ~= pos and dev_type.vports[i].name == name then
@@ -330,6 +340,7 @@ m.key = function(n,z)
         midi.vports[m.setpos].name = s
         check_and_rename(midi,m.setpos,s)
         midi.update_devices()
+        keep_slots()
       elseif m.section == "grid" and grid.set_virtual_slot and s:find("^virtual grid") then
         -- Linux desktop and Windows (M50 stage 4): the virtual grid is not a device that is set in a slot like the others: this is the setting "virtual grid slot" (PARAMS), with its rules for the other grids
         grid.set_virtual_slot(m.setpos)
@@ -337,14 +348,17 @@ m.key = function(n,z)
         grid.vports[m.setpos].name = s
         check_and_rename(grid,m.setpos,s)
         grid.update_devices()
+        keep_slots()
       elseif m.section == "arc" then
         arc.vports[m.setpos].name = s
         check_and_rename(arc,m.setpos,s)
         arc.update_devices()
+        keep_slots()
       elseif m.section == "hid" then
         hid.vports[m.setpos].name = s
         check_and_rename(hid,m.setpos,s)
         hid.update_devices()
+        keep_slots()
       elseif m.section == "keyboard layout" then
         keyboard.set_map(s, true)
         target_mode = "type"

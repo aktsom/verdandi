@@ -950,3 +950,9 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] Open cheat codes 2 again, close it again, open it a third time: no growth of lines, notes still work once (not doubled).
 - [ ] If an error still repeats, the list shows it once and "(the error above was repeated N more times so far)" about every 10 seconds, not one line each.
 - [ ] Windows (same with a MIDI device): the same.
+
+## M51 laptop test (one Linux package: passthrough fix, metro watchdog, slots saved at once)
+- [ ] Real 128 on SYSTEM > DEVICES > GRID: slot 1 none, the 128 in slot 2. Quit Verdandi WITHOUT loading a script, start it again: the 128 is still in slot 2 (before: slot 1). Same for a MIDI, arc or HID slot you change.
+- [ ] Cheat codes 2: open, play notes, close, play notes for 10 s (no error flood in the matron list), open again, close again, open a third time: notes work once, no error lines.
+- [ ] Cheat codes 2 and sidvagn together: does sidvagn's post init log "metro.init: nothing available" now? (30 metros for the script instead of 29; cheat codes 2 asks for 28.)
+- [ ] If the 128 still jumps to slot 1 when a script loads: send ~/dust/data/system.state and the "grid added" lines of the matron log around the load.

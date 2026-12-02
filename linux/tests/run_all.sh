@@ -460,6 +460,9 @@ run "mac:a script's wrapper of _norns.midi.event stays as upstream norns (M51: u
 run "lua:the load watchdog's metro is given back when the load ends (M51: a script has the 30 metros of upstream norns, not 29; load_stop too)" env NORNS_PLATFORM=linux lua5.3 linux/tests/metro_watchdog_test.lua
 run "windows:the load watchdog's metro is given back when the load ends (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/metro_watchdog_test.lua
 run "mac:no watchdog metro, the pool is as before (M51: unchanged)" lua5.3 linux/tests/metro_watchdog_test.lua
+run "lua:a slot chosen on SYSTEM > DEVICES (grid, MIDI, arc, HID) is written to system.state at once and restored at the start (M51: no script load, sleep or restart needed)" env NORNS_PLATFORM=linux lua5.3 linux/tests/devices_slots_save_test.lua
+run "windows:a slot chosen on SYSTEM > DEVICES is written to system.state at once and restored at the start (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/devices_slots_save_test.lua
+run "mac:a slot chosen on SYSTEM > DEVICES writes nothing at the choice (M51: as upstream)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_slots_save_test.lua
 cc -std=gnu11 -Wall -Wextra -g -O0 -I matron/src/platform/linux linux/tests/crash_symbols_test.c matron/src/platform/linux/crash_symbols.c -o "$T/cst" 2> "$T/cst.err" || cat "$T/cst.err"
 cp "$T/cst" "$T/cst_stripped" 2> /dev/null && strip "$T/cst_stripped" 2> /dev/null
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/toast_fit_test.c matron/src/platform/linux/toast_fit.c -o "$T/tft" -lm 2> "$T/tft.err" || cat "$T/tft.err"
