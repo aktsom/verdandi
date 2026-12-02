@@ -454,6 +454,9 @@ run "lua:util.file_exists is true for a folder where io.open refuses one (Window
 run "lua:the native folder check of util.file_exists gets the real path (virtual /home/we translated; the first Windows CI run of the fix found it missing from the list)" lua5.3 linux/tests/file_exists_virtual_home_test.lua
 run "lua:grid and arc removal without a port (a fifth grid, a callback that raises: the device always goes; the owner's grid.lua:205 error)" env NORNS_PLATFORM=linux lua5.3 linux/tests/grid_remove_test.lua
 run "lua:script clear and load (two quick loads: the second reaches its engine; a failing step does not stop the clear; mod cleanup hooks once; the 15 s watchdog)" env NORNS_PLATFORM=linux lua5.3 linux/tests/script_clear_test.lua
+run "lua:a script that wraps _norns.midi.event leaves nothing behind after a close (M51: no error per MIDI message, the handler is back, reopening does not stack wrappers, a failed load, a mod's handler kept; the Mac unchanged)" env NORNS_PLATFORM=linux lua5.3 linux/tests/midi_event_restore_test.lua
+run "windows:a script that wraps _norns.midi.event leaves nothing behind after a close (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/midi_event_restore_test.lua
+run "mac:a script's wrapper of _norns.midi.event stays as upstream norns (M51: unchanged)" lua5.3 linux/tests/midi_event_restore_test.lua
 cc -std=gnu11 -Wall -Wextra -g -O0 -I matron/src/platform/linux linux/tests/crash_symbols_test.c matron/src/platform/linux/crash_symbols.c -o "$T/cst" 2> "$T/cst.err" || cat "$T/cst.err"
 cp "$T/cst" "$T/cst_stripped" 2> /dev/null && strip "$T/cst_stripped" 2> /dev/null
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/toast_fit_test.c matron/src/platform/linux/toast_fit.c -o "$T/tft" -lm 2> "$T/tft.err" || cat "$T/tft.err"

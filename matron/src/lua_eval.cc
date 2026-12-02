@@ -77,15 +77,23 @@ static void laction(int i) {
 ** Prints an error message, adding the program name in front of it
 ** (if present)
 */
-#ifdef NORNS_WINDOWS
+#ifdef NORNS_LINUX_DESKTOP /* Linux desktop and Windows (which defines both); not the Mac */
+#include <time.h>
 #include "platform/windows/msg_dedupe.h"
 static vmsg_dedupe l_dedupe;
 #endif
 static void l_message(const char *pname, const char *msg) {
-#ifdef NORNS_WINDOWS
+#ifdef NORNS_LINUX_DESKTOP
     unsigned skipped = 0;
     if (!vmsg_dedupe_check(&l_dedupe, msg, &skipped)) {
-        return; // the same error again: written once, counted
+        // the same error again: written once, counted (M51: the count is also said now and then while it goes on)
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        unsigned n = vmsg_dedupe_progress(&l_dedupe, (long long)ts.tv_sec + 1);
+        if (n > 0) {
+            lua_writestringerror("(the error above was repeated %u more times so far)\n", n);
+        }
+        return;
     }
     if (skipped > 0) {
         lua_writestringerror("(the error above was repeated %u more times)\n", skipped);

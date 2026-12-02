@@ -943,3 +943,10 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] Close it: your real grids are back. Set it to 1 when you are done.
 - [ ] (live change, as before) with it open, change to 1 and 3: it moves at once.
 - [ ] (Linux, when a package is built) the same on the Linux laptop.
+
+## M51: a script's MIDI wrapper (cheat codes 2's passthrough) after the close
+**Setup:** the Linux laptop with a MIDI keyboard or controller (any device that sends notes). Cheat codes 2 installed.
+- [ ] Load cheat codes 2, play a few notes: it works. Close it (SYSTEM > ... or load another script), then play notes for 10 seconds: the matron/norns list stays quiet (no line per note, no "attempt to index a nil value").
+- [ ] Open cheat codes 2 again, close it again, open it a third time: no growth of lines, notes still work once (not doubled).
+- [ ] If an error still repeats, the list shows it once and "(the error above was repeated N more times so far)" about every 10 seconds, not one line each.
+- [ ] Windows (same with a MIDI device): the same.

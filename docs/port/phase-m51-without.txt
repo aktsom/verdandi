@@ -1,0 +1,25 @@
+== NORNS_PLATFORM=linux on the code before the change (lua/core/script.lua of HEAD)
+FAIL after the close the handler is not the one from before the script
+FAIL MIDI events after the close raise errors (the flood on the matron list)
+FAIL stacked wrappers: the script's wrapper counted 9 for 3 events
+FAIL a load that fails after wrapping leaves its wrapper behind
+FAIL events after a failed load raise errors
+FAIL a handler that was in place before the script (a mod) is not kept
+FAIL the mod's handler no longer works after a close
+midi_event_restore: 7 failures
+== NORNS_PLATFORM=windows on the code before the change (lua/core/script.lua of HEAD)
+FAIL after the close the handler is not the one from before the script
+FAIL MIDI events after the close raise errors (the flood on the matron list)
+FAIL stacked wrappers: the script's wrapper counted 9 for 3 events
+FAIL a load that fails after wrapping leaves its wrapper behind
+FAIL events after a failed load raise errors
+FAIL a handler that was in place before the script (a mod) is not kept
+FAIL the mod's handler no longer works after a close
+midi_event_restore: 7 failures
+== Mac (NORNS_PLATFORM unset)
+midi_event_restore: passed
+== B: dedupe_test.c against the msg_dedupe.h of HEAD (no vmsg_dedupe_progress, the struct has no shown/shown_at_s)
+/tmp/dd_oldh.c:5:30: warning: excess elements in struct initializer
+/tmp/dd_oldh.c:5:33: warning: excess elements in struct initializer
+/tmp/dd_oldh.c:15:30: warning: excess elements in struct initializer
+/tmp/dd_oldh.c:15:33: warning: excess elements in struct initializer

@@ -126,6 +126,11 @@ Script.clear = function()
   try("grid", function() grid.cleanup() end)
   try("arc", function() arc.cleanup() end)
   try("midi", function() midi.cleanup() end)
+  -- Linux desktop and Windows (M51): a script that wraps _norns.midi.event (cheat codes 2's bundled passthrough does) leaves its wrapper behind after a close, and it then fails on every MIDI message with the script's
+  -- globals gone; opened again it wrapped the wrapper. back to what the handler was before the script ran (the Mac, as upstream norns, keeps it)
+  if desktop and Script.midi_event_pre ~= nil and _norns.midi and _norns.midi.event ~= Script.midi_event_pre then
+    _norns.midi.event = Script.midi_event_pre
+  end
   try("hid", function() hid.cleanup() end)
   try("osc", function() osc.cleanup() end)
 
@@ -242,6 +247,7 @@ Script.load = function(filename)
     io.close(f)
 
     Script.clear() -- clear script variables and functions
+    if desktop and _norns.midi then Script.midi_event_pre = _norns.midi.event end -- what the handler is before this script runs (M51)
 
     print("# script load: " .. filename)
 
