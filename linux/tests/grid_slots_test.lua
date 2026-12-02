@@ -276,6 +276,39 @@ check(norns.state.grid_virtual_slot == 2, "15 a change is written to the state t
 norns = nil
 Grid.vslot = 1
 
+-- 16. the setting in PARAMS (M50 stage 4, after the owner's test): a plain entry (no group), there with the virtual grid closed, its default is the setting that was saved, a change is kept at once
+reset4()
+local added, groups, saves = {}, 0, 0
+params = {lookup = {}, vals = {}}
+function params:add_group() groups = groups + 1 end
+function params:add_option(id, name, opts, default) added[#added + 1] = {id = id, name = name, opts = opts, default = default}; self.lookup[id] = #added; self.vals[id] = default end
+function params:set_action(id, f) self.action = f end
+function params:set_save(id, v) self.nosave = (v == false) end
+function params:get(id) return self.vals[id] end
+function params:set(id, v, silent) self.vals[id] = v; if not silent and self.action then self.action(v) end end
+norns = {state = {grid_virtual_slot = 3, save_state = function() saves = saves + 1 end}}
+Grid.load_virtual_slot()
+Grid.add_params()
+check(groups == 0 and #added == 1 and added[1].id == "virtual_grid_slot", "16 one plain entry, no group of its own (" .. groups .. " groups, " .. #added .. " entries)")
+check(added[1].default == 3 and #added[1].opts == 4, "16 its default is the saved setting (3) and it has four values (" .. tostring(added[1].default) .. ")")
+check(params.nosave == true, "16 it is not part of a pset")
+params:set("virtual_grid_slot", 2)
+check(Grid.vslot == 2 and norns.state.grid_virtual_slot == 2, "16 changing it changes the setting and the state value")
+check(saves == 1, "16 the change is saved at once (system.state written " .. saves .. " time)")
+Grid.set_virtual_slot(2)
+check(saves == 1, "16 the same value again writes nothing")
+Grid.set_virtual_slot(4)
+check(saves == 2 and params.vals["virtual_grid_slot"] == 4, "16 a change from the menu is saved too and the entry follows (" .. saves .. ", " .. tostring(params.vals["virtual_grid_slot"]) .. ")")
+-- the restart: a fresh Grid reads the setting from the state the way core/state.lua does and the entry comes up with it
+norns.state.grid_virtual_slot = 3
+Grid.vslot = 1
+Grid.load_virtual_slot()
+added = {}
+Grid.add_params()
+check(Grid.vslot == 3 and added[1].default == 3, "16 after a restart the setting is 3 and the entry says 3 (" .. tostring(Grid.vslot) .. ", " .. tostring(added[1].default) .. ")")
+params, norns = nil, nil
+Grid.vslot = 1
+
 -- no error in the log
 for _, l in ipairs(printed) do
   if l:find("failed") or l:find("error") or l:find("boom") then check(false, "an error in the log: " .. l) end

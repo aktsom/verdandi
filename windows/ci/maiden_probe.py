@@ -722,8 +722,20 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         sb, pb = slots()
         ok, tail = run("local i = params.lookup['virtual_grid_slot'] print('VT_PM ' .. tostring(i ~= nil) .. ' ' .. tostring(i and params:string('virtual_grid_slot')))\n", "VT_PM", 10)
         result("vgrid-w4-param", sb == base and "VT_PM true 1" in tail, "the setting 'virtual grid slot' is in PARAMS and its default is 1: %s (slots %s)" % (tail.strip()[-14:], sb))
+        def param_listing():
+            ok, tail = run("print('VT_LST <' .. table.concat(require('core/menu/params').listing(), ' / ') .. '>')\n", "VT_LST", 15)
+            m = re.search(r"VT_LST <(.*)>", tail)
+            return m.group(1) if m else "?"
+        def state_slot():
+            ok, tail = run("local f = io.open(_path.data .. 'system.state') local v = 'none' if f then for l in f:lines() do local x = l:match('^norns%.state%.grid_virtual_slot = (%d)') if x then v = x end end f:close() end print('VT_ST ' .. v)\n", "VT_ST", 10)
+            m = re.search(r"VT_ST (\S+)", tail)
+            return m.group(1) if m else "?"
+        lst_closed = param_listing()
+        result("vgrid-w4-visible", "virtual grid slot" in lst_closed.split(" / ") , "the PARAMS page lists the setting as an entry of its own with the virtual grid CLOSED: " + lst_closed[:200])
         run("params:set('virtual_grid_slot', 2) print('VT_P2')\n", "VT_P2", 10)
         time.sleep(1)
+        kept = state_slot()
+        result("vgrid-w4-keptnow", kept == "2", "the setting is in system.state at once (no save was asked): %s" % kept)
         sc, pc = slots()
         n256_before = len(led_lines(2))
         run("SW.keys = {} print('VT_C5')\n", "VT_C5", 10)
@@ -732,6 +744,8 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         s4, p4 = slots()
         want4 = "%s|virtual grid m0000001|%s|none" % (names[0], names[1])
         result("vgrid-w4-open", sc == base and s4 == want4 and p4 == base, "setting 2, virtual grid opened: slot 1 is untouched (the real 128 and the script stay), the virtual grid is in slot 2, the 256 of slot 2 moved to slot 3 (%s); the saved names are unchanged (%s)" % (s4, p4))
+        lst_open = param_listing()
+        result("vgrid-w4-visible-open", "virtual grid slot" in lst_open.split(" / "), "and with it OPEN: " + lst_open[:200])
         l128 = led_lines(1)
         result("vgrid-w4-nocopy", vleds() == 0 and l128 and l128[-1] == 8, "no LED copy for slot 2: the virtual grid has %d lit keys, the real 128 in slot 1 still has its picture (%s lit)" % (vleds(), l128[-1] if l128 else "?"))
         click(5, 5)
@@ -756,6 +770,12 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         toggle(); time.sleep(3)
         sx, px = slots()
         result("vgrid-w4-back", sx == base and px == base, "closed: the slots are as before (%s)" % sx)
+        # the restart: the setting 3 is chosen with the virtual grid closed, system.state has it, and what core/state.lua does at the start (read the file, load the setting, clear the script: the PARAMS list is made again) gives 3
+        run("params:set('virtual_grid_slot', 3) print('VT_P3c')\n", "VT_P3c", 10)
+        time.sleep(1)
+        kept3 = state_slot()
+        ok, tail = run("local ok, err = pcall(function() norns.state.grid_virtual_slot = nil grid.vslot = 1 dofile(_path.data .. 'system.state') grid.clean_virtual_names() grid.load_virtual_slot() norns.script.clear() end) print('VT_RS ' .. tostring(ok) .. ' ' .. tostring(grid.vslot) .. ' ' .. tostring(params:get('virtual_grid_slot')) .. ' ' .. tostring(err))\n", "VT_RS", 20)
+        result("vgrid-w4-restore", kept3 == "3" and "VT_RS true 3 3" in tail, "the setting 3 is in the file (%s) and after the start-up steps (file read, setting loaded, script cleared) the setting and the PARAMS entry are 3: %s" % (kept3, tail.strip()[-30:]))
         run("params:set('virtual_grid_slot', 1) print('VT_P1')\n", "VT_P1", 10)
         toggle(); ok, t = wait_dev(16, 8)  # the window is open again for the end of the run
     except Exception as e:

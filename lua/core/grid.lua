@@ -341,6 +341,11 @@ function Grid.set_virtual_slot(n)
   if params and params.lookup and params.lookup["virtual_grid_slot"] and params:get("virtual_grid_slot") ~= n then
     params:set("virtual_grid_slot", n, true) -- (silent: the action is this function)
   end
+  -- kept at once (system.state), not only at the next script load or at the end: a start after a crash or a quit that did not save has the setting too
+  if n ~= was and norns and norns.state and norns.state.save_state then
+    local ok, err = pcall(norns.state.save_state)
+    if not ok then print("grid: the virtual grid slot was not saved: " .. tostring(err)) end
+  end
   if n == was then return end
   local vg
   for _, d in pairs(Grid.devices) do if is_virtual(d) then vg = d end end
@@ -366,8 +371,8 @@ function Grid.clean_virtual_names()
   end
 end
 
+-- a plain entry of the PARAMS list (no group of its own: one less thing that can go wrong with the counts of the groups before it), at the top with the other system settings, whether or not a virtual grid is open
 function Grid.add_params()
-  params:add_group("GRID", 1)
   params:add_option("virtual_grid_slot", "virtual grid slot", {"1", "2", "3", "4"}, Grid.vslot)
   params:set_action("virtual_grid_slot", function(x) Grid.set_virtual_slot(x) end)
   params:set_save("virtual_grid_slot", false)

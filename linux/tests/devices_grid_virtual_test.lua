@@ -49,6 +49,23 @@ else
   check(grid.set_virtual_slot == nil, "the Mac has no such setting")
   check(slots() == N1 .. "|" .. NV .. "|" .. N2 .. "|none" or slots():find(NV, 1, true), "the Mac: a plain name in the slot as before (" .. slots() .. ")")
 end
+-- with the virtual grid CLOSED the choice is there too (the owner picks the slot before he opens it)
+if on then
+  _norns.grid.remove(9)
+  m.mode = "list"; m.section = "grid"; m.pos = 3
+  m.key(3, 1)
+  check(m.mode == "select", "closed: the choice of a device for slot 3 is open")
+  local gen
+  for i, name in ipairs(m.options.grid) do if name == "virtual grid" then gen = i end end
+  check(gen ~= nil, "closed: \"virtual grid\" is among the choices (" .. table.concat(m.options.grid, ", ") .. ")")
+  m.pos = gen
+  local before = slots()
+  m.key(3, 1)
+  check(grid.vslot == 3, "closed: the choice is the setting: 3 (" .. tostring(grid.vslot) .. ")")
+  check(slots() == before, "closed: no slot changes now (" .. before .. " then " .. slots() .. ")")
+  _norns.grid.add(9, "v0", "virtual grid", {})
+  check(slots() == N1 .. "|" .. N2 .. "|" .. NV .. "|none", "opened afterwards: it is in slot 3 at once and nothing moved (" .. slots() .. ")")
+end
 -- the list shows the slots (the top-level list of the types is not about devices: it shows the names of the pages)
 m.mode = "type"; m.len = #m.list; m.pos = 1
 check(m.list[2] == "grid", "the list of the types has the page GRID")

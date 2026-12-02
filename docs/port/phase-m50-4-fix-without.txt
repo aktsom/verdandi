@@ -1,0 +1,17 @@
+# M50 stage 4 fix (setting always visible, kept at once): the changed tests against the code of 94a248e1
+## NORNS_PLATFORM=linux grid_slots_test.lua
+FAIL 16 one plain entry, no group of its own (1 groups, 1 entries)
+FAIL 16 the change is saved at once (system.state written 0 time)
+FAIL 16 the same value again writes nothing
+FAIL 16 a change from the menu is saved too and the entry follows (0, 4)
+grid_slots_test: 4 failed
+## NORNS_PLATFORM=linux devices_grid_virtual_test.lua
+## NORNS_PLATFORM=windows grid_slots_test.lua
+FAIL 16 one plain entry, no group of its own (1 groups, 1 entries)
+FAIL 16 the change is saved at once (system.state written 0 time)
+FAIL 16 the same value again writes nothing
+FAIL 16 a change from the menu is saved too and the entry follows (0, 4)
+grid_slots_test: 4 failed
+## NORNS_PLATFORM=windows devices_grid_virtual_test.lua
+## windows_vgrid_probe_test.sh (names of the new probe checks are not in the old probe)
+windows_vgrid_probe_test: all passed

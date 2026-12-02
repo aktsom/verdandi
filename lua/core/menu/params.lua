@@ -679,6 +679,22 @@ m.redraw = function()
   screen.update()
 end
 
+-- the names of the entries of the page as it is built now (Linux desktop and Windows, M50 stage 4: the CI asks whether "virtual grid slot" is there, closed or open); groups are listed with their members
+m.listing = function()
+  build_page()
+  local t = {}
+  for _, i in ipairs(page) do
+    local name = tostring(params:get_name(i))
+    if params:t(i) == params.tGROUP then
+      local sub = {}
+      for j = 1, params:get(i) do sub[#sub + 1] = tostring(params:get_name(i + j)) end
+      name = name .. " [" .. table.concat(sub, ", ") .. "]"
+    end
+    t[#t + 1] = name
+  end
+  return t
+end
+
 m.init = function()
   if page == nil then build_page() end
   m.alt = false

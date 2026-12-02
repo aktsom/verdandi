@@ -154,6 +154,12 @@ function m.refresh()
   for _, device in pairs(grid.devices) do
     add_unique(m.options.grid, device.name)
   end
+  -- Linux desktop and Windows (M50 stage 4): "virtual grid" is a choice even while the virtual grid is closed: it sets the slot it takes when it is opened (the setting "virtual grid slot" of PARAMS)
+  if grid.set_virtual_slot then
+    local there = false
+    for _, n in ipairs(m.options.grid) do if n:find("^virtual grid") then there = true end end
+    if not there then table.insert(m.options.grid, "virtual grid") end
+  end
   for _, device in pairs(arc.devices) do
     add_unique(m.options.arc, device.name)
   end

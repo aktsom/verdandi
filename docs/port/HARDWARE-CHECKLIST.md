@@ -936,12 +936,10 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] With the real 128 in slot 1 and the real 256 in slot 2, put the 256 in slot 1 and the 128 in slot 2 by hand on SYSTEM > DEVICES > GRID, then open and close the virtual grid: the slots come back as you set them.
 - [ ] Tell me about anything that differs: a real grid that stays dark after the virtual grid is closed, a stuck key, a slot that changed for good.
 
-**Stage 4 (the slot of the virtual grid is a setting; Linux and Windows):** setup: real 128 in slot 1, real 256 in slot 2, sidvagn (the mod that takes the grid in slot 2), the virtual grid closed.
-- [ ] Open PARAMS: there is a group GRID with "virtual grid slot", 1 to 4, and it says 1.
-- [ ] Set it to 2 (the virtual grid still closed). Open the virtual grid. Look for: slot 1 is the real 128 as before (the script on grid 1 keeps working on it, its lights stay), slot 2 is the virtual grid, the real 256 moved to slot 3, **sidvagn now uses the virtual grid** (it takes slot 2). Press keys on the real 128: the script on grid 1 hears them; click keys in the virtual grid: sidvagn hears them.
-- [ ] Close the virtual grid: the 256 is in slot 2 again, slot 3 none, sidvagn is back on the real 256.
-- [ ] With the virtual grid open change the setting to 1, then to 3: it moves at once (1: it takes slot 1, the 128 goes to slot 3; 3: slot 3 is free, nothing moves). Look for stuck keys or a grid that stays dark that should not.
-- [ ] On SYSTEM > DEVICES > GRID choose "virtual grid" for slot 2 while it is open: it is the same as setting 2 (the real grids are not lost, the real 128 is in slot 1 and the 256 in slot 3).
-- [ ] Restart Verdandi with the setting at 2: PARAMS says 2 and the slots show your real grids (no "virtual grid" text in any slot).
-- [ ] Set it back to 1 when you are done; nothing else should differ from stage 3.
-- [ ] (Linux, when a package is built) the same on the Linux laptop with a real grid, if you have one there.
+**Stage 4 (the slot of the virtual grid is a setting; Linux and Windows), after the fix:** setup: real 128 in slot 1 (or as you have them), real 256, sidvagn on slot 2, the virtual grid CLOSED.
+- [ ] PARAMS (the top of the list, with the other system entries): "virtual grid slot" is there with the virtual grid closed and says 1. SYSTEM > DEVICES > GRID > any slot > the list also has "virtual grid" while it is closed.
+- [ ] Set "virtual grid slot" to 2 once. Open the virtual grid: it opens directly in slot 2 (slot 1 is not taken first), the real grid of slot 2 moves to slot 3, sidvagn uses the virtual grid.
+- [ ] Quit Verdandi and start it again (or SYSTEM > RESTART): PARAMS still says 2, and opening the virtual grid again puts it in slot 2.
+- [ ] Close it: your real grids are back. Set it to 1 when you are done.
+- [ ] (live change, as before) with it open, change to 1 and 3: it moves at once.
+- [ ] (Linux, when a package is built) the same on the Linux laptop.
