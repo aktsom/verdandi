@@ -20,3 +20,8 @@ Cheat codes 2 loads its own copy of the "passthrough" library. The library repla
 
 ## Not changed
 `_norns.midi.event` handling itself, MIDI devices, the passthrough library (the script's own).
+
+## C: the load watchdog's metro (owner agreed: free it when the load ends; Linux and Windows)
+`Script.run` (desktop only) takes a script metro for the 15 s load watchdog (`Script.load_metro`). `load_done` and `load_stop` only stopped it, so it stayed assigned for the whole run and a script had 29 of the 30 script metros (upstream: 30). Now both give it back with `metro.free` (`end_load_metro` in lua/core/script.lua). The Mac has no watchdog metro and is unchanged. Test `linux/tests/metro_watchdog_test.lua` (4 checks fail on the code before: `phase-m51-without.txt`).
+
+Cheat codes 2 (dndrks/cheat_codes_2, read from a shallow clone, not run): 3 env_counter + 3 slew_counter + rec_state_watcher + hardware_redraw + 3 grid_pat + 12 arc_pat + 3 midi_pat + one counter for each of the two LFO groups (macro LFOs, bank LFOs) = 28 metros asked in its init (it also writes to the reserved metro[31] and calls no `metro.free`). Libraries it includes from dust (passthrough, namesizer, midigrid, nb) were not read.

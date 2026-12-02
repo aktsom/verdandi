@@ -23,3 +23,19 @@ midi_event_restore: passed
 /tmp/dd_oldh.c:5:33: warning: excess elements in struct initializer
 /tmp/dd_oldh.c:15:30: warning: excess elements in struct initializer
 /tmp/dd_oldh.c:15:33: warning: excess elements in struct initializer
+
+== metro watchdog: linux/tests/metro_watchdog_test.lua on lua/core/script.lua of HEAD (2793c1f, before the change)
+-- NORNS_PLATFORM=linux
+FAIL after the load the script has all 30 metros (29 free)
+FAIL the script could take 30 metros
+FAIL load_stop gives the watchdog's metro back (29)
+FAIL after two loads one after the other all 30 are free (29)
+metro_watchdog: 4 failures
+-- NORNS_PLATFORM=windows
+FAIL after the load the script has all 30 metros (29 free)
+FAIL the script could take 30 metros
+FAIL load_stop gives the watchdog's metro back (29)
+FAIL after two loads one after the other all 30 are free (29)
+metro_watchdog: 4 failures
+-- Mac (NORNS_PLATFORM unset)
+metro_watchdog: passed

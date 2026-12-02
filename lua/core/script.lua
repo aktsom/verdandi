@@ -44,15 +44,24 @@ Script.check_engine_failure = function(p)
 end
 
 --- forget a load that is waiting for its engine (the metro is stopped, the engine flag released)
+-- the metro of the load watchdog: stopped, and (Linux desktop and Windows, M51) given back, so that the script has the 30 metros of upstream norns and not 29 (it was only stopped, and stayed assigned for the whole run)
+local function end_load_metro()
+  local m = Script.load_metro
+  Script.load_metro = nil
+  if m == nil then return end
+  pcall(function() m:stop() end)
+  if desktop and metro and metro.free then pcall(function() metro.free(m.props.id) end) end
+end
+
 Script.load_stop = function()
   Script.load_pending = nil
-  if Script.load_metro then pcall(function() Script.load_metro:stop() end) Script.load_metro = nil end
+  end_load_metro()
   require('core/engine').is_loading = false
 end
 
 local function load_done()
   Script.load_pending = nil
-  if Script.load_metro then pcall(function() Script.load_metro:stop() end) Script.load_metro = nil end
+  end_load_metro()
 end
 
 --- reset script environment.

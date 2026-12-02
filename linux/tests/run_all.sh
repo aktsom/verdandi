@@ -457,6 +457,9 @@ run "lua:script clear and load (two quick loads: the second reaches its engine; 
 run "lua:a script that wraps _norns.midi.event leaves nothing behind after a close (M51: no error per MIDI message, the handler is back, reopening does not stack wrappers, a failed load, a mod's handler kept; the Mac unchanged)" env NORNS_PLATFORM=linux lua5.3 linux/tests/midi_event_restore_test.lua
 run "windows:a script that wraps _norns.midi.event leaves nothing behind after a close (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/midi_event_restore_test.lua
 run "mac:a script's wrapper of _norns.midi.event stays as upstream norns (M51: unchanged)" lua5.3 linux/tests/midi_event_restore_test.lua
+run "lua:the load watchdog's metro is given back when the load ends (M51: a script has the 30 metros of upstream norns, not 29; load_stop too)" env NORNS_PLATFORM=linux lua5.3 linux/tests/metro_watchdog_test.lua
+run "windows:the load watchdog's metro is given back when the load ends (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/metro_watchdog_test.lua
+run "mac:no watchdog metro, the pool is as before (M51: unchanged)" lua5.3 linux/tests/metro_watchdog_test.lua
 cc -std=gnu11 -Wall -Wextra -g -O0 -I matron/src/platform/linux linux/tests/crash_symbols_test.c matron/src/platform/linux/crash_symbols.c -o "$T/cst" 2> "$T/cst.err" || cat "$T/cst.err"
 cp "$T/cst" "$T/cst_stripped" 2> /dev/null && strip "$T/cst_stripped" 2> /dev/null
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/toast_fit_test.c matron/src/platform/linux/toast_fit.c -o "$T/tft" -lm 2> "$T/tft.err" || cat "$T/tft.err"
