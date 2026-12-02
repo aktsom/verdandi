@@ -72,7 +72,9 @@ do
   local seen, dup = {}, false
   for _, n in ipairs(page.options.grid) do if seen[n] then dup = true end seen[n] = true end
   check(not dup, "the grid list of SYSTEM > DEVICES has the same name twice: " .. table.concat(page.options.grid, ", "))
-  check(#page.options.grid == 3, "the grid list is none and the two grids (" .. #page.options.grid .. ")")
+  -- none and the two grids; where the virtual grid switches (Linux, Windows) the list also always offers "virtual grid" (M50 stage 4 fix)
+  local want = 3 + (Grid.set_virtual_slot and 1 or 0)
+  check(#page.options.grid == want, "the grid list is none and the two grids (" .. #page.options.grid .. ", wanted " .. want .. ")")
 end
 
 -- the monome dispatcher of startup.lua (arc or grid by what is registered)
