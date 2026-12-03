@@ -457,6 +457,10 @@ run "lua:script clear and load (two quick loads: the second reaches its engine; 
 run "lua:a script that wraps _norns.midi.event leaves nothing behind after a close (M51: no error per MIDI message, the handler is back, reopening does not stack wrappers, a failed load, a mod's handler kept; the Mac unchanged)" env NORNS_PLATFORM=linux lua5.3 linux/tests/midi_event_restore_test.lua
 run "windows:a script that wraps _norns.midi.event leaves nothing behind after a close (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/midi_event_restore_test.lua
 run "mac:a script's wrapper of _norns.midi.event stays as upstream norns (M51: unchanged)" lua5.3 linux/tests/midi_event_restore_test.lua
+hello_pace_ok() { gcc -std=gnu11 -Wall -o "$T/hello_pace_test" linux/tests/hello_pace_test.c && "$T/hello_pace_test"; }
+run "linux:start-up animation pace (M52: 60 ticks a second by real time whatever showing a frame costs, at most 3 ticks at once, a stall is not made up for, nothing due early)" hello_pace_ok
+run "linux:start-up animation changed for the Linux desktop only (M52: hello.cc for Windows, Mac and the norns device is exactly what it was; the guard of the pacing)" bash linux/tests/hello_views_test.sh
+run "linux:the real norns on Xvfb reports the start-up animation (M52: one hello: line with the cost of showing a frame; no faster than its pace)" bash linux/tests/hello_probe_test.sh
 run "lua:the load watchdog's metro is given back when the load ends (M51: a script has the 30 metros of upstream norns, not 29; load_stop too)" env NORNS_PLATFORM=linux lua5.3 linux/tests/metro_watchdog_test.lua
 run "windows:the load watchdog's metro is given back when the load ends (M51, as on Linux)" env NORNS_PLATFORM=windows lua5.3 linux/tests/metro_watchdog_test.lua
 run "mac:no watchdog metro, the pool is as before (M51: unchanged)" lua5.3 linux/tests/metro_watchdog_test.lua

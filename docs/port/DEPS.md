@@ -331,3 +331,8 @@ Nothing is shipped in a product yet; these are the build inputs and what the M1 
 |---|---|---|---|
 | PortedPlugins (22 plug-ins; twins needs AnalogChew, AnalogLoss, AnalogDegrade) | https://github.com/schollz/portedplugins, tag v0.4.6, commit def734c6d902a0be70caabb6f9f28b810e40f480 (`linux/portedplugins.pin`) | GPL-3.0 (text and source offer in the pack) | built for x86_64 by `linux/portedplugins-build.sh`; links only libstdc++/libm/libgcc_s/libc; SuperCollider headers (GPL-3.0) are fetched at build time only |
 | TwinGrain | inside the twins repository (github.com/danielrigler/twins) | no licence file | NOT shipped; the launcher copies the user's own copy, DECISIONS.md |
+
+## M52: a test tool
+| what | used for | licence |
+|---|---|---|
+| `unifdef` (Debian package `unifdef`, in `linux/setup-deps.sh`) | `linux/tests/hello_views_test.sh` resolves the conditionals of `matron/src/hello.cc` to show that the Windows, Mac and device builds are unchanged. A build-time test tool: not part of the program, not shipped | BSD-3-Clause |

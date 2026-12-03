@@ -1,0 +1,31 @@
+# M52 step A: proofs that the tests fail on the old code (made 2026-12-03)
+
+## 1. hello_pace_test with -DOLD_LOOP (the loop of before M52: one tick per 5 ms sleep plus the cost of showing the frame)
+$ gcc -DOLD_LOOP linux/tests/hello_pace_test.c && ./a.out
+  present   1.0 ms:  166.7 ticks/s, 166.7 frames/s, largest batch 1
+FAIL present 1 ms: 166.7 ticks/s, expected about 60 (the animation must not follow what showing a frame costs)
+  present   8.0 ms:   77.0 ticks/s,  77.0 frames/s, largest batch 1
+FAIL present 8 ms: 77.0 ticks/s, expected about 60 (the animation must not follow what showing a frame costs)
+  present  14.0 ms:   52.7 ticks/s,  52.7 frames/s, largest batch 1
+FAIL present 14 ms: 52.7 ticks/s, expected about 60 (the animation must not follow what showing a frame costs)
+  present  25.0 ms:   33.4 ticks/s,  33.4 frames/s, largest batch 1
+FAIL present 25 ms: 33.4 ticks/s, expected about 60 (the animation must not follow what showing a frame costs)
+  present  40.0 ms:   22.3 ticks/s,  22.3 frames/s, largest batch 1
+FAIL present 40 ms: 22.3 ticks/s, expected about 60 (the animation must not follow what showing a frame costs)
+hello_pace_test: 5 failed
+
+## 2. hello_probe_test.sh with the old hello.cc (git show 98246fe9:matron/src/hello.cc, rebuilt): the old animation reports nothing
+  FAIL  no 'hello:' line in the log (the animation did not report)
+hello_probe_test: 1 failed
+
+## 3. hello_views_test.sh with the Windows guard taken out of a copy of hello.cc (HELLO_SRC=...): the Windows view differs from before M52 and the guard check fails
+  FAIL  Windows: hello.cc differs from before M52
+  ok    Mac: hello.cc is exactly what it was before M52
+  ok    norns device: hello.cc is exactly what it was before M52
+  ok    Linux: the paced loop is in the Linux view
+  FAIL  HELLO_PACED is not behind the right guard
+hello_views_test: 2 failed
+
+## 4. the new code, same probe on this machine (Xvfb, software, not a laptop)
+  ok    hello: 273 ticks in 4.56 s (59.9 ticks/s), 271 frames shown, showing a frame took 2.95 ms on average, 72.44 ms at most (the first one 72.44 ms, the longest after it 11.05 ms)
+  ok    hello: 256 ticks in 4.25 s (60.2 ticks/s), 254 frames shown, showing a frame took 2.55 ms on average, 62.94 ms at most (the first one 6.36 ms, the longest after it 62.94 ms)

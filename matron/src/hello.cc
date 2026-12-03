@@ -11,6 +11,14 @@
 #include "oracle.h"
 #include "screen.h"
 #include "weaver.h"
+#ifdef NORNS_LINUX_DESKTOP
+#ifndef NORNS_WINDOWS
+// Linux desktop (M52): the animation runs by real time, 60 ticks a second, whatever showing a frame costs (platform/linux/hello_pace.h). the Windows build, macOS and the device keep the loop below as it was
+#define HELLO_PACED 1
+#include <string.h>
+#include "platform/linux/hello_pace.h"
+#endif
+#endif
 
 #define LIGHTS 32
 #define GRAVITY 2048
@@ -62,6 +70,46 @@ static long long startup_timeout_ms(void) {
 #endif
 static int count = 0;
 static int start = 1;
+#ifdef HELLO_PACED
+static hello_pace pace;
+// 0: this tick only moves the lights, its frame is not shown (the ticks that were due before the last one of a batch)
+static volatile int hello_present = 1;
+// what showing the frames cost (one line in norns.log at the end of the animation: the cost on this machine)
+static struct {
+    long long first_ns, last_ns, present_ns, present_max_ns, present_first_ns, present_max_after_first_ns;
+    int ticks, shown;
+} hello_stats;
+
+static long long mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+// waits until at least one tick is due, and says how many are (1 to HELLO_MAX_CATCHUP)
+static int paced_due(void) {
+    for (;;) {
+        long long now = mono_ns();
+        int due = hello_pace_due(&pace, now);
+        if (due > 0) {
+            return due;
+        }
+        long long w = hello_pace_wait_ns(&pace, now);
+        struct timespec ts = {.tv_sec = (time_t)(w / 1000000000LL), .tv_nsec = (long)(w % 1000000000LL)};
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void hello_report(void) {
+    if (hello_stats.ticks == 0 || hello_stats.shown == 0) {
+        return;
+    }
+    double secs = (hello_stats.last_ns - hello_stats.first_ns) / 1e9;
+    fprintf(stderr, "hello: %d ticks in %.2f s (%.1f ticks/s), %d frames shown, showing a frame took %.2f ms on average, %.2f ms at most (the first one %.2f ms, the longest after it %.2f ms)\n",
+            hello_stats.ticks, secs, secs > 0 ? hello_stats.ticks / secs : 0.0, hello_stats.shown, hello_stats.present_ns / 1e6 / hello_stats.shown, hello_stats.present_max_ns / 1e6,
+            hello_stats.present_first_ns / 1e6, hello_stats.present_max_after_first_ns / 1e6);
+}
+#endif
 
 static int timeout = 0;
 static int ok = 0;
@@ -81,6 +129,19 @@ void *hello_loop(void *p) {
 #endif
 
     while (!ok && !timeout) {
+#ifdef HELLO_PACED
+        int due = paced_due();
+        for (int k = 0; k < due; k++) {
+            hello_present = (k == due - 1);
+            norns_hello(1);
+            count++;
+        }
+        hello_present = 1;
+        o_query_startup();
+        if (count > timeout_ticks) {
+            timeout = 1;
+        }
+#else
 
         norns_hello(1);
 #ifdef NORNS_WINDOWS
@@ -108,12 +169,26 @@ void *hello_loop(void *p) {
 
         usleep(tick_us);
         count++;
+#endif
     }
 
     // fadeout
+#ifdef HELLO_PACED
+    for (int more = 1; more;) {
+        int due = paced_due();
+        for (int k = 0; k < due && more; k++) {
+            hello_present = (k == due - 1);
+            more = norns_hello(0);
+        }
+    }
+    hello_present = 1;
+    screen_update(); // the last frame (a tick that was not the last of its batch did not show it)
+    hello_report();
+#else
     while (norns_hello(0)) {
         usleep(tick_us);
     }
+#endif
 
     if (timeout) {
         event_post(event_data_new(EVENT_STARTUP_READY_TIMEOUT));
@@ -172,6 +247,11 @@ void norns_hello_start() {
     center.dx = 0;
     center.dy = 0;
     count = 0;
+#ifdef HELLO_PACED
+    hello_pace_init(&pace);
+    hello_present = 1;
+    memset(&hello_stats, 0, sizeof(hello_stats));
+#endif
 
     timeout = 0;
     ok = 0;
@@ -221,6 +301,32 @@ int norns_hello(int live) {
             light[i].dy = (rand() % 32 - 16) / 96.0;
         }
     }
+#ifdef HELLO_PACED
+    {
+        long long t0 = mono_ns();
+        if (hello_stats.ticks == 0) {
+            hello_stats.first_ns = t0;
+        }
+        hello_stats.ticks++;
+        hello_stats.last_ns = t0;
+        if (!hello_present) {
+            return alive; // not shown: the next tick of this batch draws over it
+        }
+        screen_update();
+        long long dt = mono_ns() - t0;
+        if (hello_stats.shown == 0) {
+            hello_stats.present_first_ns = dt;
+        } else if (dt > hello_stats.present_max_after_first_ns) {
+            hello_stats.present_max_after_first_ns = dt;
+        }
+        hello_stats.shown++;
+        hello_stats.present_ns += dt;
+        if (dt > hello_stats.present_max_ns) {
+            hello_stats.present_max_ns = dt;
+        }
+        return alive;
+    }
+#endif
     screen_update();
 
     return alive;

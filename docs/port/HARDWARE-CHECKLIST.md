@@ -956,3 +956,9 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] Cheat codes 2: open, play notes, close, play notes for 10 s (no error flood in the matron list), open again, close again, open a third time: notes work once, no error lines.
 - [ ] Cheat codes 2 and sidvagn together: does sidvagn's post init log "metro.init: nothing available" now? (30 metros for the script instead of 29; cheat codes 2 asks for 28.)
 - [ ] If the 128 still jumps to slot 1 when a script loads: send ~/dust/data/system.state and the "grid added" lines of the matron log around the load.
+
+## M52 step A: the start-up animation (Linux only)
+- [ ] Install the package and start Verdandi (a cold start, and a second one after SYSTEM > RESTART). Does the start-up animation (the small lights at the start) now look smooth and at a steady speed, not slow or jerky? Say "better", "same" or "worse", and whether the first moment (before the lights appear) has a pause.
+- [ ] `logs/norns.log` has one line starting `hello:` near the end of the start-up. Send me that line (both starts). It says how many frames were shown, how long showing one frame took on your laptop (average, the first, the longest) and the ticks a second (it should say about 60).
+- [ ] If the start is still not smooth: while it runs, `top` in a terminal: the CPU of `norns` and of the desktop's compositor (`cinnamon` or `muffin`). Send what you see.
+- [ ] Windows and Mac: nothing changed (source proven identical, `docs/port/phase-m52.md`). If the Windows build looks different at the start, tell me.
