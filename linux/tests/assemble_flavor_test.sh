@@ -27,5 +27,6 @@ ck "licence text of the SDK, notice, source offer, sources and build record trav
 ck "the source offer is there and names the commit and the repository" "grep -q 'github.com/owner/repo' '$A/SOURCE-OFFER.txt' && grep -q 'build 9.9.9 abc1234' '$A/SOURCE-OFFER.txt'"
 ck "no FLAVOR.txt (the updater keeps the name of the folder it runs from); BUILD.txt says asio is built in and its first line stays 'version hash'" "[ ! -e '$A/FLAVOR.txt' ] && grep -q '^asio: built in' '$A/BUILD.txt' && [ \"\$(head -n 1 '$A/BUILD.txt')\" = '9.9.9 abc1234' ]"
 ck "the notice says GPLv3 and names the trademark" "grep -q 'GNU General Public License version 3' '$A/ASIO-NOTICE.txt' && grep -q 'trademark' '$A/ASIO-NOTICE.txt'"
+ck "the notice carries Steinberg's trademark line (M53)" "grep -q 'ASIO is a registered trademark of Steinberg Media Technologies GmbH' '$A/ASIO-NOTICE.txt' && grep -q 'ASIO is a registered trademark of Steinberg Media Technologies GmbH' '$A/licenses/ASIO-NOTICE.txt'"
 ck "without the ASIO build output it stops with a message (the zip is the ASIO build)" "! M0_OUT='$T/m0-x' NORNS_BIN='$T/bin' SC_ZIP='$T/sc.zip' OUT='$T/out-x' ASIO_DIR='$T/nothing' bash windows/ci/assemble-m1.sh > '$T/x.log' 2>&1 || grep -q FAIL '$T/m0-x/status/assemble.status'"
 exit $fail

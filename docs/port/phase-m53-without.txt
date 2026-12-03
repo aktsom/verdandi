@@ -3,3 +3,5 @@ lua5.3: linux/tests/audio_asio_page_test.lua:210: attempt to call a nil value (f
 stack traceback:
 	linux/tests/audio_asio_page_test.lua:210: in main chunk
 	[C]: in ?
+ok   the static-name check fails for a zip with a version in its folder (the check itself is tested)
+FAIL the notice carries Steinberg's trademark line (M53)
