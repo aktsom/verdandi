@@ -53,3 +53,11 @@ Why not ASIO as the default now: (a) the licence text was read through mirrors, 
 - That the mirror is an unmodified copy of Steinberg's SDK (it is not Steinberg's own file; read the shipped `LICENSE.txt` and compare with the zip from steinberg.net), that its layout has `common/asio.h` and `LICENSE.txt` (the script stops if not), and the SDK **commit pin** in `windows/ci/asio-sdk.env` (empty until a run prints it; the PortAudio commit is pinned).
 - That PortAudio 19.7's CMake finds the SDK through `ASIOSDK_ROOT_DIR` (both spellings are passed; the first CI run tells).
 - No legal advice: this is a reading of public texts by someone who is not a lawyer.
+
+
+## M53: what the owner found afterwards (trademark line, open-source offer)
+Facts as the owner reported them (links given by the owner; **Steinberg's own pages could not be fetched from the sandbox (proxy 403), so none of this was read here at the source**):
+- Steinberg now offers the ASIO SDK under an open-source licence based on the GPLv3, alongside the proprietary one (reported by heise.de, `heise.de/-10963451`). This matches the dual licence in the SDK's `LICENSE.txt` quoted above (read through the mirror).
+- Steinberg's licensing FAQ (`forums.steinberg.net/t/asio-sdk-proprietary-licensing-faq/1044024`) is reported to ask for the line "ASIO is a registered trademark of Steinberg Media Technologies GmbH" for products that use ASIO, and to say that using the logo needs the official artwork and the Usage Guidelines.
+- **Done:** the line is in `windows/pack/ASIO-NOTICE.txt` (root and `licenses\` of the zip), in `docs/port/DEPS.md`, `windows/README.md`, the release notes, and on the Windows AUDIO page (the DRIVER row's info area, in turn with its help, two lines at a time; only in the ASIO build). **We use no logo**, only the word to say which driver interface is meant.
+- **Still unverified:** "version 3 only" versus "or later" for the open-source option; whether the trademark rule applies under the open-source option; the exact wording and the current Usage Guidelines. This note makes no legal claim. To close them the owner can read the two Steinberg pages (and the `LICENSE.txt` of the SDK) directly.

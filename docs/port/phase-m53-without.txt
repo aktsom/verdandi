@@ -1,0 +1,5 @@
+FAIL	the ASIO build: the DRIVER row shows the whole trademark line in turn (   )
+lua5.3: linux/tests/audio_asio_page_test.lua:210: attempt to call a nil value (field 'info_lines_at')
+stack traceback:
+	linux/tests/audio_asio_page_test.lua:210: in main chunk
+	[C]: in ?

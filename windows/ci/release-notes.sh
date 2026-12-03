@@ -78,6 +78,8 @@ echo "## Known limits"
 echo
 cat "$REPO_DIR/windows/KNOWN-LIMITS.md"
 echo
+echo "ASIO is a registered trademark of Steinberg Media Technologies GmbH."
+echo
 echo "## Get it and start it"
 echo
 echo "ONE zip, with the same name for every build: **Verdandi-windows-latest.zip**. It works for everyone: with an ASIO driver (low latency, DRIVER low latency on SYSTEM > AUDIO), with no ASIO driver on the PC, and with a driver that another program holds (Verdandi then plays through the normal Windows audio on the same hardware and says so). It carries the GPLv3 notices and the sources of the ASIO part (\`ASIO-NOTICE.txt\`, \`SOURCE-OFFER.txt\`, \`source\\\`; docs/port/asio-licence.md). **Verdandi-windows-$VERSION-$SHORT.zip** is the same file with the version in its name, kept so that an older build can be fetched."

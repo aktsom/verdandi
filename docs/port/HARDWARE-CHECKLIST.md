@@ -962,3 +962,7 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] `logs/norns.log` has one line starting `hello:` near the end of the start-up. Send me that line (both starts). It says how many frames were shown, how long showing one frame took on your laptop (average, the first, the longest) and the ticks a second (it should say about 60).
 - [ ] If the start is still not smooth: while it runs, `top` in a terminal: the CPU of `norns` and of the desktop's compositor (`cinnamon` or `muffin`). Send what you see.
 - [ ] Windows and Mac: nothing changed (source proven identical, `docs/port/phase-m52.md`). If the Windows build looks different at the start, tell me.
+
+## M53 step B: the ASIO trademark line (Windows)
+- [ ] Open SYSTEM > AUDIO on Windows, select DRIVER: after a moment the info area shows "ASIO is a registered trademark of Steinberg Media Technologies GmbH" over two screens, then the help again. Other rows: no change.
+- [ ] `ASIO-NOTICE.txt` in the zip root carries the same line.

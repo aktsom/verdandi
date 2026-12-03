@@ -196,4 +196,22 @@ setup(devs5, {asio_flavour = true, asio_registered = 1, asio_usable = 1, asio_no
 check(not page.status_text():find("RATE", 1, true), "the same rate on both sides: nothing about it on the status line (" .. page.status_text() .. ")")
 
 
+-- 7. M53: the trademark line Steinberg asks for is on the AUDIO page of the ASIO build (the DRIVER row, in turn with its help, two lines at a time); the normal build has no ASIO and shows none
+local TM = "ASIO is a registered trademark of Steinberg Media Technologies GmbH"
+local function tm_seen(pg)
+  local seen = {}
+  for tick = 0, 30, 10 do seen[#seen + 1] = table.concat(pg.info_lines_at and pg.info_lines_at("DRIVER", tick) or {}, " ") end
+  return table.concat(seen, " ")
+end
+setup(devs5, {asio_flavour = true, asio_registered = 1, asio_usable = 1, asio_note = "1 ASIO driver usable", host_apis = "WASAPI ASIO"})
+local joined = tm_seen(page)
+check(joined:find("ASIO is a registered trademark of Steinberg Media Technologies GmbH", 1, true) ~= nil, "the ASIO build: the DRIVER row shows the whole trademark line in turn (" .. joined .. ")")
+for tick = 0, 200, 10 do
+  for _, l in ipairs(page.info_lines_at("DRIVER", tick)) do check(screen.text_extents(l) <= 124, "a trademark page fits the info area: " .. l) end
+end
+check(table.concat(page.info_lines_at("BUFFER", 10), " "):find("registered", 1, true) == nil, "other rows show no trademark line")
+setup(base_devs, {asio_flavour = false, asio_note = "this is the normal build", host_apis = "WASAPI"})
+check(tm_seen(page):find("registered trademark", 1, true) == nil, "the normal build (no ASIO): no trademark line")
+check(page.TRADEMARK == TM, "the line is exactly Steinberg's wording")
+
 if fails == 0 then _print("audio asio page: all scenarios pass") else _print(fails .. " FAILED") os.exit(1) end

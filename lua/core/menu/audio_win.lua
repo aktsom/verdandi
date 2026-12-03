@@ -246,7 +246,20 @@ m.help = function(row)
   if not t then return nil end
   return winui.wrap2(t, winui.INFO_W)
 end
-m.help_lines = function() return m.help(rows()[m.pos]) or {} end
+-- the trademark line Steinberg asks for with products that use ASIO (docs/port/asio-licence.md, M53): shown on the DRIVER row of the ASIO build, in turn with its help, two lines at a time (it is longer than the info area)
+m.TRADEMARK = "ASIO is a registered trademark of Steinberg Media Technologies GmbH"
+local TM_TICKS = 10
+-- the lines of the info area for a row at a tick: the row's help; on DRIVER in the ASIO build the trademark pages follow it in turn
+m.info_lines_at = function(row, tick)
+  local help = m.help(row) or {}
+  if row ~= "DRIVER" or m.hosts[2] ~= "ASIO" then return help end
+  local pages = winui.pages(m.TRADEMARK, winui.INFO_W)
+  local n = 1 + math.ceil(#pages / 2)
+  local phase = math.floor((tick or 0) / TM_TICKS) % n
+  if phase == 0 then return help end
+  return winui.help_pages(m.TRADEMARK, (phase - 1) * TM_TICKS, TM_TICKS)
+end
+m.help_lines = function() return m.info_lines_at(rows()[m.pos], m.tick) end
 
 local SELFTEST_SHORT = {[0] = "ok", "no card", "no scsynth", "card late", "engine late", "glitches"}
 local SELFTEST_LINE = {[0] = "self-test ok", "self-test: no card", "self-test: no scsynth", "self-test: card late", "self-test: engine late", "self-test: glitches"}
@@ -600,7 +613,7 @@ m.redraw = function()
   m.top = top
   -- under the list: the standing line (what is wrong, or the numbers), then the info area: the full text of the selected row when it was cut, else its help
   winui.status(status_line(info))
-  winui.info(was_cut and full or (m.help_text(r[m.pos]) or ""))
+  if was_cut then winui.info(full) else winui.info_lines(m.info_lines_at(r[m.pos], m.tick)) end
   screen.update()
 end
 
