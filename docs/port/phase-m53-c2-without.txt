@@ -1,0 +1,7 @@
+FAIL SYSTEM lists LOOK and neither SCREEN nor THEME: DEVICES > ,AUDIO >,MODS >,SCREEN >,THEME >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART
+FAIL the entry LOOK opens the page LOOK
+lua5.3: cannot open lua/core/menu/look.lua: No such file or directory
+stack traceback:
+	[C]: in function 'dofile'
+	linux/tests/look_page_test.lua:75: in main chunk
+	[C]: in ?

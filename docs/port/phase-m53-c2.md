@@ -1,0 +1,15 @@
+# M53 step C2: SYSTEM > LOOK (SCREEN and THEME in one page; Linux desktop and Windows, macOS unchanged)
+
+Approach (written before the change): the two pages are big and each has its own modes (a list of presets, a question, a text entry, the colour picker and its return, Ctrl+C / Ctrl+V on a colour row). Rewriting them into one file would risk every one of those. So **nothing is re-implemented**: `lua/core/menu/look.lua` is a thin page that holds the two existing pages (`ui.lua` = SCREEN, `box.lua` = THEME) and
+
+- **draws** the rows of both under a heading each ("- SCREEN -", "- THEME -"), with the same value texts and the same dim PIXEL LOOK row (the two pages expose `value_text` and `row_dim`); the strip of 16 grey levels is drawn while a SCREEN row is selected, as on the old page;
+- **sends the keys** to the page the selected row belongs to: E3, K3, K2 and Ctrl+C / Ctrl+V are the old handlers. E2 moves over all rows: inside a section the old handler moves, at the end of SCREEN it goes on to the first row of THEME and back (a THEME PIXEL LOOK that was only looked at is given back when leaving it, as before);
+- **hands over the whole screen** while a list or a question of one of them is open (that page draws and handles it, K2 closes it first, a second K2 goes to SYSTEM);
+- **the colour picker** returns to LOOK on the same row with its message (`return_page` is LOOK while the page is the owner; the picker got `is_returning` / `set_returning` so that the page can tell the section that opened it that it is coming back);
+- **after a text entry** the keys are LOOK's again (the old "reclaim" now uses the owner).
+
+SYSTEM's list on Linux and Windows is `DEVICES, AUDIO, MODS, LOOK, MIDI MAP, [EXT FOLDERS], CLEAN UP, RESET, RESTART` (EXT FOLDERS is still just before CLEAN UP). **The Mac keeps SCREEN and THEME as two entries** (the platform check is `linux` or `windows`). The page ids UI and BOX and their aliases SCREEN / THEME stay (the Mac, the existing tests and the stress test use them).
+
+**No setting lost, every saved value compatible:** the same rows, the same files (`ui.conf`, `screen-presets/`, `box.conf`, `box-presets/`); nothing about how they are read or written changed.
+
+Tests: `linux/tests/look_page_test.lua` (new; real SCREEN, THEME, picker and settings code; the SYSTEM list, every row reachable with E2 and back, E3 values written at once to the same files, K3 lists and K2, the picker returning to LOOK on the same row for a SCREEN and a THEME colour, Ctrl+C / Ctrl+V, the Mac list unchanged). `phase-m53-c2-without.txt` is the same test on the old code (no LOOK in the list, no look.lua). The old tests that listed SCREEN and THEME in SYSTEM (`rename_test`, `ui_settings_test`, `midimap_page_test`, `cleanup_page_test`, `menu_stress_test`) now expect LOOK on Linux and Windows and still the two entries on the Mac; `page_width_test` also draws LOOK at long names with the real font (every row, every list, E2 over the whole page). The Windows CI probe does not use these pages.

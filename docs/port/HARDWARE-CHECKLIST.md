@@ -974,3 +974,12 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Close Verdandi (or SYSTEM > RESTART) and start it again: GRID still shows the choice (open the virtual grid: slot 3).
 - [ ] With the virtual grid OPEN, choose "virtual grid" for slot 1 and then slot 2: it moves at once, the real grid that was in the slot goes to a free slot and comes back when it closes (as the PARAMS setting did).
 - [ ] If you already had a slot saved (for example 2): it is still 2 after the update.
+
+## M53 step C2: SYSTEM > LOOK (Windows PC and Linux laptop)
+- [ ] SYSTEM lists LOOK where SCREEN and THEME were (DEVICES, AUDIO, MODS, LOOK, MIDI MAP, [EXT FOLDERS], CLEAN UP, RESET, RESTART).
+- [ ] LOOK shows the heading SCREEN with PRESET, COLOUR, BRIGHTNESS, CONTRAST, SCREENSAVER, SAVE; E2 down past SAVE goes on to the heading THEME with STYLE, PIXEL LOOK, PRESET, BOX, KEYS, ENCODERS, BUTTONS, FONT, SAVE; E2 up goes back.
+- [ ] E3 changes the value of the row at once (brightness, contrast, screensaver, preset, style, pixel look, theme preset) and it is still set after a restart (same values as before the update).
+- [ ] K3 on a PRESET row opens its list (K2 closes it, then K2 goes to SYSTEM); SAVE asks for a name; DELETE (your own preset or look) asks once.
+- [ ] K3 on COLOUR (SCREEN) and on BOX / KEYS / ENCODERS / BUTTONS / FONT (THEME) opens the colour picker; K3 or K2 there returns to LOOK on the same row with its message ("saved #...", "restored").
+- [ ] Ctrl+C on a colour row copies its code, Ctrl+V pastes one.
+- [ ] Your saved screen presets and looks are all still there.

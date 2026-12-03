@@ -12,10 +12,20 @@ if os.getenv("NORNS_PLATFORM") ~= nil then
   m.pages = {"DEVICES", "AUDIO", "MODS", "UI", "BOX", "MIDIMAP", "CLEANUP", "RESET", "RESTART"}
 end
 
+-- LOOK (M53 C2, Linux desktop and Windows): SCREEN and THEME are two sections of one page (core/menu/look.lua); the Mac keeps the two pages
+local platform = os.getenv("NORNS_PLATFORM")
+if platform == "linux" or platform == "windows" then
+  m.list = {"DEVICES > ", "AUDIO >", "MODS >", "LOOK >", "MIDI MAP >", "CLEAN UP >", "RESET", "RESTART"}
+  m.pages = {"DEVICES", "AUDIO", "MODS", "LOOK", "MIDIMAP", "CLEANUP", "RESET", "RESTART"}
+end
+
 -- EXT FOLDERS (Windows and, since M27, the Linux desktop build): folders anywhere on the computer shown in the file browser as [ext] (docs/port/phase-m8.md, phase-m27.md)
 if os.getenv("NORNS_PLATFORM") ~= nil and _norns.ext_list ~= nil then
-  table.insert(m.list, 7, "EXT FOLDERS >")
-  table.insert(m.pages, 7, "EXTRA")
+  -- before CLEAN UP, as before (index 7 with SCREEN and THEME apart, 6 with LOOK)
+  local at = 7
+  for i, p in ipairs(m.pages) do if p == "CLEANUP" then at = i end end
+  table.insert(m.list, at, "EXT FOLDERS >")
+  table.insert(m.pages, at, "EXTRA")
 end
 
 m.key = function(n,z)

@@ -911,6 +911,8 @@ m["AUDIO"] = require 'core/menu/audio'
 if os.getenv("NORNS_PLATFORM") ~= nil then
   m["UI"] = require 'core/menu/ui' -- shown as SCREEN (docs/port/colour-picker-plan.md: the visible names are SCREEN and THEME, the ids and the files keep their names)
   m["BOX"] = require 'core/menu/box' -- shown as THEME: the look of the box (docs/port/box-style-plan.md)
+  -- one page with both (Linux desktop and Windows, M53 C2); the Mac keeps SCREEN and THEME apart
+  if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then m["LOOK"] = require 'core/menu/look' end
   m["SCREEN"] = m["UI"]
   m["THEME"] = m["BOX"]
   m["MIDIMAP"] = require 'core/menu/midimap' -- MIDI control of E1-E3 and K1-K3 (docs/port/midi-map-plan.md)
@@ -957,6 +959,11 @@ if _norns.audio_devices ~= nil then
       page.redraw = winui.wrap(page.redraw)
       page.winui_wrapped = true
     end
+  end
+  -- LOOK (M53 C2) draws its rows itself (the lists and questions are drawn by SCREEN and THEME, wrapped above): only the rows' drawing is wrapped
+  if m["LOOK"] and not m["LOOK"].winui_wrapped then
+    m["LOOK"].draw_rows = winui.wrap(m["LOOK"].draw_rows)
+    m["LOOK"].winui_wrapped = true
   end
   hook.system_post_startup:register("menu-audio-log", function()
     local audio = m["AUDIO"]

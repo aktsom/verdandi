@@ -37,6 +37,10 @@ m.init = function()
 end
 
 -- the page that opened the picker gets its row and scroll back: its init asks
+-- (M53 C2: the LOOK page starts both of its sections, and tells the one that opened the picker that it is coming back)
+function m.is_returning() return m.returning end
+function m.set_returning(v) m.returning = v and true or false end
+
 function m.take_returning()
   local r = m.returning
   m.returning = false

@@ -155,7 +155,7 @@ do
   norns.menu = {status = function() return true end, get_key = function() return "k" end, get_enc = function() return "e" end, get_redraw = function() return "r" end,
     get_refresh = function() return "f" end, set = function() end, init = function() end}
   package.loaded.textentry = {enter = function() end}
-  package.loaded['core/menu/picker'] = {open = function() end, take_returning = function() return false end}
+  package.loaded['core/menu/picker'] = {open = function() end, take_returning = function() return false end, is_returning = function() return false end, set_returning = function() end}
   package.loaded['core/keyboard'] = {ctrl = function() return false end, shift = function() return false end}
   package.loaded['core/clipboard'] = {copy = function() return true end, paste_colour = function() end}
   local quiet = print
@@ -190,8 +190,26 @@ do
     page.init()
     look(page, name .. " first view")
   end
+  -- M53 C2: the one page LOOK with both of them: every row selected, E2 over the whole page, the lists and questions of both sections, at the same long names
+  local LOOK = dofile("lua/core/menu/look.lua")
+  local sub = {ui = require 'core/menu/ui', box = require 'core/menu/box'}
+  LOOK.init()
+  for _, sec in ipairs({"ui", "box"}) do
+    for i = 1, #sub[sec].rows() do
+      LOOK.init(); LOOK.sec = sec; sub[sec].pos = i
+      look(LOOK, "LOOK " .. sec .. " row " .. i)
+      pcall(LOOK.key, 3, 1); pcall(LOOK.key, 3, 0); look(LOOK, "LOOK K3 on " .. sec .. " row " .. i)
+      for step = 1, 20 do pcall(LOOK.enc, 2, 1); look(LOOK, "LOOK list scrolled " .. step .. " (" .. sec .. " row " .. i .. ")") end
+      pcall(LOOK.key, 2, 1); pcall(LOOK.key, 2, 0)
+      LOOK.init(); LOOK.sec = sec; sub[sec].pos = i
+      for step = 1, 12 do pcall(LOOK.enc, 3, 1); look(LOOK, "LOOK E3 " .. step .. " on " .. sec .. " row " .. i) end
+    end
+  end
+  LOOK.init()
+  for step = 1, 40 do pcall(LOOK.enc, 2, 1); look(LOOK, "LOOK E2 down " .. step) end
+  for step = 1, 40 do pcall(LOOK.enc, 2, -1); look(LOOK, "LOOK E2 up " .. step) end
   print = quiet
-  report("THEME and SCREEN")
+  report("THEME and SCREEN and LOOK")
 end
 
 -- ======================================================= AUDIO, MODS, SYSTEM, RESET, RESTART

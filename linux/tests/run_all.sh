@@ -414,6 +414,9 @@ run "lua:clipboard (copy, the window's answer, valid and refused texts: empty, l
 run "c:clipboard classifier and the real SDL clipboard round trip (valid, empty, 65 characters, binary, 50 MB never walked through)" linux/tests/clip_test.sh
 run "lua:renames (SCREEN and THEME in the list, the manual and RUN-ON-LAPTOP.md; ids, aliases and files unchanged; the device list as before)" env NORNS_PLATFORM=linux lua5.3 linux/tests/rename_test.lua
 run "lua:SYSTEM > BOX page (rows, hex entry, STYLE, PRESET list and markers, SAVE, overwrite and delete questions, scrolling)" lua5.3 linux/tests/box_page_test.lua
+run "lua:M53 C2: SYSTEM > LOOK (SCREEN and THEME as one page with two sections: all rows, E2 over the border, E3/K3/K2 as before, the picker returns to LOOK, Ctrl+C/V, saved in the same files; the SYSTEM list)" env NORNS_PLATFORM=linux lua5.3 linux/tests/look_page_test.lua
+run "lua:M53 C2 on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/look_page_test.lua
+run "lua:M53 C2 on the Mac (SCREEN and THEME stay two entries, no LOOK)" env NORNS_PLATFORM=macos lua5.3 linux/tests/look_page_test.lua
 run "box:right-click items, Ctrl+M and the menu size (source checks)" linux/tests/box_menu_test.sh
 run "lua:clock params on the desktop (the bare clock_midi_out option of norns up to 2.7.3 next to the toggles clock_midi_out_1..16, kept in sync; the device unchanged)" bash -c "cd '$REPO' && NORNS_PLATFORM=linux lua5.3 linux/tests/clock_midi_out_test.lua && lua5.3 linux/tests/clock_midi_out_test.lua"
 run "lua:an error in a script's grid key handler (logged with the traceback, shown on the window, the other handler runs, norns goes on; the device unchanged)" bash -c "cd '$REPO' && NORNS_PLATFORM=linux lua5.3 linux/tests/grid_key_guard_test.lua && lua5.3 linux/tests/grid_key_guard_test.lua"

@@ -308,9 +308,10 @@ local function system_with(platform)
   os.getenv = getenv
   return table.concat(m.pages, ","), table.concat(m.list, "|")
 end
-local pages = system_with("linux")
-check(pages == "DEVICES,AUDIO,MODS,UI,BOX,MIDIMAP,CLEANUP,RESET,RESTART", "SYSTEM on a computer keeps the page ids: " .. pages)
-local _, list = system_with("linux")
+local pages = system_with("macos")
+check(pages == "DEVICES,AUDIO,MODS,UI,BOX,MIDIMAP,CLEANUP,RESET,RESTART", "SYSTEM on the Mac keeps the page ids: " .. pages)
+check(system_with("linux") == "DEVICES,AUDIO,MODS,LOOK,MIDIMAP,CLEANUP,RESET,RESTART", "SYSTEM on Linux and Windows has the one page LOOK instead of UI and BOX (M53 C2)")
+local _, list = system_with("macos")
 check(list:find("SCREEN >", 1, true) ~= nil and not list:find("UI >", 1, true), "the list shows 'SCREEN >' (the visible name of the page UI)")
 pages = system_with(nil)
 check(pages == "DEVICES,WIFI,MODS,SETTINGS,RESTART,UPDATE" and not pages:find("UI", 1, true), "SYSTEM on a device is as before and has no UI: " .. pages)

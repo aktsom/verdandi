@@ -127,7 +127,7 @@
      tests: ui_screen_test.lua, ui_settings_test.lua, ui_keys_test.lua, box_page_test.lua, box_settings_test.lua, textentry_test.lua, midimap_page_test.lua, midimap_settings_test.lua, cleanup_page_test.lua, audio_page_test.lua, mods_test.lua, menu_stress_test.lua -->
 <section id="system">
 <h2>SYSTEM pages</h2>
-<p>HOME &gt; SYSTEM lists, in this order: DEVICES, AUDIO, MODS, SCREEN, THEME, MIDI MAP, CLEAN UP, RESET, RESTART. WIFI, UPDATE and the password are left to the operating system. On every page <kbd>E2</kbd> chooses a row, <kbd>E3</kbd> changes it, <kbd>K3</kbd> opens or acts, <kbd>K2</kbd> goes back. Changes show at once and are kept.</p>
+<p>HOME &gt; SYSTEM lists, in this order: DEVICES, AUDIO, MODS, LOOK, MIDI MAP, CLEAN UP, RESET, RESTART (on the Mac SCREEN and THEME are two entries; on Linux and Windows they are the two sections of LOOK). WIFI, UPDATE and the password are left to the operating system. On every page <kbd>E2</kbd> chooses a row, <kbd>E3</kbd> changes it, <kbd>K3</kbd> opens or acts, <kbd>K2</kbd> goes back. Changes show at once and are kept.</p>
 
 <h3 id="sys-devices">SYSTEM &gt; DEVICES</h3>
 <p>The MIDI, grid, arc and HID devices norns sees, and the keyboard layout. MIDI shows how many ports are auto-linked (see Sound, MIDI and grids). While serialosc is running with a grid plugged in, a SERIALOSC entry appears with the short guide (see <a href="#trouble">If something goes wrong</a>).</p>
@@ -138,6 +138,7 @@
 <h3 id="sys-mods">SYSTEM &gt; MODS</h3>
 <p>Every mod found in <code>dust/code</code>. <kbd>E3</kbd> right enables, left disables; restart norns (SYSTEM &gt; RESTART) to load or unload. A mod with an error is skipped and named in the log; the rest still load.</p>
 
+<p><strong>SYSTEM &gt; LOOK</strong> (Linux and Windows) is one page with two sections: SCREEN, then THEME. <kbd>E2</kbd> moves over all the rows, from the last row of SCREEN on to the first row of THEME; <kbd>E3</kbd>, <kbd>K3</kbd> and <kbd>K2</kbd> work as described for each section below, and the colour picker comes back to the same row of LOOK.</p>
 <h3 id="sys-screen">SYSTEM &gt; SCREEN</h3>
 <p>How the screen looks in the window; a bar of the 16 grey levels shows the result.</p>
 <table>

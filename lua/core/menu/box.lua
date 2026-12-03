@@ -57,6 +57,10 @@ local function value_text(row)
   else return "#" .. st.colours[PARTS[row]] end
 end
 
+-- (M53 C2: the LOOK page draws the rows of this page itself; PIXEL LOOK is drawn dim while the style is aluminium)
+m.value_text = value_text
+m.row_dim = function(row) return row == "PIXEL LOOK" and box.state.style ~= "pixel" end
+
 -- one line in logs/norns.log when a handler raises an error or a selection had to be clamped (a selection that was not in range is a state that should not happen)
 local function dbg(s) print("THEME page: " .. s) end
 
@@ -137,8 +141,9 @@ end
 -- ---- text entries ----
 -- after the text entry the page must have its keys again. the entry gives back what it found; if the menu was changed while it was open it may not (docs/port/box-style-plan.md), so check
 local function reclaim()
-  if norns.menu.status() and norns.menu.get_key() ~= m.key then
-    norns.menu.set(m.enc, m.key, m.redraw, m.refresh)
+  local o = m.owner or m -- (M53 C2: on the LOOK page the keys are the LOOK page's)
+  if norns.menu.status() and norns.menu.get_key() ~= o.key then
+    norns.menu.set(o.enc, o.key, o.redraw, o.refresh)
   end
 end
 
@@ -173,7 +178,7 @@ function m.open_picker(row)
       else m.msg = (why and ("kept: #" .. hex .. ", low contrast") or ("kept: colour #" .. hex)) end
     end,
     note = function(text) m.msg = text end,
-    return_page = "BOX",
+    return_page = m.owner and m.owner.id or "BOX",
   })
 end
 
@@ -400,14 +405,14 @@ local function keycode_raw(c, value)
   else
     m.msg = "pasting.."
     clipboard.paste_colour(function(hex, why)
-      if _menu.page ~= "BOX" or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
+      if _menu.page ~= (m.owner and m.owner.id or "BOX") or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
       if hex then
         local ok, w = box.set_part(part, hex)
         m.msg = ok and (w or ("pasted #" .. hex)) or ("bad hex: " .. tostring(w))
       else
         m.msg = why
       end
-      if _menu.page == "BOX" and norns.menu.status() then _menu.redraw() end
+      if _menu.page == (m.owner and m.owner.id or "BOX") and norns.menu.status() then _menu.redraw() end
     end)
   end
   return true

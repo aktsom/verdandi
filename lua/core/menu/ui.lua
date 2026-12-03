@@ -59,6 +59,9 @@ local function value_text(row)
   else local p = in_use_preset() return p and ("* " .. p.name) or "" end
 end
 
+-- (M53 C2: the LOOK page draws the rows of this page itself)
+m.value_text = value_text
+
 -- one line in logs/norns.log when a handler raises an error or a selection had to be clamped (a selection that was not in range is a state that should not happen)
 local function dbg(s) print("SCREEN page: " .. s) end
 
@@ -132,8 +135,9 @@ end
 -- ---- text entries ----
 -- after the text entry the page must have its keys again (see core/menu/box.lua)
 local function reclaim()
-  if norns.menu.status() and norns.menu.get_key() ~= m.key then
-    norns.menu.set(m.enc, m.key, m.redraw, m.refresh)
+  local o = m.owner or m -- (M53 C2: on the LOOK page the keys are the LOOK page's)
+  if norns.menu.status() and norns.menu.get_key() ~= o.key then
+    norns.menu.set(o.enc, o.key, o.redraw, o.refresh)
   end
 end
 
@@ -166,7 +170,7 @@ function m.open_picker()
       m.msg = (not ok) and ("bad hex: " .. tostring(why)) or ("saved #" .. hex)
     end,
     note = function(text) m.msg = text end,
-    return_page = "UI",
+    return_page = m.owner and m.owner.id or "UI",
   })
 end
 
@@ -376,14 +380,14 @@ local function keycode_raw(c, value)
   else
     m.msg = "pasting.."
     clipboard.paste_colour(function(hex, why)
-      if _menu.page ~= "UI" or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
+      if _menu.page ~= (m.owner and m.owner.id or "UI") or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
       if hex then
         local ok, w = ui.set_custom(hex)
         m.msg = ok and ("pasted #" .. hex) or ("bad hex: " .. tostring(w))
       else
         m.msg = why
       end
-      if _menu.page == "UI" and norns.menu.status() then _menu.redraw() end
+      if _menu.page == (m.owner and m.owner.id or "UI") and norns.menu.status() then _menu.redraw() end
     end)
   end
   return true
