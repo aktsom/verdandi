@@ -1,0 +1,3 @@
+FAIL PARAMS has no entry "virtual grid slot" any more
+FAIL the grid code adds no entry to PARAMS
+grid_slot_menu_test: 2 failed

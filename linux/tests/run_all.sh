@@ -159,6 +159,9 @@ run "lua:grid slots (M45: the virtual grid never moves a real grid's slot for go
 run "lua:grid slots on Windows (M50 stage 3: the same M45 rules in the Windows build, also for a real grid on a COM port: the rules go by the device's name)" env NORNS_PLATFORM=windows lua5.3 linux/tests/grid_slots_test.lua
 run "lua:grid slots on the Mac (nothing changes: the test is skipped)" env NORNS_PLATFORM=macos lua5.3 linux/tests/grid_slots_test.lua
 run "lua:the slot of the virtual grid is a setting (M50 stage 4: any slot 1 to 4 with the M45 rules, never slot 1 for a displaced grid unless the setting is 1, no LED copy for another slot, changed while on, clamped, no virtual grid ever saved, a leftover name cleared, the saved setting read)" env NORNS_PLATFORM=linux lua5.3 linux/tests/grid_slots_test.lua
+run "lua:M53 C1: the slot of the virtual grid is chosen on SYSTEM > DEVICES > GRID only (closed and open, written to system.state at once, restored at the start, an older state keeps its slot, the same result as the old PARAMS entry; the entry is gone)" env NORNS_PLATFORM=linux lua5.3 linux/tests/grid_slot_menu_test.lua
+run "lua:M53 C1 on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/grid_slot_menu_test.lua
+run "lua:M53 C1 on the Mac (nothing changes: skipped)" env NORNS_PLATFORM=macos lua5.3 linux/tests/grid_slot_menu_test.lua
 run "lua:SYSTEM > DEVICES > GRID: choosing the virtual grid for a slot is the setting (M50 stage 4), Linux and Windows" env NORNS_PLATFORM=linux lua5.3 linux/tests/devices_grid_virtual_test.lua
 run "lua:SYSTEM > DEVICES > GRID on Windows: the same" env NORNS_PLATFORM=windows lua5.3 linux/tests/devices_grid_virtual_test.lua
 run "lua:SYSTEM > DEVICES > GRID on the Mac: unchanged, no setting (M50 stage 4)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_grid_virtual_test.lua

@@ -1,0 +1,9 @@
+# M53 step C1: remove "virtual grid slot" from PARAMS (Linux desktop and Windows; macOS unchanged)
+
+Approach (before the change): the menu choice "virtual grid" for a slot on SYSTEM > DEVICES > GRID already calls `grid.set_virtual_slot(n)`, the same function the PARAMS entry's action called. So the proof comes first, the removal second.
+
+1. **Proof first** (`linux/tests/grid_slot_menu_test.lua`, real `devices.lua`, `grid.lua`, `state.lua`: `save_state` writes system.state, `State.resume` reads it): four cases (closed to slot 3, closed to slot 2, open then moved to 2, open then moved to 4). For each: the choice is written to system.state at once, holds no virtual grid among the saved slots, is restored at the start, the virtual grid then opens in that slot, the real grids end where the M45/M50 rules put them. While the PARAMS entry still existed the test ran the same case through PARAMS and compared the two: equal in every case (the output of that run is in `phase-m53-c1-without.txt`: only the two "entry is gone" checks failed on the old code).
+2. **Removal:** `Grid.add_params` and its call in `Script.clear` are gone; `set_virtual_slot` no longer touches `params`. The saved name stays `norns.state.grid_virtual_slot`, so an older system.state keeps its slot (the test writes one by hand with slot 2).
+3. After removal the same four cases are held as literal values in the test (the ones the old PARAMS path produced).
+4. `grid_slots_test.lua` scenario 16 and the Windows CI probe (`maiden_probe.py`, `vgrid-w4-*`) used the PARAMS entry; they now test the entry's absence and call `grid.set_virtual_slot` (what the menu choice calls).
+5. The Mac and the device have no virtual-grid slot setting; their code is not reached (the test is skipped on the Mac; `devices_grid_virtual_test` on the Mac passes as before).

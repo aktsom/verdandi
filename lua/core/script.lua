@@ -193,8 +193,7 @@ Script.clear = function()
     audio.add_params()
     -- add clock menu
     clock.add_params()
-    -- Linux desktop and Windows (M50 stage 4): the slot the virtual grid takes
-    if grid.add_params then grid.add_params() end
+    -- (M53 C1: the slot the virtual grid takes is no PARAMS entry any more: it is chosen on SYSTEM > DEVICES > GRID)
     -- re-enable crow clock if needed
     if params:string("clock_source") == "crow" then
       crow.input[1].change = function() end

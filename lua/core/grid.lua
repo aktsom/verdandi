@@ -206,7 +206,7 @@ local function is_virtual(g)
   return g ~= nil and g.name ~= nil and g.name:find(VIRTUAL) ~= nil
 end
 
--- M50 stage 4 (docs/port/phase-m50-4.md): the slot the virtual grid takes (1 to 4, default 1: as in M43/M45). the setting "virtual grid slot" in PARAMS, kept in norns.state.grid_virtual_slot. the same rules as for
+-- M50 stage 4 (docs/port/phase-m50-4.md): the slot the virtual grid takes (1 to 4, default 1: as in M43/M45). the setting is chosen on SYSTEM > DEVICES > GRID ("virtual grid" for a slot; M53 C1: it was a PARAMS entry before) and kept in norns.state.grid_virtual_slot (the name is unchanged: an older system.state keeps its slot). the same rules as for
 -- slot 1 hold for any slot N: the virtual grid takes slot N, the real grid that was in N moves to a free slot (never slot 1 unless N is 1: a real grid never shows up in slot 1 by itself), every other real grid
 -- keeps its slot, everything is put back when the virtual grid goes. the copy of the LEDs is for N = 1 only (only then the grid that scripts use on port 1 changes)
 Grid.vslot = 1
@@ -245,7 +245,7 @@ function Grid.persistent_name(i)
   local nm = Grid.vports[i].name
   local sw = Grid.switch
   if sw and sw.ov and sw.ov[i] and sw.ov[i].set == nm then return sw.ov[i].pre end
-  if switching and virtual_name(nm) then return "none" end -- a virtual grid is never a saved setting (it is not a device the owner has: the slot it takes is the setting "virtual grid slot")
+  if switching and virtual_name(nm) then return "none" end -- a virtual grid is never a saved setting (it is not a device the owner has: the slot it takes is the setting chosen on SYSTEM > DEVICES > GRID)
   return nm
 end
 
@@ -325,7 +325,7 @@ local function give_back(g)
   return target
 end
 
--- M50 stage 4: the setting "virtual grid slot" (PARAMS, and the choice of "virtual grid" for a slot on SYSTEM > DEVICES > GRID). while the virtual grid is on, the change is made at once: it goes back to where it was and takes the new slot
+-- M50 stage 4: the choice of "virtual grid" for a slot on SYSTEM > DEVICES > GRID (M53 C1: the only place). while the virtual grid is on, the change is made at once: it goes back to where it was and takes the new slot
 local function announce(dev)
   if dev and Grid.devices[dev.id] == dev and Grid.add ~= nil then
     local ok, err = pcall(Grid.add, dev)
@@ -338,9 +338,6 @@ function Grid.set_virtual_slot(n)
   local was = Grid.vslot
   Grid.vslot = n
   if norns and norns.state then norns.state.grid_virtual_slot = n end
-  if params and params.lookup and params.lookup["virtual_grid_slot"] and params:get("virtual_grid_slot") ~= n then
-    params:set("virtual_grid_slot", n, true) -- (silent: the action is this function)
-  end
   -- kept at once (system.state), not only at the next script load or at the end: a start after a crash or a quit that did not save has the setting too
   if n ~= was and norns and norns.state and norns.state.save_state then
     local ok, err = pcall(norns.state.save_state)
@@ -371,15 +368,9 @@ function Grid.clean_virtual_names()
   end
 end
 
--- a plain entry of the PARAMS list (no group of its own: one less thing that can go wrong with the counts of the groups before it), at the top with the other system settings, whether or not a virtual grid is open
-function Grid.add_params()
-  params:add_option("virtual_grid_slot", "virtual grid slot", {"1", "2", "3", "4"}, Grid.vslot)
-  params:set_action("virtual_grid_slot", function(x) Grid.set_virtual_slot(x) end)
-  params:set_save("virtual_grid_slot", false)
-end
 -- (only where the virtual grid switches: the Linux desktop and Windows. the Mac and the device have none of these)
 if not switching then
-  Grid.set_virtual_slot, Grid.load_virtual_slot, Grid.clean_virtual_names, Grid.add_params = nil, nil, nil, nil
+  Grid.set_virtual_slot, Grid.load_virtual_slot, Grid.clean_virtual_names = nil, nil, nil
 end
 
 -- grid add

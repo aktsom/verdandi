@@ -937,7 +937,7 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 - [ ] Tell me about anything that differs: a real grid that stays dark after the virtual grid is closed, a stuck key, a slot that changed for good.
 
 **Stage 4 (the slot of the virtual grid is a setting; Linux and Windows), after the fix:** setup: real 128 in slot 1 (or as you have them), real 256, sidvagn on slot 2, the virtual grid CLOSED.
-- [ ] PARAMS (the top of the list, with the other system entries): "virtual grid slot" is there with the virtual grid closed and says 1. SYSTEM > DEVICES > GRID > any slot > the list also has "virtual grid" while it is closed.
+- [ ] (M53 C1: the PARAMS entry is gone; see the M53 C1 section below.) PARAMS: "virtual grid slot" is no longer there. SYSTEM > DEVICES > GRID > any slot > the list also has "virtual grid" while it is closed.
 - [ ] Set "virtual grid slot" to 2 once. Open the virtual grid: it opens directly in slot 2 (slot 1 is not taken first), the real grid of slot 2 moves to slot 3, sidvagn uses the virtual grid.
 - [ ] Quit Verdandi and start it again (or SYSTEM > RESTART): PARAMS still says 2, and opening the virtual grid again puts it in slot 2.
 - [ ] Close it: your real grids are back. Set it to 1 when you are done.
@@ -966,3 +966,11 @@ Test setup the owner named for every stage: **a real 128 and a real 256 grid tog
 ## M53 step B: the ASIO trademark line (Windows)
 - [ ] Open SYSTEM > AUDIO on Windows, select DRIVER: after a moment the info area shows "ASIO is a registered trademark of Steinberg Media Technologies GmbH" over two screens, then the help again. Other rows: no change.
 - [ ] `ASIO-NOTICE.txt` in the zip root carries the same line.
+
+## M53 step C1: the slot of the virtual grid is chosen on SYSTEM > DEVICES > GRID only (Windows PC and Linux laptop)
+Setup: virtual grid CLOSED, at least one real grid if you have it.
+- [ ] PARAMS (top of the list): there is no "virtual grid slot" entry any more; the rest of the page is as before.
+- [ ] SYSTEM > DEVICES > GRID > slot 3 > "virtual grid" (K3). Open the virtual grid: it is in slot 3 at once, the real grids did not move.
+- [ ] Close Verdandi (or SYSTEM > RESTART) and start it again: GRID still shows the choice (open the virtual grid: slot 3).
+- [ ] With the virtual grid OPEN, choose "virtual grid" for slot 1 and then slot 2: it moves at once, the real grid that was in the slot goes to a free slot and comes back when it closes (as the PARAMS setting did).
+- [ ] If you already had a slot saved (for example 2): it is still 2 after the update.

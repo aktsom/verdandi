@@ -154,7 +154,7 @@ function m.refresh()
   for _, device in pairs(grid.devices) do
     add_unique(m.options.grid, device.name)
   end
-  -- Linux desktop and Windows (M50 stage 4): "virtual grid" is a choice even while the virtual grid is closed: it sets the slot it takes when it is opened (the setting "virtual grid slot" of PARAMS)
+  -- Linux desktop and Windows (M50 stage 4): "virtual grid" is a choice even while the virtual grid is closed: it sets the slot it takes when it is opened (the only place to choose it since M53 C1)
   if grid.set_virtual_slot then
     local there = false
     for _, n in ipairs(m.options.grid) do if n:find("^virtual grid") then there = true end end
@@ -342,7 +342,7 @@ m.key = function(n,z)
         midi.update_devices()
         keep_slots()
       elseif m.section == "grid" and grid.set_virtual_slot and s:find("^virtual grid") then
-        -- Linux desktop and Windows (M50 stage 4): the virtual grid is not a device that is set in a slot like the others: this is the setting "virtual grid slot" (PARAMS), with its rules for the other grids
+        -- Linux desktop and Windows (M50 stage 4): the virtual grid is not a device that is set in a slot like the others: this is the setting of the slot it takes (M53 C1: not in PARAMS any more), with its rules for the other grids
         grid.set_virtual_slot(m.setpos)
       elseif m.section == "grid" then
         grid.vports[m.setpos].name = s
