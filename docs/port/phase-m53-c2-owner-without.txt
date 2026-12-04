@@ -1,0 +1,3 @@
+FAIL THEME opened by its own id: the picker returns to BOX (LOOK)
+FAIL SCREEN opened by its own id: the picker returns to UI
+look_page_test: 2 failed

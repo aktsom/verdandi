@@ -76,6 +76,8 @@ local function clamp_rows(quiet)
 end
 
 m.init = function()
+  -- (M53 C2: the LOOK page that starts this page says so just before; started by its own id (SCREEN, THEME) it is not owned)
+  m.owner, m.next_owner = m.next_owner, nil
   ui.load()
   ui.reload_presets()
   if require('core/menu/picker').take_returning() then

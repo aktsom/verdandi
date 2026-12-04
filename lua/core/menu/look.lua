@@ -11,7 +11,6 @@ local box = require 'core/menu/box'
 local picker = require 'core/menu/picker'
 
 local m = {id = "LOOK", sec = "ui", top = 1, opener = nil}
-ui.owner, box.owner = m, m -- (the pages then return from the picker to this page and take their keys back here after a text entry)
 
 local VISIBLE = 5 -- lines (headings count); the strip of the 16 grey levels is below them while the SCREEN section is selected
 local SUB = {ui = ui, box = box}
@@ -76,6 +75,7 @@ m.init = function()
   -- both pages are started; the one that opened the colour picker is told it is coming back from it (it keeps its row and its message)
   for _, sec in ipairs({"ui", "box"}) do
     picker.set_returning(back and sec == m.sec)
+    SUB[sec].next_owner = m -- (the page then returns from the picker to this page and takes its keys back here after a text entry)
     SUB[sec].init()
   end
   picker.set_returning(false)

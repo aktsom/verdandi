@@ -221,6 +221,20 @@ goto_row("ui", "BRIGHTNESS")
 check(look.keycode("C", 1) == false, "on a row without a colour the keys are the menu's")
 ctrl_down = false
 
+-- ---- started by their own ids (SCREEN, THEME) the pages are not owned by LOOK: the picker comes back to them ----
+local ub, bb = require('core/menu/ui'), require('core/menu/box')
+ub.init(); bb.init()
+picker_opts = nil
+bb.pos = 5; bb.key(3, 1)
+check(picker_opts ~= nil and picker_opts.return_page == "BOX", "THEME opened by its own id: the picker returns to BOX (" .. tostring(picker_opts and picker_opts.return_page) .. ")")
+picker_opts = nil
+ub.pos = 2; ub.key(3, 1)
+check(picker_opts ~= nil and picker_opts.return_page == "UI", "SCREEN opened by its own id: the picker returns to UI")
+look.init()
+picker_opts = nil
+look.sec = "box"; bb.pos = 5; look.key(3, 1)
+check(picker_opts ~= nil and picker_opts.return_page == "LOOK", "and from LOOK it returns to LOOK again")
+
 -- ---- nothing is left over: the old page ids still work (the stress tests and the Mac use them) ----
 check(package.loaded['core/menu/ui'] ~= nil and package.loaded['core/menu/box'] ~= nil, "the pages SCREEN and THEME are still there")
 if fails > 0 then real_print("look_page_test: " .. fails .. " failed") os.exit(1) end
