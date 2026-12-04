@@ -417,6 +417,10 @@ run "lua:SYSTEM > BOX page (rows, hex entry, STYLE, PRESET list and markers, SAV
 run "lua:M53 C2: SYSTEM > LOOK (SCREEN and THEME as one page with two sections: all rows, E2 over the border, E3/K3/K2 as before, the picker returns to LOOK, Ctrl+C/V, saved in the same files; the SYSTEM list)" env NORNS_PLATFORM=linux lua5.3 linux/tests/look_page_test.lua
 run "lua:M53 C2 on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/look_page_test.lua
 run "lua:M53 C2 on the Mac (SCREEN and THEME stay two entries, no LOOK)" env NORNS_PLATFORM=macos lua5.3 linux/tests/look_page_test.lua
+FLH="$(mktemp -d)"
+run "lua:M53 C3: SYSTEM > FILES (CLEAN UP and EXT FOLDERS as one page with two sections; the old pages by their own ids and from FILES, owner not leaked, saved values and the real tidy.sh)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_HOME="$FLH" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=linux lua5.3 linux/tests/files_page_test.lua
+run "lua:M53 C3 on Windows (the same)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=windows lua5.3 linux/tests/files_page_test.lua
+run "lua:M53 C3 on the Mac (CLEAN UP and EXT FOLDERS stay, no FILES)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=macos lua5.3 linux/tests/files_page_test.lua
 run "box:right-click items, Ctrl+M and the menu size (source checks)" linux/tests/box_menu_test.sh
 run "lua:clock params on the desktop (the bare clock_midi_out option of norns up to 2.7.3 next to the toggles clock_midi_out_1..16, kept in sync; the device unchanged)" bash -c "cd '$REPO' && NORNS_PLATFORM=linux lua5.3 linux/tests/clock_midi_out_test.lua && lua5.3 linux/tests/clock_midi_out_test.lua"
 run "lua:an error in a script's grid key handler (logged with the traceback, shown on the window, the other handler runs, norns goes on; the device unchanged)" bash -c "cd '$REPO' && NORNS_PLATFORM=linux lua5.3 linux/tests/grid_key_guard_test.lua && lua5.3 linux/tests/grid_key_guard_test.lua"
@@ -430,7 +434,7 @@ run "lua:MIDI MAP settings and presets (midimap.conf defaults, round trip, every
 run "lua:MIDI MAP layer and learn (through the real midi.lua and pmap: device and channel filters, ANY skips the iii grid and the keys window, the params MAP wins a clash, scripts get every message, held keys released, every way out of a learn)" env NORNS_PLATFORM=linux lua5.3 linux/tests/midimap_layer_test.lua
 # the width of every row of our own pages at long values, measured with the real font metrics of the norns screen (the menu font, liquid.ttf at 8: cairo,
 # linux/tests/font_widths_dump.c), docs/port/KNOWN-ISSUES.md 38. scripts' own drawing is not checked or changed
-run "lua:page widths (CLEAN UP, DEVICES, SCREEN, THEME, AUDIO, MODS, SYSTEM, RESET, RESTART, TAPE, PICKER: no row wider than the screen or over another at long names, real font metrics)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=linux lua5.3 linux/tests/page_width_test.lua
+run "lua:page widths (FILES, CLEAN UP, DEVICES, SCREEN, THEME, AUDIO, MODS, SYSTEM, RESET, RESTART, TAPE, PICKER: no row wider than the screen or over another at long names, real font metrics)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=linux lua5.3 linux/tests/page_width_test.lua
 run "lua:MIDI MAP page (rows and wording, views, preset row, device list with the mio, visible learn state, every handler redraws, SYSTEM list below THEME, every row at long values fits the screen)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=linux lua5.3 linux/tests/midimap_page_test.lua
 run "lua:MIDI MAP top DEVICE and CHANNEL rows for all mappings (M32: a control, an arc encoder and every kind of action ignore another device or channel; own device or channel wins; GLOBAL and ANY; an old midimap.conf unchanged; saved in midimap.conf; presets leave it alone and carry no device; overlap)" env NORNS_PLATFORM=linux lua5.3 linux/tests/midimap_global_test.lua
 run "windows:MIDI MAP top DEVICE and CHANNEL rows on Windows (M32: the same, with the Windows device names)" env NORNS_PLATFORM=windows lua5.3 linux/tests/midimap_global_test.lua
@@ -1641,7 +1645,8 @@ if command -v xdotool > /dev/null && command -v convert > /dev/null; then
             chk "a dropped file is refused: still one ext folder" 'grep -q "PROBE drop file.1\$" "$ELOG"'
             chk "a dropped file is not imported or copied (dust/audio has only the link and mac, dust/code is empty)" '[ "$(mark file_not_imported)" = yes ] && ! grep -q "dropped-file" "$EH/audio-after-drop.txt"'
             chk "the file browser's listing shows the folder as [ext] Drops Samples/" 'grep -q "PROBE browser sees.true" "$ELOG"'
-            chk "the page opens from lua (the right-click item calls it)" 'grep -q "PROBE page.EXTRA" "$ELOG"'
+            chk "the page opens from lua (the right-click item calls it; FILES since M53 C3, EXTRA where there is no FILES)" 'grep -q "PROBE page.FILES" "$ELOG"'
+            chk "the old page EXTRA still opens by its own id" 'grep -q "PROBE old page by id.EXTRA" "$ELOG"'
             chk "a copy in the import folder is refused, never removed" 'grep -q "PROBE legacy refuse copy.false" "$ELOG" && [ "$(mark copy_stays)" = yes ]'
             chk "an old import link is removed: the link goes, the original stays" '[ "$(mark legacy_link_gone)" = yes ] && [ "$(mark legacy_original_stays)" = yes ]'
             chk "an ext folder is removed: the link goes, the files stay" '[ "$(mark ext_link_gone)" = yes ] && [ "$(mark ext_files_stay)" = yes ]'

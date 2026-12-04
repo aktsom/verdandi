@@ -1,0 +1,37 @@
+== NORNS_PLATFORM=linux on the old code (HEAD 9bdb898: no files.lua; SYSTEM lists EXT FOLDERS and CLEAN UP)
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (linux: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL linux: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL linux: the other entries are in their places
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (windows: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL windows: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL windows: the other entries are in their places
+FAIL lua/core/menu/files.lua exists and loads: cannot open lua/core/menu/files.lua: No such file or directory
+files_page_test (linux): 7 failed
+exit=1
+== NORNS_PLATFORM=windows on the old code (HEAD 9bdb898: no files.lua; SYSTEM lists EXT FOLDERS and CLEAN UP)
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (linux: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL linux: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL linux: the other entries are in their places
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (windows: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL windows: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL windows: the other entries are in their places
+FAIL lua/core/menu/files.lua exists and loads: cannot open lua/core/menu/files.lua: No such file or directory
+files_page_test (windows): 7 failed
+exit=1
+== NORNS_PLATFORM=macos on the old code (HEAD 9bdb898: no files.lua; SYSTEM lists EXT FOLDERS and CLEAN UP)
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (linux: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL linux: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL linux: the other entries are in their places
+FAIL SYSTEM lists FILES and neither CLEAN UP nor EXT FOLDERS (windows: DEVICES > ,AUDIO >,MODS >,LOOK >,MIDI MAP >,EXT FOLDERS >,CLEAN UP >,RESET,RESTART / DEVICES,AUDIO,MODS,LOOK,MIDIMAP,EXTRA,CLEANUP,RESET,RESTART)
+FAIL windows: the entry FILES opens the page FILES, there is no entry for CLEANUP or EXTRA
+FAIL windows: the other entries are in their places
+files_page_test (macos): 6 failed
+exit=1
+
+== the same test against a version where a page keeps an owner that started it once (the C2 mistake): extra.init with `m.owner = m.owner or m.next_owner`
+FAIL EXTRA by its own id: an answer redraws EXTRA
+FAIL EXTRA by its own id: the old page draws the answer
+FAIL EXTRA started by its own id is not owned by FILES: an answer while FILES is the page does not redraw it (C2: the owner is set only by the page that starts it)
+FAIL EXTRA by its own id after FILES: owned by nobody again
+files_page_test (linux): 4 failed
+(the Mac run above fails only the two linux/windows list checks that every platform loop repeats; its own checks, CLEAN UP and EXT FOLDERS as two entries, pass on the old code: the Mac is unchanged)

@@ -120,7 +120,7 @@ sysl = open(os.path.join(repo, "lua", "core", "menu", "system.lua")).read()
 blocks_l = re.findall(r"m\.list = \{(.*?)\}", sysl, re.S)
 pages = [x.strip() for x in re.findall(r'"([^"]+)"', blocks_l[-1])] if blocks_l else []
 pages = [re.sub(r"\s*>\s*$", "", x) for x in pages]
-res("the SYSTEM list was read from system.lua (%d pages)" % len(pages), len(pages) >= 9, str(pages))
+res("the SYSTEM list was read from system.lua (%d pages)" % len(pages), len(pages) >= 8, str(pages))
 h3 = [html.unescape(re.sub(r"<[^>]+>", "", h)) for h in re.findall(r"<h3[^>]*>(.*?)</h3>", text, re.S)]
 nohead = [pg for pg in pages if "SYSTEM > " + pg not in h3]
 res("every SYSTEM page has a heading 'SYSTEM > NAME' (%d)" % len(pages), not nohead, ", ".join(nohead))

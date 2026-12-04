@@ -75,9 +75,14 @@ local function setmsg(s)
   m.msg, m.msg_at = s, m.tick
 end
 
+-- the page this one is shown on: its own id, or the id of the page that started it (SYSTEM > FILES, M53 C3: next_owner is set by that page just before init and used up there)
+local function shown_on()
+  return m.owner and m.owner.id or "EXTRA"
+end
+
 local function say(s)
   setmsg(s)
-  if _menu.page == "EXTRA" then _menu.redraw() end
+  if _menu.page == shown_on() then _menu.redraw() end
 end
 
 -- the picker window answered ("" = cancelled)
@@ -108,13 +113,15 @@ _norns.ext_dropped = function(path)
   if _norns.toast then _norns.toast(text) end
 end
 
--- the menu item "Ext folders" of the window
+-- the menu item "Ext folders" of the window: where SYSTEM has the FILES page (Linux desktop and Windows, M53 C3) it opens that page on its EXT FOLDERS section, else this page
 _norns.open_extra_folders = function()
   if not _menu.mode then _menu.set_mode(true) end
-  _menu.set_page("EXTRA")
+  local files = _menu.m and _menu.m["FILES"]
+  _menu.set_page(files and "FILES" or "EXTRA")
 end
 
 m.init = function()
+  m.owner, m.next_owner = m.next_owner, nil
   load()
   m.confirm, m.msg, m.waiting = nil, nil, false
   local r = rows()

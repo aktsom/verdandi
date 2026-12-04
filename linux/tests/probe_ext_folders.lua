@@ -28,6 +28,7 @@ print("PROBE browser sees", seen)
 _norns.open_extra_folders()
 #sleep 1
 print("PROBE page", _menu.page)
+_menu.set_page("EXTRA") print("PROBE old page by id", _menu.page) _menu.set_page("HOME")
 -- removing one old import link: the link goes, the original stays; a copy is refused
 print("PROBE legacy refuse copy", select(1, _norns.ext_legacy_remove("copy.wav")), select(2, _norns.ext_legacy_remove("copy.wav")))
 print("PROBE legacy remove", select(1, _norns.ext_legacy_remove("old.wav")))

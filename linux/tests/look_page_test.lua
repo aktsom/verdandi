@@ -61,9 +61,9 @@ if on then
   for i, p in ipairs(system.pages) do if p == "LOOK" then at = i end end
   check(at ~= nil and system.pages[at] == "LOOK" and system.list[at]:find("LOOK", 1, true) ~= nil, "the entry LOOK opens the page LOOK")
   check(#system.list == #system.pages, "list and pages have the same length")
-  local e
-  for i, p in ipairs(system.pages) do if p == "EXTRA" then e = i end end
-  check(e ~= nil and system.pages[e + 1] == "CLEANUP", "EXT FOLDERS is still just before CLEAN UP")
+  local f
+  for i, p in ipairs(system.pages) do if p == "FILES" then f = i end end
+  check(f ~= nil and system.pages[f - 1] == "MIDIMAP" and system.pages[f + 1] == "RESET", "FILES (M53 C3: CLEAN UP and EXT FOLDERS) is below MIDI MAP")
 else
   check(has(system.list, "SCREEN") and has(system.list, "THEME") and not has(system.list, "LOOK"), "the Mac: SCREEN and THEME stay as two entries: " .. table.concat(system.list, ","))
   check(system.pages[4] == "UI" and system.pages[5] == "BOX", "the Mac: the pages are UI and BOX")

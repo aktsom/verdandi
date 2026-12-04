@@ -949,6 +949,9 @@ if _norns.ext_list ~= nil then
   end
 end
 
+-- SYSTEM > FILES (Linux desktop and Windows, M53 C3): CLEAN UP and EXT FOLDERS as one page; the two old pages stay under their ids
+if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then m["FILES"] = require 'core/menu/files' end
+
 -- Windows build only (docs/port/phase-m3.md, "UI principle"): the list pages of the system menu are drawn brighter (unselected rows were level 4 on black: dim and olive under a theme), the numbers of the
 -- audio are written to norns.log every ten seconds, and a MIC that cannot work says what to do. Nothing here runs on Linux or macOS: _norns.audio_devices exists only in norns.exe
 if _norns.audio_devices ~= nil then
@@ -964,6 +967,11 @@ if _norns.audio_devices ~= nil then
   if m["LOOK"] and not m["LOOK"].winui_wrapped then
     m["LOOK"].draw_rows = winui.wrap(m["LOOK"].draw_rows)
     m["LOOK"].winui_wrapped = true
+  end
+  -- FILES (M53 C3) draws its rows itself (its lists, questions and detail views are drawn by CLEAN UP and EXT FOLDERS, wrapped above): only the rows' drawing is wrapped
+  if m["FILES"] and not m["FILES"].winui_wrapped then
+    m["FILES"].draw_rows = winui.wrap(m["FILES"].draw_rows)
+    m["FILES"].winui_wrapped = true
   end
   hook.system_post_startup:register("menu-audio-log", function()
     local audio = m["AUDIO"]

@@ -19,8 +19,16 @@ if platform == "linux" or platform == "windows" then
   m.pages = {"DEVICES", "AUDIO", "MODS", "LOOK", "MIDIMAP", "CLEANUP", "RESET", "RESTART"}
 end
 
+-- FILES (M53 C3, Linux desktop and Windows): CLEAN UP and EXT FOLDERS are two sections of one page (core/menu/files.lua); the old pages CLEANUP and EXTRA stay reachable by their ids
+local files_page = platform == "linux" or platform == "windows"
+if files_page then
+  for i, p in ipairs(m.pages) do
+    if p == "CLEANUP" then m.list[i], m.pages[i] = "FILES >", "FILES" end
+  end
+end
+
 -- EXT FOLDERS (Windows and, since M27, the Linux desktop build): folders anywhere on the computer shown in the file browser as [ext] (docs/port/phase-m8.md, phase-m27.md)
-if os.getenv("NORNS_PLATFORM") ~= nil and _norns.ext_list ~= nil then
+if os.getenv("NORNS_PLATFORM") ~= nil and _norns.ext_list ~= nil and not files_page then
   -- before CLEAN UP, as before (index 7 with SCREEN and THEME apart, 6 with LOOK)
   local at = 7
   for i, p in ipairs(m.pages) do if p == "CLEANUP" then at = i end end

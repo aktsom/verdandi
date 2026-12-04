@@ -96,7 +96,7 @@
 <h3>The right-click menu (<kbd>F10</kbd> opens it from the keyboard)</h3>
 <table>
 <tr><th>item</th><th>does</th></tr>
-<tr><td>Ext folders</td><td>add a folder anywhere on this computer (SYSTEM &gt; EXT FOLDERS, or drop a folder on the window): its samples show in the file browser and on the tape page as <code>[ext] &lt;name&gt;</code>; in the browser all ext folders are listed together at the top, A to Z by their own name (numbers in number order), and your other folders follow. Removing it takes away the shortcut only; your files are never deleted. The page also lists the links an older &ldquo;Import&rdquo; made, so they can be removed. A dropped file is not imported: copy files in the file browser or with your file manager</td></tr>
+<tr><td>Ext folders</td><td>add a folder anywhere on this computer (SYSTEM &gt; FILES, section EXT FOLDERS, or drop a folder on the window): its samples show in the file browser and on the tape page as <code>[ext] &lt;name&gt;</code>; in the browser all ext folders are listed together at the top, A to Z by their own name (numbers in number order), and your other folders follow. Removing it takes away the shortcut only; your files are never deleted. The page also lists the links an older &ldquo;Import&rdquo; made, so they can be removed. A dropped file is not imported: copy files in the file browser or with your file manager</td></tr>
 <tr><td>Open the file dialog when a script loads a file</td><td>off: a script that asks for a file shows norns&rsquo;s own browser on the screen. On: the desktop&rsquo;s file dialog opens as well</td></tr>
 <tr><td>Show the page buttons</td><td>show or hide the row of buttons</td></tr>
 <tr><td>Show dust folder, Show tape folder</td><td>open the folder in your file manager</td></tr>
@@ -127,7 +127,7 @@
      tests: ui_screen_test.lua, ui_settings_test.lua, ui_keys_test.lua, box_page_test.lua, box_settings_test.lua, textentry_test.lua, midimap_page_test.lua, midimap_settings_test.lua, cleanup_page_test.lua, audio_page_test.lua, mods_test.lua, menu_stress_test.lua -->
 <section id="system">
 <h2>SYSTEM pages</h2>
-<p>HOME &gt; SYSTEM lists, in this order: DEVICES, AUDIO, MODS, LOOK, MIDI MAP, CLEAN UP, RESET, RESTART (on the Mac SCREEN and THEME are two entries; on Linux and Windows they are the two sections of LOOK). WIFI, UPDATE and the password are left to the operating system. On every page <kbd>E2</kbd> chooses a row, <kbd>E3</kbd> changes it, <kbd>K3</kbd> opens or acts, <kbd>K2</kbd> goes back. Changes show at once and are kept.</p>
+<p>HOME &gt; SYSTEM lists, in this order: DEVICES, AUDIO, MODS, LOOK, MIDI MAP, FILES, RESET, RESTART (on the Mac SCREEN and THEME are two entries, and CLEAN UP and EXT FOLDERS too; on Linux and Windows they are the two sections of LOOK, and the two sections of FILES). WIFI, UPDATE and the password are left to the operating system. On every page <kbd>E2</kbd> chooses a row, <kbd>E3</kbd> changes it, <kbd>K3</kbd> opens or acts, <kbd>K2</kbd> goes back. Changes show at once and are kept.</p>
 
 <h3 id="sys-devices">SYSTEM &gt; DEVICES</h3>
 <p>The MIDI, grid, arc and HID devices norns sees, and the keyboard layout. MIDI shows how many ports are auto-linked (see Sound, MIDI and grids). While serialosc is running with a grid plugged in, a SERIALOSC entry appears with the short guide (see <a href="#trouble">If something goes wrong</a>).</p>
@@ -138,7 +138,8 @@
 <h3 id="sys-mods">SYSTEM &gt; MODS</h3>
 <p>Every mod found in <code>dust/code</code>. <kbd>E3</kbd> right enables, left disables; restart norns (SYSTEM &gt; RESTART) to load or unload. A mod with an error is skipped and named in the log; the rest still load.</p>
 
-<p><strong>SYSTEM &gt; LOOK</strong> (Linux and Windows) is one page with two sections: SCREEN, then THEME. <kbd>E2</kbd> moves over all the rows, from the last row of SCREEN on to the first row of THEME; <kbd>E3</kbd>, <kbd>K3</kbd> and <kbd>K2</kbd> work as described for each section below, and the colour picker comes back to the same row of LOOK.</p>
+<h3 id="sys-look">SYSTEM &gt; LOOK</h3>
+<p>(Linux and Windows) is one page with two sections: SCREEN, then THEME. <kbd>E2</kbd> moves over all the rows, from the last row of SCREEN on to the first row of THEME; <kbd>E3</kbd>, <kbd>K3</kbd> and <kbd>K2</kbd> work as described for each section below, and the colour picker comes back to the same row of LOOK.</p>
 <h3 id="sys-screen">SYSTEM &gt; SCREEN</h3>
 <p>How the screen looks in the window; a bar of the 16 grey levels shows the result.</p>
 <table>
@@ -190,6 +191,8 @@
 </table>
 <p>Learning a note or CC that another control already uses asks first (&ldquo;NOTE 36 IS MANUAL. MOVE IT TO MUTE?&rdquo;). While a text entry is open your mapped E2, E3, K3 and K2 drive it like the keyboard does (that is how you can name a recording from a controller); everything else, actions included, is ignored.</p>
 
+<h3 id="sys-files">SYSTEM &gt; FILES</h3>
+<p>(Linux and Windows) one page with two sections: EXT FOLDERS, then CLEAN UP. <kbd>E2</kbd> moves over all the rows, from the last folder on to the first CLEAN UP line and back; <kbd>E3</kbd> changes the age of REMOVE &gt;N DAYS; <kbd>K3</kbd> does what it did on the old pages (ADD FOLDER opens the folder window, a folder asks before it is removed, a CLEAN UP line opens its list or asks); <kbd>K2</kbd> goes out of a list or a question first, else back to SYSTEM. The right-click item Ext folders opens FILES at the folders. On the Mac the two stay separate pages.</p>
 <h3 id="sys-cleanup">SYSTEM &gt; CLEAN UP</h3>
 <p>Shows what Verdandi keeps in your folder (disabled files, logs, crash reports, seeded packs, cache), each with its size. SEEDED counts the packs Verdandi copied into your SuperCollider extension folder (the mi-UGens pack; <kbd>K3</kbd> lists them); the age rule below never removes the mi-UGens pack, which is in use. <kbd>K3</kbd> opens a group; nothing changes without a second <kbd>K3</kbd>. An ARM PLUG-INS line appears when plug-ins built for the Raspberry Pi would stop SuperCollider: <kbd>K3</kbd> <kbd>K3</kbd> moves them to <code>disabled/</code> (restorable from there). A CLASSES line appears when SuperCollider found the same class in two folders (for example two copies of mi-UGens): <kbd>K3</kbd> <kbd>K3</kbd> moves the copy that is not Verdandi&rsquo;s to <code>disabled/</code>. The MI-UGENS line shows the commit of the mi-UGens Verdandi shipped; <kbd>K3</kbd> on it opens a detail view with the whole line (<em>shipped with Verdandi &lt;version&gt;</em>) and the build date. Rows are cut with <code>..</code> when a name is wider than the screen. The last line, REMOVE &gt;N DAYS (30, 90, 180 or 365), is the only thing that deletes, after one confirmation. It never touches <code>dust/</code> or your settings. The same from a terminal: <code>verdandi tidy list</code>.</p>
 

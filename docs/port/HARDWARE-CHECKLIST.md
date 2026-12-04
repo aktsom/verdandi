@@ -983,3 +983,11 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] K3 on COLOUR (SCREEN) and on BOX / KEYS / ENCODERS / BUTTONS / FONT (THEME) opens the colour picker; K3 or K2 there returns to LOOK on the same row with its message ("saved #...", "restored").
 - [ ] Ctrl+C on a colour row copies its code, Ctrl+V pastes one.
 - [ ] Your saved screen presets and looks are all still there.
+
+## M53 step C3: SYSTEM > FILES (Windows PC and Linux laptop)
+- [ ] SYSTEM lists FILES where CLEAN UP (and EXT FOLDERS) were: DEVICES, AUDIO, MODS, LOOK, MIDI MAP, FILES, RESET, RESTART.
+- [ ] FILES shows the heading EXT FOLDERS (ADD FOLDER, then your folders) and the heading CLEAN UP (its lines); E2 moves over every row, from the last folder on to the first CLEAN UP line, and back.
+- [ ] ADD FOLDER + K3 opens your system's folder window; a chosen folder appears at once with its path under the list; K3 on a folder asks once (K3 removes the link only, K2 cancels); MISSING / BLOCKED marks show as before; the ext folders are the same as before the update, also after a restart.
+- [ ] The right-click item "Ext folders" opens FILES at the folders; dropping a folder on the window adds it and FILES shows it.
+- [ ] CLEAN UP lines: K3 opens a list (K2 closes it, then K2 goes to SYSTEM), restore asks once; E3 on REMOVE >N DAYS changes the days (only on that row), K3 asks, then removes only older files.
+- [ ] Nothing of yours is touched by FILES itself. (Mac: CLEAN UP and EXT FOLDERS stay as they were, no FILES.)

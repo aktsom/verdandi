@@ -92,6 +92,53 @@ do
   report("CLEAN UP")
 end
 
+-- ======================================================= FILES (M53 C3: EXT FOLDERS and CLEAN UP as one page): every row of both sections selected, E2 over the whole page, K3 on every row (questions, lists, the detail view), long folder names
+do
+  local home = os.tmpname(); os.remove(home); os.execute("mkdir -p '" .. home .. "'")
+  local long = string.rep("a-very-long-name-", 6)
+  os.execute(string.format("mkdir -p '%s/dust/code/x' '%s/logs/crash' '%s/cache/x' '%s/x/%s'", home, home, home, home, long))
+  put(home .. "/.plugin-fix", home .. "/x/" .. long .. "\twrong-architecture plug-in (32-bit ARM) on x86_64\n")
+  for i = 1, 4 do put(home .. "/logs/" .. string.rep("x", 60) .. i .. ".log", "l") end
+  os.execute("mkdir -p '" .. home .. "/disabled'")
+  local tidy = os.getenv("NORNS_TIDY") or "linux/tidy.sh"
+  for i = 1, 3 do put(home .. "/x/" .. i .. "-" .. long .. ".so", "so"); sh("NORNS_HOME='" .. home .. "' '" .. tidy .. "' disable '" .. home .. "/x/" .. i .. "-" .. long .. ".so' 'wrong-architecture plug-in (32-bit ARM) on x86_64'") end
+  local ext = {}
+  for i = 1, 6 do ext[i] = {name = "[ext] " .. long .. i, path = "D:\\Samples\\" .. long .. i, state = (i % 3 == 0) and "missing" or ((i % 3 == 1) and "blocked" or "ok")} end
+  local legacy = {{name = long .. ".wav", path = "/m/" .. long .. ".wav", state = "ok"}, {name = "gone.wav", path = "/g", state = "missing"}}
+  _norns = {ext_list = function() local c = {} for i, v in ipairs(ext) do c[i] = v end return c end, ext_legacy_list = function() return legacy end, ext_add = function() return true, "Added " .. long, ext[1].name end,
+    ext_remove = function() return true, "Removed " .. long .. ". Your files were not touched." end, ext_legacy_remove = function() return true, "Removed the link " .. long end, ext_pick = function() end, toast = function() end}
+  local real_getenv = os.getenv
+  os.getenv = function(k) if k == "NORNS_HOME" then return home elseif k == "NORNS_TIDY" then return tidy end return real_getenv(k) end
+  for _, n in ipairs({"core/menu/cleanup", "core/menu/extra", "core/menu/files"}) do package.loaded[n] = nil end
+  _menu.timer = {start = function() end, stop = function() end}
+  _menu.page = "FILES"
+  local FILES = require 'core/menu/files'
+  os.getenv = real_getenv
+  FILES.init()
+  local total = #FILES.lines()
+  for k = 1, total do
+    FILES.init()
+    for _ = 2, k do pcall(FILES.enc, 2, 1) end
+    look(FILES, "FILES line " .. k)
+    -- K3 on the selected row: a question, a list, the detail view, the folder window (nothing) or a message
+    pcall(FILES.key, 3, 1); pcall(FILES.key, 3, 0); look(FILES, "FILES K3 on line " .. k)
+    for step = 1, 12 do pcall(FILES.enc, 2, 1); look(FILES, "FILES list scrolled " .. step .. " (line " .. k .. ")") end
+    pcall(FILES.key, 2, 1); pcall(FILES.key, 2, 0)
+    pcall(FILES.key, 2, 1); pcall(FILES.key, 2, 0)
+    FILES.init()
+    for _ = 2, k do pcall(FILES.enc, 2, 1) end
+    for step = 1, 6 do pcall(FILES.enc, 3, 1); look(FILES, "FILES E3 " .. step .. " on line " .. k) end
+  end
+  FILES.init()
+  for step = 1, total + 3 do pcall(FILES.enc, 2, 1); look(FILES, "FILES E2 down " .. step) end
+  for step = 1, total + 3 do pcall(FILES.enc, 2, -1); look(FILES, "FILES E2 up " .. step) end
+  -- a message and a long tick (the marquee of the folder and the pages of an answer)
+  FILES.init(); pcall(FILES.enc, 2, 1)
+  for tick = 0, 40, 4 do require('core/menu/extra').tick = tick; look(FILES, "FILES marquee tick " .. tick) end
+  os.execute("rm -rf '" .. home .. "'")
+  report("FILES")
+end
+
 -- ======================================================= DEVICES (midi, grid, arc, hid, keyboard layout, serialosc, virmidi)
 do
   LOADSTATE = "idle"
