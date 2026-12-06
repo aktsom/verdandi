@@ -509,6 +509,8 @@ run "tidy:flatten apply and undo (refusals, backup, checks, rollback, interrupte
 run "tidy:disable and restore with a manifest, list, remove-older (and what it never touches), log rotation, caps, crash report pruning" linux/tests/tidy_test.sh
 CUH="$(mktemp -d)"
 run "lua:SYSTEM > CLEAN UP page (asks before any change, restore, the age row, nothing of yours touched)" env NORNS_HOME="$CUH" NORNS_TIDY="$REPO/linux/tidy.sh" lua5.3 linux/tests/cleanup_page_test.lua
+run "lua:M53 FILES lag: REMOVE >N DAYS with the keyboard keys (a release is no step, a step does not rescan, one count 0.3 s after the last step, K3 has the fresh count, the timer stops with the page)" env NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=linux lua5.3 linux/tests/cleanup_age_keys_test.lua
+run "lua:M53 FILES lag on Windows (the same)" env NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=windows lua5.3 linux/tests/cleanup_age_keys_test.lua
 run "package:the .deb version is the Windows number and the commit count (newer than every earlier package, grows with every commit, no epoch)" linux/tests/package_version_test.sh
 run "package:the maintainer scripts (a running Verdandi stops an install, an upgrade and a removal with a plain message; nothing in a home folder is written, moved or deleted, purge included)" linux/tests/deb_scripts_test.sh
 run "package:the version line (BUILD.txt in the package, norns.sh gives it to the program as VERDANDI_BUILD and says it first; a checkout shows none)" linux/tests/build_line_test.sh

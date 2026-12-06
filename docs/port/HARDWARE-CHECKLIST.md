@@ -1001,3 +1001,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Ctrl+E3 (or Ctrl+= / Ctrl+-) on a colour row changes the step (1, 2, 4, 8, 16, 32; "STEP 16"); it is the same after a restart, and there is no new row in LOOK.
 - [ ] Your saved looks and screen presets are all unchanged.
 
+## M53 FILES lag fix (same build as C5; Windows PC and Linux laptop)
+- [ ] SYSTEM > FILES > REMOVE >N DAYS: E3 and the wheel step 30, 90, 180, 365 smoothly; the row shows the new days at once and "..." for the count, then the count about a third of a second after you stop.
+- [ ] The keys - and = : one press is one step, **the release does not step back**, holding a key walks to 365 (or 30) without lag or a frozen screen, and E2 still moves up and down from that row at once.
+- [ ] K3 on the row asks with the count for the days shown; K3 again removes only older files; K2 cancels. Your own files are untouched.
+- [ ] The same on the old CLEAN UP page reached by its own name (if you still open it) and on a laptop with a big disabled/ or old backups.
+

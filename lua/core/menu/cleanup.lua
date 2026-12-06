@@ -14,6 +14,12 @@ m.age = 2 -- 90 days
 local TIDY = os.getenv("NORNS_TIDY")
 local HOME = os.getenv("NORNS_HOME") or "/home/we"
 local mi = require 'core/mi_ugens'
+
+-- (M53, Linux desktop and Windows only; the Mac is as before) the age row with the keyboard keys: a release of - / = arrives as 0 and is no step, and a step does not rescan: the row says the new days at once and the count of what
+--   is older comes once, 0.3 s after the last step (docs/port/m53-files-age-keys.md). the timer is metro 34 (31-36 are the system's: 31 key hold, 32 the menu, 33 poll, 35 nav, 36 screensaver)
+local platform = os.getenv("NORNS_PLATFORM")
+local DESKTOP = platform == "linux" or platform == "windows"
+local DEBOUNCE = 0.3
 local classes = require 'core/sc_class_check'
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -107,6 +113,32 @@ local function older_preview()
   return tonumber(n) or 0, size or "0B"
 end
 
+local pending = false
+local function age_timer()
+  local ok, metro = pcall(require, 'core/metro')
+  if not ok or metro == nil then return nil end
+  return metro[34]
+end
+
+local armed = false -- the timer was started and not stopped
+local function stop_preview()
+  pending = false
+  if not armed then return end
+  armed = false
+  local t = age_timer()
+  if t ~= nil then pcall(function() t:stop() end) end
+end
+
+--- the count of what is older than the age, on the REMOVE row (one run of tidy.sh)
+local function refresh_older()
+  pending = false
+  local r = m.rows[#m.rows]
+  if r == nil or not r.remove then return end
+  local n, size = older_preview()
+  m.older_n, m.older_size = n, size
+  r.right = n .. (n == 1 and " item " or " items ") .. size
+end
+
 local function build_rows()
   local groups, problems, class_problems = load_data()
   m.groups = groups
@@ -139,12 +171,15 @@ local function build_rows()
 end
 
 m.init = function()
+  if DESKTOP then stop_preview() end
   m.mode, m.confirm, m.msg = "groups", nil, nil
   m.pos = 1
   build_rows()
 end
 
-m.deinit = norns.none
+m.deinit = function()
+  if DESKTOP then stop_preview() end
+end
 
 local function say(s) m.msg = s end
 
@@ -205,6 +240,7 @@ m.key = function(n, z)
         return ok and "moved to disabled/: restore it from DISABLED" or ((out:match("[^\n]+") or "could not move it"):sub(1, 60))
       end)
     elseif row.remove then
+      if DESKTOP and pending then stop_preview(); refresh_older() end -- (the count in the question is the one for the days on the row now)
       if m.older_n > 0 then
         ask("REMOVE " .. m.older_n .. " items, " .. m.older_size .. "? K3 yes  K2 no", function()
           local out = run("remove-older " .. AGES[m.age] .. " --yes")
@@ -236,9 +272,35 @@ m.enc = function(n, delta)
   elseif n == 2 then
     m.pos = util.clamp(m.pos + delta, 1, #m.rows)
   elseif n == 3 and m.rows[m.pos] and m.rows[m.pos].remove then
-    m.age = util.clamp(m.age + (delta > 0 and 1 or -1), 1, #AGES)
-    build_rows()
-    m.pos = #m.rows
+    if DESKTOP then
+      if delta == 0 then return end -- (the release of a key: no step, no scan, no redraw)
+      local was = m.age
+      m.age = util.clamp(m.age + (delta > 0 and 1 or -1), 1, #AGES)
+      if m.age == was then return end
+      local r = m.rows[#m.rows]
+      r.label = "REMOVE >" .. AGES[m.age] .. " DAYS"
+      r.right = "..."
+      m.pos = #m.rows
+      pending = true
+      local t = age_timer()
+      if t ~= nil then
+        t.time, t.count = DEBOUNCE, 1
+        t.event = function()
+          armed = false
+          if not pending then return end
+          refresh_older()
+          if norns.menu.status() and _menu.page ~= nil then _menu.redraw() end
+        end
+        armed = true
+        t:start() -- (a start while it runs begins the 0.3 s again)
+      else
+        refresh_older() -- (no timer: the count at once)
+      end
+    else
+      m.age = util.clamp(m.age + (delta > 0 and 1 or -1), 1, #AGES)
+      build_rows()
+      m.pos = #m.rows
+    end
   end
   _menu.redraw()
 end

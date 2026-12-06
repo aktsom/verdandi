@@ -1,6 +1,34 @@
+== NORNS_PLATFORM=linux on the code before the fix (HEAD 0fe6f24)
+FAIL a step does not scan (2 runs of tidy.sh)
+FAIL the count is on its way: the row shows ... until it is there (2 items 2.0K)
 FAIL the release of = changes nothing (is 'REMOVE >90 DAYS', was 'REMOVE >180 DAYS')
-FAIL a press and a release scan at most once (one step) -- 4 runs of tidy.sh
-FAIL a held key does not run tidy.sh for every repeat (44 runs for 22 events)
+FAIL a release scans nothing and redraws nothing
+FAIL the count comes once, after the pause (4 runs)
+FAIL a held key scans nothing while it is held (44 runs for 22 events)
+FAIL one scan after the last step (44)
 FAIL a held = ends at the last age, 365 (is 'REMOVE >180 DAYS')
 FAIL an E3 of 0 does nothing and scans nothing (2 runs, 'REMOVE >30 DAYS')
-cleanup_age_keys_test: 5 failed
+FAIL two detents: 365 and no scan yet
+FAIL one scan for two detents
+FAIL K3 gets the count first (0 runs)
+FAIL a step starts the timer
+FAIL leaving the page stops it
+cleanup_age_keys_test: 14 failed
+exit 1
+== NORNS_PLATFORM=windows on the code before the fix (HEAD 0fe6f24)
+FAIL a step does not scan (2 runs of tidy.sh)
+FAIL the count is on its way: the row shows ... until it is there (2 items 2.0K)
+FAIL the release of = changes nothing (is 'REMOVE >90 DAYS', was 'REMOVE >180 DAYS')
+FAIL a release scans nothing and redraws nothing
+FAIL the count comes once, after the pause (4 runs)
+FAIL a held key scans nothing while it is held (44 runs for 22 events)
+FAIL one scan after the last step (44)
+FAIL a held = ends at the last age, 365 (is 'REMOVE >180 DAYS')
+FAIL an E3 of 0 does nothing and scans nothing (2 runs, 'REMOVE >30 DAYS')
+FAIL two detents: 365 and no scan yet
+FAIL one scan for two detents
+FAIL K3 gets the count first (0 runs)
+FAIL a step starts the timer
+FAIL leaving the page stops it
+cleanup_age_keys_test: 14 failed
+exit 1

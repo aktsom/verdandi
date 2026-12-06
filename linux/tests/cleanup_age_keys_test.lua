@@ -45,6 +45,25 @@ package.loaded.util = util
 local function shown(s) for _, t in ipairs(texts) do if t:find(s, 1, true) then return true end end return false end
 
 
+-- the platform: the fix is for Linux and Windows; on the Mac the page is as before
+local platform = os.getenv("NORNS_PLATFORM")
+if platform ~= "linux" and platform ~= "windows" then
+  print("cleanup_age_keys_test: skipped (" .. tostring(platform) .. ": the Mac page is unchanged)")
+  os.exit(0)
+end
+
+-- the debounce timer (metro 34): a fake one that is fired by hand
+local timers = {}
+package.loaded['core/metro'] = setmetatable({}, {__index = function(t, k)
+  timers[k] = timers[k] or {running = false, start = function(self) self.running = true end, stop = function(self) self.running = false end}
+  return timers[k]
+end})
+norns.menu = {status = function() return false end}
+local function fire()
+  local t = timers[34]
+  if t and t.running then t.running = false; t.event() end
+end
+
 -- count the scans: every util.os_capture is one run of linux/tidy.sh (it walks disabled/, logs/, the seeded packs and cache/)
 local scans = 0
 local real = util.os_capture
@@ -54,35 +73,73 @@ local page = dofile("lua/core/menu/cleanup.lua")
 page.init()
 page.pos = #page.rows
 local function age() return page.rows[#page.rows].label end
+local function right() return page.rows[#page.rows].right end
 
 -- the keyboard keys + and - (EQUAL, MINUS) reach the page through _menu.keycode: penc(3, value) and penc(3, -value); a press is value 1, a release 0, an auto-repeat 2
 -- (lua/core/menu.lua "parameter change with +/-"; ui.lua says it plainly: "a release of the - and = keys arrives as 0 and changes nothing")
 local function key(c, value) local d = (c == "EQUAL") and value or -value page.enc(3, d) end
 
 local a0 = age()
-scans = 0
+scans, redraws = 0, 0
 key("EQUAL", 1); local a1 = age()   -- press: one step up
-key("EQUAL", 0); local a2 = age()   -- release: must change nothing
 check(a1 ~= a0, "a press of = steps the age up (" .. a0 .. " -> " .. a1 .. ")")
+check(scans == 0, "a step does not scan (" .. scans .. " runs of tidy.sh)")
+check(right() == "...", "the count is on its way: the row shows ... until it is there (" .. tostring(right()) .. ")")
+local rd = redraws
+key("EQUAL", 0); local a2 = age()   -- release: must change nothing
 check(a2 == a1, "the release of = changes nothing (is '" .. a2 .. "', was '" .. a1 .. "')")
-check(scans <= 2, "a press and a release scan at most once (one step) -- " .. scans .. " runs of tidy.sh")
+check(scans == 0 and redraws == rd, "a release scans nothing and redraws nothing")
+fire()
+check(scans == 1, "the count comes once, after the pause (" .. scans .. " runs)")
+check(right() ~= "..." and right():find("item", 1, true) ~= nil, "the row has its count: " .. tostring(right()))
 
 local b0 = age()
 key("MINUS", 1); local b1 = age()
 key("MINUS", 0); local b2 = age()
-check(b2 == b1, "the release of - changes nothing (is '" .. b2 .. "', was '" .. b1 .. "')")
+check(b1 ~= b0 and b2 == b1, "- goes one step down and its release changes nothing ('" .. b0 .. "' '" .. b1 .. "' '" .. b2 .. "')")
+fire()
 
--- a held key: a press, 20 auto-repeats (value 2), a release. one step per event at most, and not one scan per repeat
+-- a held key: a press, 20 auto-repeats (value 2), a release: one scan in the end, and the age ends at 365
 page.age = 2; page.init(); page.pos = #page.rows
 scans = 0
 key("EQUAL", 1) for _ = 1, 20 do key("EQUAL", 2) end key("EQUAL", 0)
-check(scans <= 2 * 2, "a held key does not run tidy.sh for every repeat (" .. scans .. " runs for 22 events)")
+check(scans == 0, "a held key scans nothing while it is held (" .. scans .. " runs for 22 events)")
+fire()
+check(scans == 1, "one scan after the last step (" .. scans .. ")")
 check(age():find("365", 1, true) ~= nil, "a held = ends at the last age, 365 (is '" .. age() .. "')")
+check(page.older_n ~= nil, "the count is kept for the question")
 
--- the encoder (E3) is one step per detent: a scan per step, nothing for a delta of 0
+-- the encoder (E3): one step per detent; a delta of 0 does nothing and scans nothing
 page.age = 2; page.init(); page.pos = #page.rows
 scans = 0
 page.enc(3, 0)
 check(scans == 0 and age():find("90", 1, true), "an E3 of 0 does nothing and scans nothing (" .. scans .. " runs, '" .. age() .. "')")
+page.enc(3, 1) page.enc(3, 1)
+check(age():find("365", 1, true) and scans == 0, "two detents: 365 and no scan yet")
+fire()
+check(scans == 1, "one scan for two detents")
+
+-- K3 on REMOVE with a count still on its way: the question has the fresh count, and the removal runs the real tidy as before
+page.age = 2; page.init(); page.pos = #page.rows
+put(home .. "/logs/norns.4.log", string.rep("l", 100))
+sh("touch -d '400 days ago' '" .. home .. "/logs/norns.4.log'")
+page.enc(3, 1) page.enc(3, 1) -- 365 days, count pending
+scans = 0
+page.key(3, 1)
+check(scans >= 1, "K3 gets the count first (" .. scans .. " runs)")
+check(page.mode == "confirm" and page.confirm.text:find("REMOVE %d+ items") ~= nil, "the question has the count: " .. tostring(page.confirm and page.confirm.text))
+local want = page.older_n
+page.key(3, 1)
+check(page.msg == "removed" or (page.msg or ""):find("removed", 1, true) ~= nil, "K3 removes: " .. tostring(page.msg))
+check(slurp(home .. "/logs/norns.4.log") == nil, "the old log is gone")
+check(user_state() == before, "nothing of yours is touched")
+
+-- leaving the page stops the timer
+page.age = 2; page.init(); page.pos = #page.rows
+page.enc(3, 1)
+check((timers[34] or {}).running == true, "a step starts the timer")
+page.deinit()
+check((timers[34] or {}).running == false, "leaving the page stops it")
+
 if fails > 0 then print("cleanup_age_keys_test: " .. fails .. " failed") os.exit(1) end
-print("cleanup_age_keys_test: all passed")
+print("cleanup_age_keys_test: all passed (" .. platform .. ")")

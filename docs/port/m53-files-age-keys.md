@@ -1,4 +1,4 @@
-# FILES / CLEAN UP: the REMOVE >N DAYS row with the keyboard keys (diagnosis, no code changed)
+# FILES / CLEAN UP: the REMOVE >N DAYS row with the keyboard keys (diagnosis, then the fix the owner approved)
 
 Report from the owner's Linux laptop (0.10.22-3699): E3 and the wheel step the age (30, 90, 180, 365) fine; the keyboard keys that change a value on LOOK rows are unstable on that row (the value does not toggle cleanly, the row lags, the screen nearly freezes while a key is held, once no move up).
 
@@ -16,3 +16,10 @@ Report from the owner's Linux laptop (0.10.22-3699): E3 and the wheel step the a
 1. `m.enc(3, delta)`: `if delta == 0 then return end` (a release); the step is `delta > 0 and 1 or -1` as now.
 2. Do not rescan on every step: the age changes only the REMOVE row (its label and the preview of what is older). Keep the groups from the last `load_data` and refresh only that row when the age changes, with the preview run **after a short pause** (a timer of about 0.3 s restarted by every step; the row shows the new days at once and "..." for the count until the answer), so a held key causes one preview run, not one per repeat. K3 on REMOVE runs the real `remove-older N --yes` as now, so nothing depends on a stale count: it asks with the fresh count.
 3. Needs a **Linux and Windows build** (it is Lua in the package and the zip); a Linux tag is needed for the laptop to get it.
+
+## The fix (applied, `lua/core/menu/cleanup.lua` only; Linux and Windows, the Mac page is as before)
+- A delta of 0 (the release of - or =) is no step: nothing changes, nothing is scanned, no redraw.
+- A step changes the days on the REMOVE row at once and shows "..." for the count; **no scan per step**. The count (one run of `tidy remove-older N`) comes once, 0.3 s after the last step, from a timer (metro 34; 31 to 36 belong to the system and 34 was unused). A key held for seconds causes one scan.
+- K3 on REMOVE with a count still on its way first gets the count (one run), so the question shows the count for the days on the row; the removal itself is the real `remove-older N --yes` as before. Leaving or restarting the page stops the timer.
+- FILES, EXTRA and the other pages are not touched (FILES gets the fix because it hands E3 to this page).
+- Test `linux/tests/cleanup_age_keys_test.lua` is in `run_all.sh` (linux and windows; on the Mac it prints "skipped": unchanged). On the code before the fix it fails (`m53-files-age-keys-without.txt`: 14 failures on each platform). Same Linux tag as C5.
