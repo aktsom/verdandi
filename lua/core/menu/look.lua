@@ -10,7 +10,7 @@ local ui = require 'core/menu/ui'
 local box = require 'core/menu/box'
 local picker = require 'core/menu/picker'
 
-local m = {id = "LOOK", sec = "ui", top = 1, opener = nil}
+local m = {id = "LOOK", sec = "ui", top = 1, opener = nil, nudge_colours = true} -- (M53 C5: nudge_colours tells the two pages that a colour row can be nudged with E3 while this page runs them)
 
 local VISIBLE = 5 -- lines (headings count); the strip of the 16 grey levels is below them while the SCREEN section is selected
 local SUB = {ui = ui, box = box}
@@ -92,10 +92,12 @@ local function move(d)
   local s = cur()
   local n = #s.rows()
   if d > 0 and s.pos >= n and m.sec == "ui" then
+    ui.leave() -- (a nudged colour is kept when the row is left)
     ui.msg, box.msg = nil, nil
     m.sec = "box"
     box.pos = 1
   elseif d < 0 and s.pos <= 1 and m.sec == "box" then
+    box.leave()
     box.deinit()
     ui.msg, box.msg = nil, nil
     m.sec = "ui"
@@ -173,9 +175,11 @@ function m.draw_rows()
     end
   end
   local msg = cur().msg
+  local _, srow = m.selected()
+  local own = cur().hint and cur().hint(srow)
   screen.level(msg and 15 or 2)
   screen.move(0, 62)
-  screen.text(fit(msg or "E2 row  E3 change  K3 more", 124))
+  screen.text(fit(msg or own or "E2 row  E3 change  K3 more", 124))
   screen.update()
 end
 

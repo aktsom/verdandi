@@ -140,6 +140,7 @@
 
 <h3 id="sys-look">SYSTEM &gt; LOOK</h3>
 <p>(Linux and Windows) is one page with two sections: SCREEN, then THEME. <kbd>E2</kbd> moves over all the rows, from the last row of SCREEN on to the first row of THEME; <kbd>E3</kbd>, <kbd>K3</kbd> and <kbd>K2</kbd> work as described for each section below, and the colour picker comes back to the same row of LOOK.</p>
+<p><strong>Nudging a colour on its row</strong> (the colour rows COLOUR, BOX, KEYS, ENCODERS, BUTTONS, FONT): <kbd>E3</kbd> (the mouse wheel, or the keys <kbd>-</kbd> and <kbd>=</kbd>) moves the hex code as one number by the step, 8 by default, and the colour changes at once on the screen or the box; nothing is written while you turn. Turn fast and the step grows (8, then 64, then 512 at the default step); slow down and it is 8 again. It stops at the lowest and the highest colour (on SCREEN the lowest is 000001: black would hide the screen). <kbd>K3</kbd> keeps the colour (one write, as the picker does; leaving the row or the page keeps it too); <kbd>K2</kbd> puts back the colour from before, and a second <kbd>K2</kbd> goes back to SYSTEM. With nothing nudged <kbd>K3</kbd> opens the colour picker for an exact colour, as before. <kbd>Ctrl</kbd>+<kbd>E3</kbd> (or <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>=</kbd>) changes the step: 1, 2, 4, 8, 16 or 32; it is remembered (<code>nudge_step</code> in <code>ui.conf</code>) and has no row.</p>
 <h3 id="sys-screen">SYSTEM &gt; SCREEN</h3>
 <p>How the screen looks in the window; a bar of the 16 grey levels shows the result.</p>
 <table>
@@ -264,7 +265,7 @@
 <table>
 <tr><th>file or folder</th><th>stores</th></tr>
 <tr><td><code>dust/</code></td><td>your scripts (<code>code</code>), audio, data. Clean up never touches it</td></tr>
-<tr><td><code>ui.conf</code></td><td>SCREEN: brightness, preset, colour, contrast, and the file-dialog tick</td></tr>
+<tr><td><code>ui.conf</code></td><td>SCREEN: brightness, preset, colour, contrast, the file-dialog tick, and the step of the colour nudge (Linux and Windows)</td></tr>
 <tr><td><code>screen-presets/</code></td><td>your SCREEN presets, one small file each</td></tr>
 <tr><td><code>box.conf</code>, <code>box-presets/</code></td><td>THEME: style, pixel look, colours, the page buttons shown or hidden; your looks</td></tr>
 <tr><td><code>midimap.conf</code>, <code>midimap-presets/</code></td><td>MIDI MAP: mappings, actions, master switch; your presets</td></tr>

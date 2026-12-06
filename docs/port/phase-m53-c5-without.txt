@@ -1,0 +1,99 @@
+== NORNS_PLATFORM=linux on the code before C5 (HEAD 42b2833)
+FAIL core/menu/nudge.lua exists
+FAIL a slow turn up is shown at once: 808080 + 8 = 808088 (nil)
+FAIL the row shows the nudged code
+FAIL a slow turn down moves back by 8: nil
+FAIL 808080 - 8 = 808078 (nil)
+FAIL a repeat (delta 2) is one turn of the step: nil
+FAIL the first fast turns move by 8 (0, 0)
+FAIL after 8 fast turns the step is 64 (0, 0)
+FAIL after 24 fast turns the step is 512 (0, 0)
+FAIL a slow turn goes back to 8 (-8)
+FAIL turning back starts again at 8 (0)
+FAIL SCREEN stops at 000001: 000000 is black and is refused as ever (nil)
+FAIL THEME stops at 000000 (nil)
+FAIL stops at FFFFFF (nil)
+FAIL K3 keeps the nudged colour (808080, wanted NONE)
+FAIL K3 with a nudge keeps it and does not open the picker
+FAIL it is written once (0 writes)
+FAIL ui.conf has the kept colour
+FAIL the message says saved #NONE
+FAIL K2 shows the colour from before again (808080, nil)
+FAIL K2 stays on the page and writes nothing
+FAIL the message says restored
+FAIL E2 to the next row keeps the nudged colour (808080, 0 writes)
+FAIL leaving the page keeps it (808080)
+FAIL THEME KEYS: the nudge is shown at once and not stored (404246, nil)
+FAIL K2 gives back the KEYS colour
+FAIL E2 keeps a nudged KEYS colour
+FAIL CTRL + E3 up: the step is 16 (nil)
+FAIL the step is saved in ui.conf
+FAIL the line says STEP 16
+FAIL CTRL + = goes to 32
+FAIL 32 is the last step
+FAIL a release changes nothing
+FAIL CTRL + - goes down: 32 16 8 4 2 (nil)
+FAIL the nudge now moves by 2 (nil)
+FAIL the step is remembered after a restart (nil)
+FAIL THEME colour rows use the same step
+FAIL a step that is not in the list is 8 (nil)
+FAIL an older ui.conf has no step: 8
+FAIL Ctrl+C copies the nudged code (#808080)
+FAIL Ctrl+V keeps the nudge first (808080)
+FAIL a colour row says E3 NUDGE and the step
+FAIL while nudging the line says K3 KEEP  K2 UNDO
+FAIL from LOOK the same page nudges
+FAIL the end writes once (0)
+colour_nudge_test: 45 failed
+exit 1
+== NORNS_PLATFORM=windows on the code before C5 (HEAD 42b2833)
+FAIL core/menu/nudge.lua exists
+FAIL a slow turn up is shown at once: 808080 + 8 = 808088 (nil)
+FAIL the row shows the nudged code
+FAIL a slow turn down moves back by 8: nil
+FAIL 808080 - 8 = 808078 (nil)
+FAIL a repeat (delta 2) is one turn of the step: nil
+FAIL the first fast turns move by 8 (0, 0)
+FAIL after 8 fast turns the step is 64 (0, 0)
+FAIL after 24 fast turns the step is 512 (0, 0)
+FAIL a slow turn goes back to 8 (-8)
+FAIL turning back starts again at 8 (0)
+FAIL SCREEN stops at 000001: 000000 is black and is refused as ever (nil)
+FAIL THEME stops at 000000 (nil)
+FAIL stops at FFFFFF (nil)
+FAIL K3 keeps the nudged colour (808080, wanted NONE)
+FAIL K3 with a nudge keeps it and does not open the picker
+FAIL it is written once (0 writes)
+FAIL ui.conf has the kept colour
+FAIL the message says saved #NONE
+FAIL K2 shows the colour from before again (808080, nil)
+FAIL K2 stays on the page and writes nothing
+FAIL the message says restored
+FAIL E2 to the next row keeps the nudged colour (808080, 0 writes)
+FAIL leaving the page keeps it (808080)
+FAIL THEME KEYS: the nudge is shown at once and not stored (404246, nil)
+FAIL K2 gives back the KEYS colour
+FAIL E2 keeps a nudged KEYS colour
+FAIL CTRL + E3 up: the step is 16 (nil)
+FAIL the step is saved in ui.conf
+FAIL the line says STEP 16
+FAIL CTRL + = goes to 32
+FAIL 32 is the last step
+FAIL a release changes nothing
+FAIL CTRL + - goes down: 32 16 8 4 2 (nil)
+FAIL the nudge now moves by 2 (nil)
+FAIL the step is remembered after a restart (nil)
+FAIL THEME colour rows use the same step
+FAIL a step that is not in the list is 8 (nil)
+FAIL an older ui.conf has no step: 8
+FAIL Ctrl+C copies the nudged code (#808080)
+FAIL Ctrl+V keeps the nudge first (808080)
+FAIL a colour row says E3 NUDGE and the step
+FAIL while nudging the line says K3 KEEP  K2 UNDO
+FAIL from LOOK the same page nudges
+FAIL the end writes once (0)
+colour_nudge_test: 45 failed
+exit 1
+== NORNS_PLATFORM=macos on the code before C5 (HEAD 42b2833)
+colour_nudge_test: all passed (the Mac: unchanged, no nudge)
+exit 0

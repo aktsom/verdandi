@@ -8,6 +8,7 @@
 local ui = require 'core/ui_settings'
 local keyboard = require 'core/keyboard'
 local clipboard = require 'core/clipboard'
+local nudge = require 'core/menu/nudge'
 
 local m = {pos = 1, top = 1, msg = nil, mode = "rows", lpos = 1, confirm = nil}
 
@@ -51,7 +52,7 @@ end
 local function value_text(row)
   local st = ui.state
   if row == "PRESET" then return preset_text()
-  elseif row == "COLOUR" then return "#" .. st.tint
+  elseif row == "COLOUR" then return "#" .. (m.nudging and m.nudging.cur or st.tint) -- (M53 C5: the colour being nudged is shown before it is kept)
   elseif row == "BRIGHTNESS" then return ui.format_brightness(st.brightness)
   elseif row == "CONTRAST" then return ui.format_contrast(st.contrast)
   elseif row == "SCREENSAVER" then return st.screensaver and "ON" or "OFF"
@@ -78,6 +79,7 @@ end
 m.init = function()
   -- (M53 C2: the LOOK page that starts this page says so just before; started by its own id (SCREEN, THEME) it is not owned)
   m.owner, m.next_owner = m.next_owner, nil
+  m.nudging = nil
   ui.load()
   ui.reload_presets()
   if require('core/menu/picker').take_returning() then
@@ -89,7 +91,37 @@ m.init = function()
   m.pos, m.top, m.msg, m.mode, m.confirm = 1, 1, nil, "rows", nil
 end
 
-m.deinit = norns.none
+-- ---- the colour nudge (M53 C5, only while the LOOK page runs this page: the old page SCREEN, started by its own id, has none; core/menu/nudge.lua)
+local function nudge_on() return m.owner ~= nil and m.owner.nudge_colours == true end
+local function on_colour_row() return nudge_on() and m.mode == "rows" and m.rows()[m.pos] == "COLOUR" end
+
+local function nudge_keep()
+  return nudge.keep(m, function(hex)
+    local ok, why = ui.set_custom(hex)
+    return (not ok) and ("bad hex: " .. tostring(why)) or ("saved #" .. hex)
+  end)
+end
+
+local function nudge_cancel() return nudge.cancel(m, function() ui.apply() end) end
+
+-- CTRL + E3 (or CTRL + - / =): the step of the nudge, saved at once
+local function nudge_step(dir)
+  local s = nudge.step_after(nudge.valid_step(ui.state.nudge_step), dir)
+  ui.set_nudge_step(s)
+  m.msg = "STEP " .. s
+end
+
+--- what LOOK shows under the rows for the selected row (nil: its own line)
+function m.hint(row)
+  if row ~= "COLOUR" or not nudge_on() then return nil end
+  if m.nudging then return "K3 KEEP  K2 UNDO" end
+  return "E3 NUDGE " .. nudge.valid_step(ui.state.nudge_step) .. "  K3 PICKER"
+end
+
+--- LOOK leaves this page's section (E2 past its end): a nudge is kept, as when the row is left
+function m.leave() nudge_keep() end
+
+m.deinit = function() nudge_keep() end
 
 -- ---- the list of presets (K3 on PRESET) ----
 local function list_items()
@@ -221,11 +253,13 @@ local function key_raw(n, z)
     return
   end
   if n == 2 then
+    if nudge_cancel() then return end -- (M53 C5: K2 gives back the colour from before the nudging, a second K2 goes back)
     _menu.set_page("SYSTEM")
     return
   end
   if n ~= 3 then return end
   local row = m.rows()[m.pos]
+  if row == "COLOUR" and m.nudging then nudge_keep() return end -- (K3 keeps a nudged colour; with none, K3 opens the picker)
   m.msg = nil
   if row == "PRESET" then
     open_list()
@@ -252,8 +286,14 @@ local function enc_raw(n, delta)
     return
   end
   if n == 2 then
+    nudge_keep() -- (leaving the colour row keeps what was nudged)
     m.pos = m.pos + delta
     clamp_rows(true) -- scrolling past either end is not an error
+  elseif n == 3 and on_colour_row() then
+    -- M53 C5: the hex code is one number: E3 nudges it (a release arrives as 0 and does nothing); CTRL + E3 changes the step
+    if delta ~= 0 then
+      if keyboard.ctrl() then nudge_step(delta) else nudge.turn(m, "COLOUR", ui.state.tint, ui.state.nudge_step, delta, function(hex) ui.preview_custom(hex) end, 1) end
+    end
   elseif n == 3 then
     -- delta steps, like every other page: a release of the - and = keys arrives as 0 and changes nothing, a repeat as 2 is two steps
     local row = m.rows()[m.pos]
@@ -374,10 +414,16 @@ end
 
 -- Ctrl+C copies the code of the COLOUR row, Ctrl+V pastes one (3 or 6 digits, with or without #) and keeps it at once; everything else is the menu's
 local function keycode_raw(c, value)
+  if keyboard.ctrl() and (c == "EQUAL" or c == "MINUS") and on_colour_row() then
+    -- M53 C5: CTRL + = / CTRL + - change the step of the nudge (a release does nothing)
+    if value ~= 0 then nudge_step(c == "EQUAL" and 1 or -1) end
+    return true
+  end
   if not (keyboard.ctrl() and (c == "C" or c == "V")) or m.mode ~= "rows" or m.rows()[m.pos] ~= "COLOUR" then return false end
   if value ~= 1 then return true end
+  if c == "V" then nudge_keep() end -- (a paste replaces the colour: what was nudged is kept first, so a failed paste leaves it as it is shown)
   if c == "C" then
-    local text = "#" .. ui.state.tint
+    local text = "#" .. (m.nudging and m.nudging.cur or ui.state.tint)
     m.msg = clipboard.copy(text) and ("copied " .. text) or "no clipboard"
   else
     m.msg = "pasting.."

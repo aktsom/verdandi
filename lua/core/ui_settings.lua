@@ -162,6 +162,17 @@ local SETTINGS = {
     format = function(v) return v and "1" or "0" end,
     range = "0 or 1",
   },
+  {
+    -- M53 C5: the step of the colour nudge on a colour row of LOOK (E3 changes the hex code as one number by this much): 1, 2, 4, 8, 16 or 32, a missing key is 8. Windows and Linux only
+    key = "nudge_step", default = 8, desktop_only = true,
+    parse = function(text)
+      local n = tonumber(text)
+      if n == 1 or n == 2 or n == 4 or n == 8 or n == 16 or n == 32 then return n end
+      return nil
+    end,
+    format = function(v) return tostring(v) end,
+    range = "1, 2, 4, 8, 16 or 32",
+  },
 }
 local BY_KEY = {}
 for _, s in ipairs(SETTINGS) do BY_KEY[s.key] = s end
@@ -339,6 +350,12 @@ end
 function M.set_screensaver(on)
   M.state.screensaver = on and true or false
   changed()
+end
+
+--- the step of the colour nudge (M53 C5): saved at once, nothing else changes
+function M.set_nudge_step(n)
+  M.state.nudge_step = n
+  M.save()
 end
 
 --- "Open the file dialog when a script loads a file": on or off, applied and saved at once

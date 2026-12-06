@@ -991,3 +991,13 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] The right-click item "Ext folders" opens FILES at the folders; dropping a folder on the window adds it and FILES shows it.
 - [ ] CLEAN UP lines: K3 opens a list (K2 closes it, then K2 goes to SYSTEM), restore asks once; E3 on REMOVE >N DAYS changes the days (only on that row), K3 asks, then removes only older files.
 - [ ] Nothing of yours is touched by FILES itself. (Mac: CLEAN UP and EXT FOLDERS stay as they were, no FILES.)
+
+## M53 step C5: colour nudge on LOOK (Windows PC and Linux laptop)
+- [ ] LOOK > SCREEN > COLOUR: E3 (or the wheel, or the keys - and =) changes the code by 8 at once on the screen; the row shows the new code; K3 keeps it ("saved #..."), and it is still there after a restart. The line under the rows says "E3 NUDGE 8  K3 PICKER".
+- [ ] Hold - or = : it is smooth, no lag; after a moment it speeds up (64, then 512); let go and the next press is 8 again. It stops at the ends (on SCREEN the lowest is 000001).
+- [ ] K2 after nudging puts back the old colour ("restored") and stays on the row; a second K2 goes to SYSTEM. Moving to another row with E2 keeps the nudged colour.
+- [ ] THEME BOX, KEYS, ENCODERS, BUTTONS, FONT: the same, on the box.
+- [ ] K3 with nothing nudged still opens the colour picker; Ctrl+C / Ctrl+V on a colour row work as before.
+- [ ] Ctrl+E3 (or Ctrl+= / Ctrl+-) on a colour row changes the step (1, 2, 4, 8, 16, 32; "STEP 16"); it is the same after a restart, and there is no new row in LOOK.
+- [ ] Your saved looks and screen presets are all unchanged.
+
