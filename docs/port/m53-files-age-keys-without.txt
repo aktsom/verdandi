@@ -1,0 +1,6 @@
+FAIL the release of = changes nothing (is 'REMOVE >90 DAYS', was 'REMOVE >180 DAYS')
+FAIL a press and a release scan at most once (one step) -- 4 runs of tidy.sh
+FAIL a held key does not run tidy.sh for every repeat (44 runs for 22 events)
+FAIL a held = ends at the last age, 365 (is 'REMOVE >180 DAYS')
+FAIL an E3 of 0 does nothing and scans nothing (2 runs, 'REMOVE >30 DAYS')
+cleanup_age_keys_test: 5 failed
