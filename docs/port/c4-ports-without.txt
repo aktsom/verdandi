@@ -1,0 +1,27 @@
+== NORNS_PLATFORM=windows (old code: no PORTS page entry, the DEVICES entries still there)
+FAIL [windows] PORTS is right after DEVICES
+FAIL [windows] its page id
+FAIL [windows] the list is the FILES list plus PORTS (8 + 1): 8
+FAIL [windows] DEVICES has no grid ports entry
+FAIL [windows] DEVICES has no midi routes entry
+PORTS page: reading core/menu/gridwin raised an error: lua/core/menu/ports.lua:156: attempt to call a nil value (field 'refresh')
+PORTS page: reading core/menu/midiwin raised an error: lua/core/menu/ports.lua:156: attempt to call a nil value (field 'refresh')
+PORTS page: the grid page raised an error: attempt to index a nil value
+PORTS page: the midi page raised an error: attempt to index a nil value
+PORTS page: the grid page raised an error: attempt to index a nil value
+PORTS page: the midi page raised an error: attempt to index a nil value
+PORTS page: the grid page raised an error: attempt to index a nil value
+== NORNS_PLATFORM=linux (old code: no PORTS page entry, the DEVICES entries still there)
+FAIL [linux] PORTS is right after DEVICES
+FAIL [linux] its page id
+FAIL [linux] the list is the FILES list plus PORTS (8 + 1): 8
+PORTS page: redraw raised an error: lua/core/menu/ports.lua:80: attempt to call a nil value (field 'state')
+lua5.3: lua/core/menu/ports.lua:80: attempt to call a nil value (field 'state')
+stack traceback:
+	lua/core/menu/ports.lua:80: in upvalue 'virmidi_rows'
+	lua/core/menu/ports.lua:103: in field 'sections'
+	linux/tests/ports_page_test.lua:70: in local 'heads'
+	linux/tests/ports_page_test.lua:181: in main chunk
+	[C]: in ?
+== NORNS_PLATFORM=macos (old code: no PORTS page entry, the DEVICES entries still there)
+ports page (macos): untouched

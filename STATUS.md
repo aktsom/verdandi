@@ -1,3 +1,6 @@
+## M53 C4 (Linux desktop and Windows; Mac unchanged): SYSTEM > PORTS, one read-only page over the old GRID PORTS and MIDI ROUTES pages (Windows) and the virmidi route (Linux)
+- Built over the old pages, DEVICES lost its two Windows entries, SYSTEM is one entry longer (8 -> 9): a question for the owner in DECISIONS.md ("M53 C4"). Note: `docs/port/phase-m53-c4.md`; test `linux/tests/ports_page_test.lua`; proof on the old code `docs/port/c4-ports-without.txt`. Hands-on checks: HARDWARE-CHECKLIST.md "M53 C4".
+
 ## M55 follow-up: the four findings on the brightness nudge (Linux desktop and Windows; Mac unchanged)
 - Hue kept toward black (dark-range code search + hue tolerance), the SCREEN colour redraw coalesced in C (`look_latest.h`: one SDL event, the newest look), labels 0.5x/1x/2x, size switch resets the speed (no stale state found). Notes, numbers and proofs: `docs/port/m55-nudge-fixes.md`, `m55-nudge-fixes-without.txt`. Not measured: ms per redraw on a real window (checklist).
 

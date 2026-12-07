@@ -133,15 +133,8 @@ local dev_page = dofile("lua/core/menu/devices.lua")
 dev_page.init()
 dev_page.redraw()
 check(dev_page.m == nil, "n/a")
-local last = #dev_page.list
-check(dev_page.list[last] == "midi routes", "the DEVICES list ends with the midi routes entry")
-check(shown("MIDI ROUTES >"), "and shows it")
-status = "backend=WinMM\ndevices=3\ncables=0\nosc_port=9201\nnote=Fireface UC MIDI: held by another program (its input)\nroute_state=idle\n"
-dev_page.redraw()
-check(shown("MIDI: 1 HELD >"), "a held port is visible in the list itself (no page to open first)")
-dev_page.enc(2, 99); dev_page.key(3, 1); dev_page.redraw()
-check(shown("Fireface UC MIDI") and shown("held"), "K3 opens the page with the held device as its first row")
-dev_page.key(2, 1)
-check(dev_page.mode == "type" and dev_page.pos == #dev_page.list, "K2 comes back to the list, on the entry")
+-- M53 C4: no "midi routes" entry in DEVICES any more (SYSTEM > PORTS opens the page: linux/tests/ports_page_test.lua)
+for _, e in ipairs(dev_page.list) do check(e ~= "midi routes" and e ~= "grid ports", "DEVICES has no " .. e .. " entry (C4)") end
+check(dev_page.list[#dev_page.list] == "keyboard layout", "the DEVICES list ends with its own entries")
 print(fails == 0 and "midi page (windows): all scenarios pass" or (fails .. " failures"))
 os.exit(fails == 0)

@@ -27,6 +27,13 @@ if files_page then
   end
 end
 
+-- PORTS (M53 C4, Linux desktop and Windows): what is connected, one read-only page (core/menu/ports.lua), right after DEVICES. On Windows it takes the place of the two DEVICES entries "grid ports" and "midi routes"
+-- (they open from PORTS now); the Mac keeps its list as it was
+if files_page then
+  table.insert(m.list, 2, "PORTS >")
+  table.insert(m.pages, 2, "PORTS")
+end
+
 -- EXT FOLDERS (Windows and, since M27, the Linux desktop build): folders anywhere on the computer shown in the file browser as [ext] (docs/port/phase-m8.md, phase-m27.md)
 if os.getenv("NORNS_PLATFORM") ~= nil and _norns.ext_list ~= nil and not files_page then
   -- before CLEAN UP, as before (index 7 with SCREEN and THEME apart, 6 with LOOK)

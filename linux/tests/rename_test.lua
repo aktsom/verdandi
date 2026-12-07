@@ -19,7 +19,7 @@ local lx = system_with("linux")
 check(table.concat(c.list, "|"):find("SCREEN >", 1, true) and table.concat(c.list, "|"):find("THEME >", 1, true), "the computer's SYSTEM list says SCREEN and THEME")
 check(not table.concat(c.list, "|"):find("UI >", 1, true) and not table.concat(c.list, "|"):find("BOX >", 1, true), "and no longer UI or BOX")
 check(table.concat(c.pages, ",") == "DEVICES,AUDIO,MODS,UI,BOX,MIDIMAP,CLEANUP,RESET,RESTART", "the page ids are the old ones")
-check(table.concat(lx.pages, ",") == "DEVICES,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART" and table.concat(lx.list, "|") == "DEVICES > |AUDIO >|MODS >|LOOK >|MIDI MAP >|FILES >|RESET|RESTART", "Linux and Windows: SCREEN and THEME are one entry, LOOK (M53 C2): " .. table.concat(lx.list, "|"))
+check(table.concat(lx.pages, ",") == "DEVICES,PORTS,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART" and table.concat(lx.list, "|") == "DEVICES > |PORTS >|AUDIO >|MODS >|LOOK >|MIDI MAP >|FILES >|RESET|RESTART", "Linux and Windows: SCREEN and THEME are one entry, LOOK (M53 C2): " .. table.concat(lx.list, "|"))
 local d = system_with(nil)
 check(table.concat(d.pages, ",") == "DEVICES,WIFI,MODS,SETTINGS,RESTART,UPDATE", "the device's SYSTEM page is as before")
 -- the order: SCREEN then THEME, in the list and the ids

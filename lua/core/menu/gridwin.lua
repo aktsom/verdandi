@@ -73,6 +73,8 @@ local function refresh()
   m.so = parse_so(_norns.serialosc_status and _norns.serialosc_status() or "")
 end
 
+m.refresh = refresh -- (PORTS reads the same data, M53 C4)
+
 local function rows()
   local r = {}
   for _, n in ipairs(m.st.notes) do

@@ -803,13 +803,13 @@ do
   is(pk.val.v > vc, "the encoder E3 on HEX steps the brightness too")
   -- the SYSTEM list through the real page: MODS is directly below AUDIO, the other pages keep their order
   local sys = dofile("lua/core/menu/system.lua")
-  is(table.concat(sys.pages, ",") == "DEVICES,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART", "SYSTEM's pages: " .. table.concat(sys.pages, ",")) -- (M53 C2: LOOK is SCREEN and THEME on Linux and Windows)
-  is(table.concat(sys.list, "|") == "DEVICES > |AUDIO >|MODS >|LOOK >|MIDI MAP >|FILES >|RESET|RESTART", "SYSTEM's list: " .. table.concat(sys.list, "|"))
+  is(table.concat(sys.pages, ",") == "DEVICES,PORTS,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART", "SYSTEM's pages: " .. table.concat(sys.pages, ",")) -- (M53 C2: LOOK is SCREEN and THEME on Linux and Windows)
+  is(table.concat(sys.list, "|") == "DEVICES > |PORTS >|AUDIO >|MODS >|LOOK >|MIDI MAP >|FILES >|RESET|RESTART", "SYSTEM's list: " .. table.concat(sys.list, "|"))
   local opened
   _menu.set_page = function(p) opened = p end
-  sys.pos = 3
+  sys.pos = 4 -- (C4: PORTS is the second row, MODS is the fourth)
   sys.key(3, 1)
-  is(opened == "MODS", "K3 on the third row opens MODS (" .. tostring(opened) .. ")")
+  is(opened == "MODS", "K3 on the fourth row opens MODS (" .. tostring(opened) .. ")")
 end
 
 -- what every control does while the hex entry is open (printed with "entry"; the checks below assert it)

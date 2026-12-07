@@ -947,6 +947,9 @@ end
 -- SYSTEM > FILES (Linux desktop and Windows, M53 C3): CLEAN UP and EXT FOLDERS as one page; the two old pages stay under their ids
 if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then m["FILES"] = require 'core/menu/files' end
 
+-- SYSTEM > PORTS (Linux desktop and Windows, M53 C4): what is connected, read only, over the old GRID PORTS and MIDI ROUTES pages (Windows) and the virmidi route (Linux)
+if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then m["PORTS"] = require 'core/menu/ports' end
+
 -- Windows build only (docs/port/phase-m3.md, "UI principle"): the list pages of the system menu are drawn brighter (unselected rows were level 4 on black: dim and olive under a theme), the numbers of the
 -- audio are written to norns.log every ten seconds, and a MIC that cannot work says what to do. Nothing here runs on Linux or macOS: _norns.audio_devices exists only in norns.exe
 if _norns.audio_devices ~= nil then
@@ -967,6 +970,11 @@ if _norns.audio_devices ~= nil then
   if m["FILES"] and not m["FILES"].winui_wrapped then
     m["FILES"].draw_rows = winui.wrap(m["FILES"].draw_rows)
     m["FILES"].winui_wrapped = true
+  end
+  -- PORTS (M53 C4) draws its rows itself; the old pages it opens are drawn by their own (unwrapped, as under DEVICES: they use winui.list)
+  if m["PORTS"] and not m["PORTS"].winui_wrapped then
+    m["PORTS"].draw_rows = winui.wrap(m["PORTS"].draw_rows)
+    m["PORTS"].winui_wrapped = true
   end
   hook.system_post_startup:register("menu-audio-log", function()
     local audio = m["AUDIO"]

@@ -66,10 +66,10 @@ end
 
 local function sync_list()
   if is_windows() then
-    if #m.list ~= #BASE_LIST + 2 then
+    -- M53 C4: "grid ports" and "midi routes" are not entries here any more: SYSTEM > PORTS shows them and opens the two pages (their code below is the one PORTS goes through, DEVICES keeps the modes for a page that is
+    -- opened by id)
+    if #m.list ~= #BASE_LIST then
       m.list = {table.unpack(BASE_LIST)}
-      m.list[#m.list + 1] = "grid ports"
-      m.list[#m.list + 1] = "midi routes"
       if m.mode == "type" then m.len = #m.list end
     end
     return

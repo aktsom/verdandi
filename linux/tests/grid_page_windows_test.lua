@@ -103,15 +103,9 @@ grid, arc, hid = {devices = {}, vports = {}}, {devices = {}, vports = {}}, {devi
 status = ""
 local dev = dofile("lua/core/menu/devices.lua")
 dev.init(); dev.redraw()
-check(dev.list[#dev.list - 1] == "grid ports" and dev.list[#dev.list] == "midi routes", "the DEVICES list ends with grid ports and midi routes")
-check(shown("GRID PORTS >"), "and shows it")
-status = "note=COM6: another program has this port open\n"
-dev.redraw()
-check(shown("GRID: 1 PROBLEM >"), "a problem is visible in the list itself")
-dev.enc(2, 99); dev.enc(2, -1); dev.key(3, 1); dev.redraw()
-check(dev.mode == "wingrid" and shown("COM6"), "K3 opens the grid page")
-dev.key(2, 1)
-check(dev.mode == "type" and dev.list[dev.pos] == "grid ports", "K2 comes back to the entry")
+-- M53 C4: the entries "grid ports" and "midi routes" are not in DEVICES any more (SYSTEM > PORTS opens the two pages: linux/tests/ports_page_test.lua)
+for _, e in ipairs(dev.list) do check(e ~= "grid ports" and e ~= "midi routes", "DEVICES has no " .. e .. " entry (C4)") end
+check(dev.list[#dev.list] == "keyboard layout", "the DEVICES list ends with its own entries")
 
 if W then
   status = "grid=COM6\tm1234567\tmonome 128 (a very long name for a grid)\t16\t8\ngrid=COM12\tM0000163\tmonome 256\t16\t16\nnote=COM21: a monome is on this port but did not answer (m1111111). Unplug it and plug it in again; it is tried again every few seconds\nother=COM100: Standard Serial over Bluetooth link: a serial port that is not a monome, not opened\n"

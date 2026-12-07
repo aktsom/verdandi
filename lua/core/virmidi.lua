@@ -134,6 +134,16 @@ function M.note(t)
   return nil
 end
 
+--- the state of the route for SYSTEM > PORTS (read only), by the same checks as the note above: t = {to, count, names, loaded}. "off" (alsa_midi_out_to= is not set), "working" (a port matched the prefix),
+--- "not loaded" (the prefix names the virtual MIDI card and the module is not loaded: the note says so at every start) or "waiting" (the module is there or not needed, no port matched yet). the second result is the matched names
+function M.state(t)
+  local to = t.to or ""
+  if to == "" then return "off" end
+  if (t.count or 0) > 0 then return "working", t.names end
+  if M.wants_module(to) and not t.loaded then return "not loaded" end
+  return "waiting"
+end
+
 --- the watcher of the window note: call it every few seconds (the menu does, at the start and in its poll), it returns the note to show (or nil). `link` gives count, names of the ports the route matched; now gives the time.
 --- it reads the remembered route once, and remembers the route the first time its note is shown, so the note of a working route comes once per route and not at every start (M55)
 function M.watch(link, now)

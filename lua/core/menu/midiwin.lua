@@ -24,6 +24,7 @@ local function parse(text)
 end
 
 local function refresh() m.st = parse(_norns.midi_status and _norns.midi_status() or "") end
+m.refresh = refresh -- (PORTS reads the same data, M53 C4)
 
 -- the rows: {label, value, kind, help}
 local function rows()

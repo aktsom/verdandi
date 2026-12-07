@@ -190,7 +190,7 @@ local function system_with(platform)
   return table.concat(m.pages, ","), table.concat(m.list, "|")
 end
 local pages, list = system_with("linux")
-check(pages == "DEVICES,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART", "SYSTEM on a computer: " .. pages) -- (M53 C2: LOOK instead of UI and BOX; C3: FILES holds CLEAN UP and EXT FOLDERS on Linux and Windows)
+check(pages == "DEVICES,PORTS,AUDIO,MODS,LOOK,MIDIMAP,FILES,RESET,RESTART", "SYSTEM on a computer: " .. pages) -- (M53 C2: LOOK instead of UI and BOX; C4: PORTS after DEVICES; C3: FILES holds CLEAN UP and EXT FOLDERS on Linux and Windows)
 check(list:find("FILES >", 1, true) ~= nil, "the list shows 'FILES >' (CLEAN UP is a section of it)")
 check(select(1, system_with("macos")):find("CLEANUP", 1, true) ~= nil, "on the Mac CLEAN UP stays its own entry")
 pages = system_with(nil)

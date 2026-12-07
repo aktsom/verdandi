@@ -1026,3 +1026,11 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] SCREEN colour row: hold a key or turn E3 fast and let go: the numbers and the on-screen encoder stop at once (no after-lag), like the THEME rows. Do this on the Windows PC too.
 - [ ] Step labels read 0.5x, 1x, 2x (Ctrl+E3 / Ctrl+= / Ctrl+-); the setting is remembered.
 - [ ] Switch the size while nudging, slow and fast: every step changes the colour. If steps move without a change, note whether the code on the row changes (a one-level change on a dark screen can be invisible) or the row stays still.
+
+## M53 C4: SYSTEM > PORTS (Windows PC and Linux laptop)
+- [ ] SYSTEM list: PORTS is the second entry, right after DEVICES (Windows and Linux). On the Mac nothing changed.
+- [ ] Windows: DEVICES no longer has "grid ports" and "midi routes". PORTS > GRID shows your grids by name and port, VIRTUAL GRID `closed` or `open <slot>` (open the virtual grid with its window key and look again: the slot follows).
+- [ ] Windows: with serialosc running (a process or a Running service) PORTS shows a SERIALOSC row `running`; with it stopped, no such row. K3 on it opens the old page (K3 asks, the second K3 stops it), K2 comes back to PORTS.
+- [ ] Windows: MIDI ROUTES lists your loopMIDI cables as `up`, a port another program holds as `held`; with no loopMIDI, one `CABLES none` row. K3 opens the old MIDI ROUTES page (the tests still work), K2 comes back.
+- [ ] Linux: with the route set (`alsa_midi_out_to=`): PORTS > MIDI ROUTES > VIRMIDI says `working` while Reaper's route is up; after `sudo rmmod snd-virmidi` (or on a fresh boot without the module) it says `not loaded`, and the start-up note still says so. With the setting off, no MIDI ROUTES heading. Linux has no SERIALOSC and no loopMIDI rows.
+- [ ] Long names (a long cable name): the full name is under the list when the row is selected. E3 and K3 change nothing on Linux.
