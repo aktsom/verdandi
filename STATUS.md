@@ -1,3 +1,6 @@
+## M55 follow-up: the four findings on the brightness nudge (Linux desktop and Windows; Mac unchanged)
+- Hue kept toward black (dark-range code search + hue tolerance), the SCREEN colour redraw coalesced in C (`look_latest.h`: one SDL event, the newest look), labels 0.5x/1x/2x, size switch resets the speed (no stale state found). Notes, numbers and proofs: `docs/port/m55-nudge-fixes.md`, `m55-nudge-fixes-without.txt`. Not measured: ms per redraw on a real window (checklist).
+
 ## M55 step A (Linux desktop and Windows; Mac unchanged): the colour nudge on LOOK steps the brightness (OKLab lightness), hue and saturation kept, applied and saved at once
 - Replaces the hex-number stepping of M53 C5: three steps (fine 0.5 %, normal 1 %, wide 2 %; `nudge_step=fine|normal|wide`, an old number is converted), no keep and no undo, K3 always opens the picker, hint "E3 BRIGHTNESS  K3 PICKER". Note and proof: `docs/port/phase-m55-brightness-nudge.md`, `m55-brightness-nudge-without.txt`. Not run here: the feel on the real laptop and the Windows PC (checklist).
 

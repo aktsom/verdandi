@@ -112,6 +112,7 @@
 #endif
 #include "platform/common/desktop_shell.h"
 #include "platform/common/key_names.h"
+#include "platform/common/look_latest.h"
 #include "platform/common/redraw_throttle.h"
 #include "product.h"
 #include "sdl_bridge.h"
@@ -840,23 +841,20 @@ void sdl_bridge_clipboard_request(void) {
     SDL_PushEvent(&ev);
 }
 
+// M55: the newest look of the screen, one event at a time (look_latest.h): a held key or a fast turn on LOOK must not queue an event, and a whole redraw, per step
+static look_latest look_newest;
+
 void sdl_bridge_set_screen_look(double brightness, int r, int g, int b, double gamma) {
-    double *v = (double *)malloc(5 * sizeof(double));
-    if (v == NULL) {
-        return;
+    if (!look_newest.set(brightness, r, g, b, gamma)) {
+        return; // an event is on its way: it takes these values
     }
-    v[0] = brightness;
-    v[1] = r;
-    v[2] = g;
-    v[3] = b;
-    v[4] = gamma;
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = toast_event_type;
     ev.user.code = 3;
-    ev.user.data1 = v;
+    ev.user.data1 = NULL;
     if (SDL_PushEvent(&ev) < 1) {
-        free(v);
+        look_newest.queue_failed();
     }
 }
 #endif
@@ -4656,13 +4654,13 @@ void sdl_bridge_run(void) {
 #ifdef NORNS_LINUX_DESKTOP
             } else if (ev.user.code == 3) {
                 // SYSTEM > UI: a new look for the screen (sdl_bridge_set_screen_look)
-                double *v = (double *)ev.user.data1;
+                double v[5];
+                look_newest.take(v); // (the newest values; a call from now on queues the next event)
                 look_brightness = v[0];
                 look_rgb[0] = (int)v[1];
                 look_rgb[1] = (int)v[2];
                 look_rgb[2] = (int)v[3];
                 look_gamma = v[4];
-                free(v);
                 if (!ui_look_normalise(&look_rgb[0], &look_rgb[1], &look_rgb[2])) {
                     look_rgb[0] = look_rgb[1] = look_rgb[2] = 255;
                 }

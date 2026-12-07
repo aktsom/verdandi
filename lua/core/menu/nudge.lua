@@ -8,7 +8,7 @@
 -- not fit the screen's colour range the chroma is reduced as little as needed, and it comes back on the way back, so black or white and back gives the same colour. a step is never dead: if a step of lightness
 -- gives the same 8-bit code (near black and near white a step of 1 % is smaller than one 8-bit step), the lightness goes on in the same direction until the code changes.
 --
--- the step (E3 slow turn, one key press): fine 0.5 %, normal 1 % (the default), wide 2 % of the lightness range. CTRL+E3 or CTRL + - / = cycle fine, normal, wide (the ends stay); saved as nudge_step in ui.conf (the
+-- the step (E3 slow turn, one key press): fine 0.5 %, normal 1 % (the default), wide 2 % of the lightness range; the screen shows them as 0.5x, 1x and 2x. CTRL+E3 or CTRL + - / = cycle fine, normal, wide (the ends stay); saved as nudge_step in ui.conf (the
 -- word; an old number 1..32 is read as: 1, 2 fine; 4, 8 normal; 16, 32 wide), no row for it. turning fast (turns less than 0.2 s apart, the same way) makes it 3 times as much after 8 turns and 8 times after 24; slowing
 -- down or turning back returns to the step. a release of a key (delta 0) does nothing, an auto-repeat is one turn.
 local N = {}
@@ -16,7 +16,7 @@ local N = {}
 N.STEPS = {"fine", "normal", "wide"}
 N.DEFAULT_STEP = "normal"
 N.SIZE = {fine = 0.005, normal = 0.01, wide = 0.02} -- of the lightness range (0 black .. 1 white)
-N.LABEL = {fine = "0.5%", normal = "1%", wide = "2%"}
+N.LABEL = {fine = "0.5x", normal = "1x", wide = "2x"} -- (shown as a multiple of the normal step: M55 follow-up)
 N.GAP = 0.2          -- seconds between two turns that still count as "fast"
 N.AFTER = {8, 24}    -- fast turns in a row before the step is 3 times, then 8 times as much
 N.FACTOR = {1, 3, 8}
@@ -76,10 +76,33 @@ local function in_gamut(L, C, h)
   return r >= -e and r <= 1 + e and g >= -e and g <= 1 + e and b >= -e and b <= 1 + e
 end
 
---- L, C, h -> "RRGGBB". a colour outside the screen's colour range keeps its lightness and hue and loses as little chroma as needed (found by bisection)
+-- the dark end: an 8-bit code with values below about 40 has too few levels to keep a hue (R 1, B 8 is not the violet that was R 3, B 9, and a red-only 080000 is not the yellow that was 0E0700), so
+-- the plain rounding of each channel shows as a colour that turns blue or red on the last steps. there the code that is closest to the wanted colour in OKLab (among the codes around it) is taken, and a
+-- code whose hue is still more than HUE_TOLERANCE away is NOT shown: that lightness is skipped, so the colour gets duller and then goes to black, and it never turns another colour.
+N.DARK = 40            -- an 8-bit value below this is "dark": the codes around the wanted one are searched
+N.HUE_TOLERANCE = 0.2  -- radians (about 11 degrees): the most a code shown near black may be away from the hue of the start
+N.MIN_CHROMA = 0.012   -- below this a colour is grey: it has no hue to keep
+
+local function srgb_byte(c) c = from_linear(math.max(0, math.min(1, c))); return math.max(0, math.min(255, math.floor(c * 255 + 0.5))), c * 255 end
+
+--- the OKLab values of an 8-bit triple
+local function lab_of(r, g, b)
+  local lr, lg, lb = to_linear(r), to_linear(g), to_linear(b)
+  local l = cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+  local m = cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+  local s = cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+  return 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+         1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+         0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+end
+
+local function hue_gap(a, b) local d = math.abs(a - b) % (2 * math.pi); if d > math.pi then d = 2 * math.pi - d end return d end
+
+--- L, C, h -> "RRGGBB", or "RRGGBB" nil-hue-checked: the second result is false when the code is dark and its hue is not the wanted one (the caller skips this lightness). a colour outside the screen's colour
+--- range keeps its lightness and hue and loses as little chroma as needed (found by bisection)
 function N.from_oklch(L, C, h)
-  if L <= 0 then return "000000" end
-  if L >= 1 then return "FFFFFF" end
+  if L <= 0 then return "000000", true end
+  if L >= 1 then return "FFFFFF", true end
   if C > 0 and not in_gamut(L, C, h) then
     local lo, hi = 0, C
     for _ = 1, 24 do
@@ -88,9 +111,23 @@ function N.from_oklch(L, C, h)
     end
     C = lo
   end
-  local r, g, b = linear_rgb(L, C, h)
-  local function byte(c) c = from_linear(math.max(0, math.min(1, c))); return math.max(0, math.min(255, math.floor(c * 255 + 0.5))) end
-  return string.format("%02X%02X%02X", byte(r), byte(g), byte(b))
+  local fr, fg, fb = linear_rgb(L, C, h)
+  local r, rf = srgb_byte(fr)
+  local g, gf = srgb_byte(fg)
+  local b, bf = srgb_byte(fb)
+  if C < N.MIN_CHROMA or math.max(rf, gf, bf) >= N.DARK then return string.format("%02X%02X%02X", r, g, b), true end
+  -- dark: the nearest code in OKLab (lightness counts half: the hue and the saturation matter more than a hair of lightness)
+  local wa, wb = C * math.cos(h), C * math.sin(h)
+  local best, bd, br, bg, bb2
+  for dr = -1, 1 do for dg = -1, 1 do for db = -1, 1 do
+    local cr, cg, cb = math.max(0, math.min(255, math.floor(rf) + dr + (rf % 1 >= 0.5 and 1 or 0))), math.max(0, math.min(255, math.floor(gf) + dg + (gf % 1 >= 0.5 and 1 or 0))), math.max(0, math.min(255, math.floor(bf) + db + (bf % 1 >= 0.5 and 1 or 0)))
+    local l2, a2, b2 = lab_of(cr, cg, cb)
+    local d = (0.5 * (l2 - L)) ^ 2 + (a2 - wa) ^ 2 + (b2 - wb) ^ 2
+    if bd == nil or d < bd then bd, br, bg, bb2 = d, cr, cg, cb end
+  end end end
+  local _, a3, b3 = lab_of(br, bg, bb2)
+  local ok = (br + bg + bb2 > 0) and math.sqrt(a3 * a3 + b3 * b3) >= N.MIN_CHROMA * 0.5 and hue_gap(math.atan(b3, a3), h) <= N.HUE_TOLERANCE
+  return string.format("%02X%02X%02X", br, bg, bb2), ok
 end
 
 --- the step setting: "fine", "normal" or "wide". an old number (hex amounts 1..32 of the first nudge) is converted: 1 and 2 fine, 4 and 8 normal, 16 and 32 wide; anything else gives the default
@@ -125,9 +162,10 @@ local function next_code(s, dir, size, min)
     count = count + 1
     L = L + dir * size
     if L <= 0 then L = 0 elseif L >= 1 then L = 1 end
-    local hex = N.from_oklch(L, s.C, s.h)
-    if min ~= nil and tonumber(hex, 16) < min then hex = string.format("%06X", min) end
-    if hex ~= s.hex then return hex, L end
+    local hex, fits = N.from_oklch(L, s.C, s.h)
+    if fits == false then hex = nil end -- (a dark code with another hue: this lightness is skipped)
+    if hex ~= nil and min ~= nil and tonumber(hex, 16) < min then hex = string.format("%06X", min) end
+    if hex ~= nil and hex ~= s.hex then return hex, L end
     if L <= 0 or L >= 1 then return nil end -- (the end: the code cannot change any more)
   end
   return nil

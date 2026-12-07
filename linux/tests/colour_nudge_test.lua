@@ -280,7 +280,8 @@ check(ui.state.nudge_step == "fine", "CTRL + E3 down: fine (" .. tostring(ui.sta
 check((slurp("/home/we/ui.conf") or ""):find("nudge_step=fine", 1, true) ~= nil, "saved in ui.conf as the word")
 check(tint() == "808080" and #looks == 0, "changing the step does not nudge")
 look.redraw()
-check(shown("STEP 0.5%"), "the line says STEP 0.5%")
+check(shown("STEP 0.5x"), "the line says STEP 0.5x (the labels are 0.5x, 1x, 2x)")
+check(nudge.LABEL and nudge.LABEL.fine == "0.5x" and nudge.LABEL.normal == "1x" and nudge.LABEL.wide == "2x", "the three labels are 0.5x, 1x and 2x")
 look.keycode("EQUAL", 1)
 check(ui.state.nudge_step == "normal", "CTRL + = goes to normal")
 look.keycode("EQUAL", 1)
@@ -327,6 +328,98 @@ ui.load()
 check(ui.state.nudge_step == "normal", "an older ui.conf without the key: normal")
 ui.save()
 check((slurp("/home/we/ui.conf") or ""):find("nudge_step=normal", 1, true) ~= nil, "and it is written back in the new form")
+
+
+-- ---- M55 follow-up 1: darkening keeps the hue (no blue toward black): a pink, a yellow, a green (and more) going down to black ----
+local function gap(a, b) local d = math.abs(a - b) % (2 * math.pi); if d > math.pi then d = 2 * math.pi - d end return d end
+for _, start in ipairs({"FF69B4", "FFCC00", "33CC33", "C040FF", "E91E63", "FF8000", "00CCCC"}) do
+  setup(start)
+  local h_start = hue_chroma(start)
+  local worst, at, count = 0, nil, 0
+  for _ = 1, 130 do
+    turn(-1)
+    count = count + 1
+    local t = tint()
+    if t == "000001" then break end
+    local h, c = hue_chroma(t)
+    if c > 0.012 then
+      local g = gap(h, h_start)
+      if g > worst then worst, at = g, t end
+    end
+  end
+  check(worst < 0.25, start .. " darkened: the hue stays within 0.25 rad all the way to black (worst " .. string.format("%.2f", worst) .. " at " .. tostring(at) .. ")")
+  check(tint() == "000001", start .. " ends at black (" .. tint() .. ")")
+end
+-- the same on a THEME colour (it can reach 000000), and every step still changes the code
+goto_row("box", "ENCODERS")
+box.set_part("encoders", "FF69B4")
+local hp = hue_chroma("FF69B4")
+local bad_h, same = 0, 0
+local pc = cur_part("encoders")
+for _ = 1, 130 do
+  turn(-1)
+  local t = cur_part("encoders")
+  if t == pc then same = same + 1 end
+  pc = t
+  local h, c = hue_chroma(t)
+  if c > 0.012 and gap(h, hp) > bad_h then bad_h = gap(h, hp) end
+end
+check(bad_h < 0.25 and cur_part("encoders") == "000000", "THEME pink darkened: hue kept (" .. string.format("%.2f", bad_h) .. ") and black reached (" .. tostring(cur_part("encoders")) .. ")")
+press(2)
+-- and from black back up: the first colour shown has the hue again (no blue first step)
+setup("FF69B4")
+for _ = 1, 130 do turn(-1) end
+turn(1) turn(1) turn(1)
+local ch, cc = hue_chroma(tint())
+check(cc < 0.012 or gap(ch, hue_chroma("FF69B4")) < 0.25, "going up from black the first colours have the hue (" .. tint() .. ")")
+
+-- ---- M55 follow-up 4: switching the step size during nudging leaves no stale state: every turn changes the colour ----
+for _, sw in ipairs({"keys", "enc"}) do
+  setup("808080")
+  local prev = tint()
+  local stale = 0
+  local order = {"fine", "wide", "normal", "fine", "normal", "wide", "wide", "fine"}
+  for i = 1, 40 do
+    -- every few turns the size is switched (Ctrl+= / Ctrl+- or Ctrl+E3), then the nudge goes on, slow or fast
+    if i % 3 == 0 then
+      ctrl_down = true
+      local want = order[(i // 3 - 1) % #order + 1]
+      local at = ui.state.nudge_step
+      if sw == "keys" then
+        for _ = 1, 3 do if ui.state.nudge_step ~= want then look.keycode((want == "fine" or (want == "normal" and at == "wide")) and "MINUS" or "EQUAL", 1) end end
+      else
+        for _ = 1, 3 do if ui.state.nudge_step ~= want then look.enc(3, (want == "fine" or (want == "normal" and at == "wide")) and -1 or 1) end end
+      end
+      ctrl_down = false
+    end
+    local dir = ((i - 1) // 6) % 2 == 0 and -1 or 1 -- (six down, six up: it stays between the ends)
+    if i % 2 == 0 then fast(dir) else turn(dir) end
+    if tint() == prev then stale = stale + 1 end
+    prev = tint()
+  end
+  check(stale == 0, "switching the size (" .. sw .. ") while nudging: every turn changes the colour (" .. stale .. " did not)")
+end
+-- a switch in the middle of a fast run: the speed is not carried over, and the colour keeps changing
+setup("808080")
+for _ = 1, 30 do fast(1) end
+local before_sw = tint()
+ctrl_down = true
+look.keycode("MINUS", 1)
+ctrl_down = false
+fast(-1)
+check(tint() ~= before_sw, "a size switch in the middle of a fast run: the next turn changes the colour")
+local d1 = lightness(before_sw) - lightness(tint())
+check(d1 > 0 and d1 < 0.012, "and it is a step of the new size, not the speed of the run before (" .. string.format("%.4f", d1) .. ")")
+-- the hue is not lost by a size switch
+setup("336699")
+local hs = hue_chroma("336699")
+for _ = 1, 10 do turn(-1) end
+ctrl_down = true
+look.keycode("EQUAL", 1) look.keycode("EQUAL", 1)
+ctrl_down = false
+for _ = 1, 10 do turn(-1) end
+local h_after = hue_chroma(tint())
+check(gap(h_after, hs) < 0.1, "the remembered hue survives a size switch (" .. string.format("%.2f", gap(h_after, hs)) .. ")")
 
 -- ---- 9. K3 always opens the picker, K2 goes back, nothing says keep or undo ----
 setup("808080")

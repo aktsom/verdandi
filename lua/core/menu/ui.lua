@@ -99,6 +99,7 @@ local function on_colour_row() return nudge_on() and m.mode == "rows" and m.rows
 local function nudge_step(dir)
   local s = nudge.step_after(ui.state.nudge_step, dir)
   ui.set_nudge_step(s)
+  nudge.reset() -- (the speed of a fast turn does not carry over to the new size)
   m.msg = "STEP " .. nudge.LABEL[s]
 end
 

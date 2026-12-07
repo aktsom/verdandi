@@ -1020,3 +1020,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] It ends at white and at black (SCREEN just above black), and going to black or white and back gives the same colour. No step feels stuck near black or white.
 - [ ] Ctrl+E3 and Ctrl+- / Ctrl+= cycle fine, normal, wide; the setting survives a restart; no new LOOK row. A ui.conf from the earlier build (nudge_step=8) reads as normal.
 - [ ] K3 on a colour row always opens the picker; K2 goes back; no keep/undo text. Ctrl+C / Ctrl+V still work. Nudged colours are there after a restart.
+
+## M55 follow-up (nudge fixes): Windows PC and Linux laptop
+- [ ] Step a pink, a violet and a yellow down to black with E3 / the keys: the colour gets duller but never turns blue (or red) on the last steps, then goes to black. Up from black the first colours have the hue.
+- [ ] SCREEN colour row: hold a key or turn E3 fast and let go: the numbers and the on-screen encoder stop at once (no after-lag), like the THEME rows. Do this on the Windows PC too.
+- [ ] Step labels read 0.5x, 1x, 2x (Ctrl+E3 / Ctrl+= / Ctrl+-); the setting is remembered.
+- [ ] Switch the size while nudging, slow and fast: every step changes the colour. If steps move without a change, note whether the code on the row changes (a one-level change on a dark screen can be invisible) or the row stays still.
