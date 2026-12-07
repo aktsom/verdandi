@@ -118,6 +118,9 @@ matron/src/platform/windows/grid/grid_win.cc
 matron/src/platform/windows/grid/serialosc_win.cc
 # --- M13: the virtual arc (a named pipe that libmonome opens; docs/port/phase-m13.md)
 matron/src/platform/windows/vgrid_device_win.c
+# --- M57: SHARE GRID / SHARE ARC (the OSC front: serialosc on 127.0.0.1:12002 for other programs; docs/port/phase-m57.md)
+matron/src/platform/windows/osc_front/osc_front.cc
+matron/src/platform/windows/osc_front/osc_front_win.cc
 # --- M16: the PIN button (always on top): what Windows says about a window, for the CI check
 matron/src/platform/windows/pin_native_win.c
 matron/src/platform/windows/view_covered_win.c

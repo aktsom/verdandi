@@ -1,3 +1,8 @@
+## M57 (Windows only; Mac and Linux unchanged): SHARE GRID and SHARE ARC, stage 1 (virtual grid and virtual arc played as serialosc on 127.0.0.1:12002)
+- Built: the OSC front (`matron/src/platform/windows/osc_front/`), the device sink in `vgrid_device_win.c`, the window glue in `sdl_bridge.cc` (`VGRID_SHARE`), `_norns.share_set/share_status`, and the PORTS rows (GRID: SHARE GRID; new ARC section: VIRTUAL ARC, SHARE ARC). Note and choices: `docs/port/phase-m57.md`, `DECISIONS.md` (M57).
+- Tested here: `osc_front_test` (real front, liblo client, Linux), `ports_share_test.lua` (+ `m57-ports-share-without.txt`), `windows_share_probe_test.sh`, mingw compile check of the changed Windows files. Windows CI probe `VERDANDI_PROBE=share` runs in windows-m1.
+- Not tested: a real Max for Live device or serialosc-aware program (HARDWARE-CHECKLIST.md "M57"). Stage 2 (real grids) not started.
+
 ## M56 (Linux desktop and Windows; Mac unchanged): the SCREEN colour row no longer keeps moving after release
 - Cause measured: a crisp redraw of the screen picture costs 7 to 58 ms at a normal window size, twice per step; the SCREEN look handler now draws the quick way like the THEME colours. Note, numbers and proof: `docs/port/m56-screen-lag.md`, `m56-oled-draw-bench.txt`, `m56-screen-lag-without.txt`; test `linux/tests/screen_lag_test.sh`. Hands-on: HARDWARE-CHECKLIST.md "M56".
 

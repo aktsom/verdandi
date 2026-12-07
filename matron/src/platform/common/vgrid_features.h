@@ -6,6 +6,8 @@
  *   VGRID_SWITCH  the switch between a real grid and the virtual grid below the window: the real grid that takes part (_norns.grid_peer), the copy of the LEDs, and the
  *                 test hooks with a second grid (M43, M45)
  *
+ *   VGRID_SHARE   (M57) SHARE GRID and SHARE ARC: the virtual grid and arc handed to other programs over OSC (osc_front). Windows only, and only with VGRID_SWITCH
+ *
  * the macOS build defines neither. the Linux desktop and the Windows build define both: VGRID_WINDOW since M50 stage 2 (the window is the shared code of the Linux desktop: ROTATE, Shift,
  * Ctrl chord, right click latch, hint line) and VGRID_SWITCH since stage 3 (the switch between a real grid and the virtual one, with the M45 rules for the slots). VGRID_TEST_NO_ROTATE: a test
  * builds the code as the Mac build sees it, on Linux (linux/tests/vgrid_no_rotate_build_test.sh).
@@ -19,4 +21,9 @@
 #ifndef VGRID_TEST_NO_SWITCH
 #define VGRID_SWITCH 1
 #endif
+#endif
+
+// M57: Windows only (docs/port/phase-m57.md)
+#if defined(NORNS_WINDOWS) && defined(VGRID_SWITCH)
+#define VGRID_SHARE 1
 #endif

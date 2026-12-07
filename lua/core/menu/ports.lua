@@ -3,7 +3,9 @@
 --   GRID           Windows: SERIALOSC (a row only while a live process or a Running service holds the ports: the rule of the old page), the grids found, the ports with a problem; both: VIRTUAL GRID (open and its slot, or closed)
 --   MIDI ROUTES    Windows: the virtual MIDI cables (up = found) and the ports another program holds; Linux: VIRMIDI (working, waiting, not loaded), the ALSA route to the virtual raw MIDI card for Reaper
 -- rows that do not apply on this machine are not there (a section without a row has no heading either). keys as on norns: E2 moves over the rows, K2 goes back; K3 on a Windows row opens the old page for it (the settings
--- and tests are still there: SERIALOSC stop and AUTO STOP, the route tests), K2 there comes back here. later two switch rows (SHARE GRID, SHARE ARC) will be added to the GRID section: this page builds none of them.
+-- and tests are still there: SERIALOSC stop and AUTO STOP, the route tests), K2 there comes back here.
+-- M57 (Windows, docs/port/phase-m57.md): two switch rows, SHARE GRID (last row of GRID) and SHARE ARC (in the new ARC section, under VIRTUAL ARC). K3 on one turns the switch at once: while it is on the virtual
+-- device belongs to the other programs on this computer (serialosc on 127.0.0.1:12002), norns scripts do not get it. "off", "on: other programs" or "blocked: <program>" (the port is held). both are off at every start; nothing is saved.
 local winui = require 'core/menu/winui'
 
 local m = {id = "PORTS", pos = 1, top = 1, tick = 0, sub = nil}
@@ -11,6 +13,8 @@ local m = {id = "PORTS", pos = 1, top = 1, tick = 0, sub = nil}
 local VISIBLE = 5 -- lines (headings count); the two lines under them are the information and the key hint
 local PAGE_TICKS = 12
 local VIRTUAL = "^virtual grid"
+
+local SHARE = {grid = 0, arc = 1} -- the kinds of _norns.share_set
 
 local function dbg(s) print("PORTS page: " .. s) end
 
@@ -86,20 +90,64 @@ local function virmidi_rows()
   return {{label = "VIRMIDI", value = "waiting", warn = true, help = "ALSA MIDI: no port named " .. V.to() .. " yet. SYSTEM > DEVICES > VIRMIDI has the guide."}}
 end
 
+-- the switches (_norns.share_status: "grid=off|on|blocked: <program>", "arc=...", "grid_open=0|1", "arc_open=0|1"). nil where there is no such thing (not Windows)
+local function share_status()
+  if not windows() or not (_norns and _norns.share_status) then return nil end
+  local ok, text = pcall(_norns.share_status)
+  if not ok or type(text) ~= "string" then return nil end
+  local t = {}
+  for k, v in text:gmatch("([%w_]+)=([^\n]*)") do t[k] = v end
+  return t
+end
+
+local function share_row(what, state)
+  local on = state == "on"
+  local blocked = state and state:match("^blocked: (.*)$")
+  local label = "SHARE " .. what:upper()
+  local dev = "virtual " .. what
+  if on then
+    return {label = label, value = "on: other programs", share = SHARE[what], on = true,
+      help = "On: other programs on this computer use the " .. dev .. " (OSC, 127.0.0.1 port 12002). Scripts do not get it now. K3 turns it off and gives it back."}
+  elseif blocked then
+    return {label = label, value = "blocked: " .. blocked, share = SHARE[what], warn = true,
+      help = "Blocked: " .. blocked .. " holds UDP port 12002 (a serialosc?). Close it, then press K3 to try again."}
+  end
+  return {label = label, value = "off", share = SHARE[what],
+    help = "Off. K3 lets other programs on this computer, such as a Max for Live device, use the " .. dev .. ". Scripts do not get it while it is on."}
+end
+
 --- the sections: {{head = "GRID", rows = {{label, value, help, opens, warn}}}, ...}. a section without a row is not there
 function m.sections()
   local secs = {}
   local g = {}
   if windows() then for _, r in ipairs(grid_rows()) do g[#g + 1] = r end end
+  local st = share_status()
   local open, slot = m.virtual_grid()
+  if st and st.grid_open == "1" then open = true end -- (shared: open, but not in norns' list)
   if open ~= nil then
-    if open then
+    if st and st.grid == "on" and open then
+      g[#g + 1] = {label = "VIRTUAL GRID", value = "shared", help = "The virtual grid is open and shared with other programs. Scripts do not get it until SHARE GRID is off."}
+    elseif open then
       g[#g + 1] = {label = "VIRTUAL GRID", value = "open " .. slot, help = "The virtual grid is open, in slot " .. slot .. ". Choose its slot on SYSTEM > DEVICES > GRID."}
     else
       g[#g + 1] = {label = "VIRTUAL GRID", value = "closed", help = "The virtual grid is closed. When it is opened it takes slot " .. slot .. " (SYSTEM > DEVICES > GRID)."}
     end
   end
+  if st then g[#g + 1] = share_row("grid", st.grid) end
   if #g > 0 then secs[#secs + 1] = {head = "GRID", rows = g} end
+  if st then
+    local a = {}
+    local aopen = st.arc_open == "1"
+    if st.arc == "on" and aopen then
+      a[#a + 1] = {label = "VIRTUAL ARC", value = "shared", help = "The virtual arc is open and shared with other programs. Scripts do not get it until SHARE ARC is off."}
+    elseif aopen then
+      a[#a + 1] = {label = "VIRTUAL ARC", value = "open", help = "The virtual arc is open. Open or close it with the ARC button of the window."}
+    else
+      a[#a + 1] = {label = "VIRTUAL ARC", value = "closed", help = "The virtual arc is closed. Switching SHARE ARC on opens it."}
+    end
+    a[#a + 1] = share_row("arc", st.arc)
+    secs[#secs + 1] = {head = "ARC", rows = a}
+  end
   local mid = windows() and midi_rows() or virmidi_rows()
   if #mid > 0 then secs[#secs + 1] = {head = "MIDI ROUTES", rows = mid} end
   return secs
@@ -192,7 +240,12 @@ m.key = function(n, z)
   elseif n == 3 and windows() then
     local lines, total = m.lines()
     local row = selected(lines, total)
-    if row and row.opens then
+    if row and row.share then
+      -- the switch turns at once; blocked, off: on (tried), on: off
+      local ok, r = pcall(_norns.share_set, row.share, not row.on)
+      if not ok then dbg("share_set raised an error: " .. tostring(r)) end
+      _menu.redraw()
+    elseif row and row.opens then
       stop_timer()
       m.sub = row.opens
       require(SUB[m.sub]).init()
@@ -221,6 +274,7 @@ local function scrollbar(first, total)
 end
 
 local function hint(row)
+  if windows() and row and row.share then return row.on and "K3 OFF  K2 BACK" or "K3 ON  K2 BACK" end
   if windows() and row and row.opens then return "K3 DETAILS  K2 BACK" end
   return "K2 BACK"
 end

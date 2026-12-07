@@ -1,0 +1,10 @@
+# M57: linux/tests/ports_share_test.lua against the PORTS page as it was before (lua/core/menu/ports.lua at the commit before M57): it fails
+FAIL sections: GRID,MIDI ROUTES
+FAIL GRID ends with VIRTUAL GRID, SHARE GRID: VIRTUAL GRID
+FAIL ARC: CABLES
+FAIL SHARE GRID reads off
+FAIL SHARE ARC reads off
+lua5.3: /tmp/old/t.lua:70: attempt to index a nil value
+stack traceback:
+	/tmp/old/t.lua:70: in main chunk
+	[C]: in ?

@@ -125,6 +125,10 @@
 extern "C" int pin_native_topmost(SDL_Window *w);
 #endif
 #include "vgrid_device.h"
+#ifdef NORNS_WINDOWS
+#include "platform/windows/osc_front/osc_front.h" // M57: SHARE GRID / SHARE ARC
+#include "platform/windows/osc_front/osc_front_win.h"
+#endif
 #include "vgrid_skin.h"
 #ifdef VGRID_WINDOW
 #include "../linux/vgrid_view.h"
@@ -1644,6 +1648,21 @@ static void grid_chord_release(void) {
 }
 #endif
 
+#ifdef VGRID_SHARE
+// M57: the device is shared with another program (osc_front): it is not in norns' device list, and its keys and LEDs belong to the other program. grid_resizing: the close and open of a new size keep the wish
+static bool grid_shared = false, arc_shared = false, grid_resizing = false;
+static volatile int share_open[OSC_FRONT_KINDS] = {0, 0}; // the window (and device) is open: for Lua (share_info), any thread
+static void share_begin(int kind, bool plugged);
+static void share_end(int kind, bool replug);
+static inline bool grid_shared_now(void) {
+    return grid_shared;
+}
+#else
+static inline bool grid_shared_now(void) {
+    return false;
+}
+#endif
+
 static void toggle_grid(void);
 
 // a new size: the grid is unplugged and plugged in again at that size, where it was
@@ -1654,8 +1673,14 @@ static void grid_set_size(int size) {
     grid_size = size;
     grid_save_size();
     if (vgrid != NULL) {
+#ifdef VGRID_SHARE
+        grid_resizing = true; // (the switch stays on: the device is announced again at the new size)
+#endif
         toggle_grid();
         toggle_grid();
+#ifdef VGRID_SHARE
+        grid_resizing = false;
+#endif
     }
 }
 
@@ -1726,6 +1751,7 @@ static void grid_rotate(void) {
     } while (0)
 #endif
 
+
 // a monome device for matron; libmonome has it open when this returns, so its link can go
 static void plug_in(vgrid_device_t *g, const char *name) {
     const char *path = vgrid_path(g);
@@ -1742,6 +1768,26 @@ static void unplug(vgrid_device_t *g) {
 
 static void toggle_grid(void) {
     if (vgrid != NULL) {
+#ifdef VGRID_SHARE
+        if (grid_shared) {
+            // closing the window ends the share (unless it is only a new size): the other program is told, the device goes
+            if (!grid_resizing) {
+                osc_front_set_share(OSC_FRONT_GRID, 0);
+            }
+            share_end(OSC_FRONT_GRID, false);
+            vgrid_close(vgrid);
+            share_open[OSC_FRONT_GRID] = 0;
+            vgrid = NULL;
+            pane_close(&grid_pane);
+            memset(grid_held, 0, sizeof grid_held);
+            vgv_device_gone(&grid_multi);
+            grid_mouse_c = grid_mouse_r = -1;
+            skin.grid_open = 0;
+            arrange_windows();
+            redraw(true);
+            return;
+        }
+#endif
 #ifdef VGRID_SWITCH
         {
             // M43/M45: the real grid that takes slot 1 back takes over: what the script has drawn is on it before the virtual grid goes (none when no real grid was in slot 1: a real grid in another slot is not written to) (the vports follow in Lua, core/grid.lua, when the removal arrives)
@@ -1792,9 +1838,15 @@ static void toggle_grid(void) {
     if (pane_open(&grid_pane, "grid", uw, uh) != NULL) {
         arrange_windows();
     }
+#ifdef VGRID_SHARE
+    share_open[OSC_FRONT_GRID] = 1;
+    if (osc_front_wanted(OSC_FRONT_GRID)) {
+        share_begin(OSC_FRONT_GRID, false); // M57: the switch is on: the device is for the other program
+    } else
+#endif
     plug_in(vgrid, "virtual grid");
 #ifdef VGRID_SWITCH
-    {
+    if (!grid_shared_now()) {
         // M43/M45: the virtual grid takes over slot 1: what the script has drawn on the real grid that was in slot 1 is on it at once (none when slot 1 had no real grid)
         char other[512];
         if (dev_list_grid_peer(other, sizeof other)) {
@@ -2261,7 +2313,17 @@ static void toggle_arc(void) {
                 vgrid_enc_key(varc, n, 0);
             }
         }
+#ifdef VGRID_SHARE
+        if (arc_shared) {
+            osc_front_set_share(OSC_FRONT_ARC, 0); // closing the window ends the share
+            share_end(OSC_FRONT_ARC, false);
+            vgrid_close(varc);
+        } else
+#endif
         unplug(varc);
+#ifdef VGRID_SHARE
+        share_open[OSC_FRONT_ARC] = 0;
+#endif
         varc = NULL;
 #ifdef NORNS_LINUX_DESKTOP
         arc_open_flag = 0;
@@ -2291,6 +2353,12 @@ static void toggle_arc(void) {
     if (pane_open(&arc_pane, "arc", uw, uh) != NULL) {
         arrange_windows();
     }
+#ifdef VGRID_SHARE
+    share_open[OSC_FRONT_ARC] = 1;
+    if (osc_front_wanted(OSC_FRONT_ARC)) {
+        share_begin(OSC_FRONT_ARC, false); // M57: the switch is on: the arc is for the other program
+    } else
+#endif
     plug_in(varc, ARC_NAME);
 #ifdef NORNS_LINUX_DESKTOP
     arc_open_flag = 1;
@@ -2347,6 +2415,168 @@ static void arc_drag_end(void) {
     arc_captured = false;
     SDL_CaptureMouse(SDL_FALSE);
 }
+
+#ifdef VGRID_SHARE
+// M57: SHARE GRID / SHARE ARC (docs/port/phase-m57.md). the SDL thread applies what the switches say (osc_front_set_share, from Lua, asks through event 30)
+
+// the device goes from norns to the other program. plugged: it is in norns' device list now (it comes out; the real grid in slot 1, if any, gets what the script drew, M45)
+static void share_begin(int kind, bool plugged) {
+    if (kind == OSC_FRONT_GRID) {
+        if (vgrid == NULL) {
+            return;
+        }
+        // keys held now are let go the old way: the script sees them up before the device is gone
+        for (int r = 0; r < VGRID_MAX; r++) {
+            for (int c = 0; c < VGRID_MAX; c++) {
+                if (plugged && GRID_DOWN_FLAGS(r, c) != 0) {
+                    vgrid_key(vgrid, c, r, 0);
+                }
+            }
+        }
+        memset(grid_held, 0, sizeof grid_held);
+        vgv_device_gone(&grid_multi);
+        if (plugged) {
+            char other[512];
+            if (dev_list_grid_peer(other, sizeof other)) {
+                dev_list_grid_copy_leds(vgrid_path(vgrid), other);
+            }
+            const char *path = vgrid_path(vgrid);
+            ON_DEVICE_THREAD(dev_list_remove(DEV_TYPE_MONOME, path));
+        }
+        int cols = vgrid_sizes[grid_size][0], rows = vgrid_sizes[grid_size][1];
+        vgrid_win_set_sink(vgrid, osc_front_device_event, (void *)(intptr_t)OSC_FRONT_GRID);
+        if (osc_front_attach(OSC_FRONT_GRID, cols, rows, vgrid) <= 0) {
+            vgrid_win_set_sink(vgrid, NULL, NULL);
+            osc_front_set_share(OSC_FRONT_GRID, 0);
+            post_toast("SHARE GRID: COULD NOT START");
+            plug_in(vgrid, "virtual grid");
+            return;
+        }
+        grid_shared = true;
+        grid_redraw();
+    } else {
+        if (varc == NULL) {
+            return;
+        }
+        if (plugged) {
+            for (int n = 0; n < ARC_RINGS; n++) {
+                if (arc_pushed & (1 << n)) {
+                    vgrid_enc_key(varc, n, 0);
+                }
+            }
+            const char *path = vgrid_path(varc);
+            ON_DEVICE_THREAD(dev_list_remove(DEV_TYPE_MONOME, path));
+        }
+        arc_pushed = 0;
+        if (arc_drag >= 0) {
+            arc_drag_end();
+        }
+        vgrid_win_set_sink(varc, osc_front_device_event, (void *)(intptr_t)OSC_FRONT_ARC);
+        if (osc_front_attach(OSC_FRONT_ARC, 0, 0, varc) <= 0) {
+            vgrid_win_set_sink(varc, NULL, NULL);
+            osc_front_set_share(OSC_FRONT_ARC, 0);
+            post_toast("SHARE ARC: COULD NOT START");
+            plug_in(varc, ARC_NAME);
+            return;
+        }
+        arc_shared = true;
+        arc_redraw();
+    }
+}
+
+// the share ends: the other program is told (/serialosc/remove), the keys held are let go to it. replug: the device goes back to norns (the slot rules of M45 decide where)
+static void share_end(int kind, bool replug) {
+    if (kind == OSC_FRONT_GRID) {
+        if (!grid_shared) {
+            return;
+        }
+        for (int r = 0; r < VGRID_MAX; r++) {
+            for (int c = 0; c < VGRID_MAX; c++) {
+                if (vgrid != NULL && GRID_DOWN_FLAGS(r, c) != 0) {
+                    vgrid_key(vgrid, c, r, 0);
+                }
+            }
+        }
+        memset(grid_held, 0, sizeof grid_held);
+        vgv_device_gone(&grid_multi);
+        osc_front_detach(OSC_FRONT_GRID);
+        if (vgrid != NULL) {
+            vgrid_win_set_sink(vgrid, NULL, NULL);
+        }
+        grid_shared = false;
+        if (replug && vgrid != NULL) {
+            plug_in(vgrid, "virtual grid");
+            char other[512];
+            if (dev_list_grid_peer(other, sizeof other)) {
+                dev_list_grid_copy_leds(other, vgrid_path(vgrid));
+            }
+            grid_redraw();
+        }
+    } else {
+        if (!arc_shared) {
+            return;
+        }
+        for (int n = 0; n < ARC_RINGS; n++) {
+            if (varc != NULL && (arc_pushed & (1 << n))) {
+                vgrid_enc_key(varc, n, 0);
+            }
+        }
+        arc_pushed = 0;
+        if (arc_drag >= 0) {
+            arc_drag_end();
+        }
+        osc_front_detach(OSC_FRONT_ARC);
+        if (varc != NULL) {
+            vgrid_win_set_sink(varc, NULL, NULL);
+        }
+        arc_shared = false;
+        if (replug && varc != NULL) {
+            plug_in(varc, ARC_NAME);
+            arc_redraw();
+        }
+    }
+}
+
+// event 30: a switch changed. on: the window opens if it is closed (the open path shares it), or the open device is taken out of norns. off: the device goes back
+static void share_apply(void) {
+    for (int kind = 0; kind < OSC_FRONT_KINDS; kind++) {
+        bool want = osc_front_wanted(kind) != 0;
+        bool have = kind == OSC_FRONT_GRID ? grid_shared : arc_shared;
+        if (want && !have) {
+            bool open = kind == OSC_FRONT_GRID ? vgrid != NULL : varc != NULL;
+            if (!open) {
+                if (kind == OSC_FRONT_GRID) {
+                    toggle_grid();
+                } else {
+                    toggle_arc();
+                }
+                open = kind == OSC_FRONT_GRID ? vgrid != NULL : varc != NULL;
+                if (!open) {
+                    osc_front_set_share(kind, 0); // the window could not be opened
+                }
+            } else {
+                share_begin(kind, true);
+            }
+        } else if (!want && have) {
+            share_end(kind, true);
+        }
+    }
+    redraw(true);
+}
+
+void sdl_bridge_share_changed(void) {
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = toast_event_type;
+    ev.user.code = 30;
+    SDL_PushEvent(&ev);
+}
+
+// for Lua (_norns.share_status): is the window of this kind open (1/0)
+int sdl_bridge_share_open(int kind) {
+    return kind >= 0 && kind < OSC_FRONT_KINDS ? share_open[kind] : 0;
+}
+#endif
 
 static void arc_button(const SDL_MouseButtonEvent *b) {
     double px, py;
@@ -4676,6 +4906,10 @@ void sdl_bridge_run(void) {
                     redraw(false);
                     screen_refresh();
                 }
+#ifdef VGRID_SHARE
+            } else if (ev.user.code == 30) {
+                share_apply(); // M57
+#endif
 #ifdef VGRID_WINDOW
             } else if (ev.user.code == 20) {
                 grid_chord_release(); // M43: the hold time of a fired chord is over

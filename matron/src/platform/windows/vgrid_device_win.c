@@ -31,6 +31,9 @@ struct vgrid_device {
     vgrid_proto_t proto;
     void (*on_change)(void *ctx);
     void *ctx;
+    // M57: the device is shared with another program over OSC (osc_front): keys and turns go to the sink instead of the pipe, and the LEDs come from vgrid_win_feed
+    void (*sink)(void *sctx, int ev, int a, int b);
+    void *sink_ctx;
 };
 
 // wait for an overlapped call, a tenth of a second at a time, so that a close is noticed. 1: done, 0: stopped
@@ -306,7 +309,29 @@ void vgrid_unlink(vgrid_device_t *g) {
     (void)g;
 }
 
+// M57: the keys and turns of this device go to the OSC front (sink) instead of the pipe, or back to the pipe (sink NULL). ev: 0 key (a = x | y << 8, b = down), 1 turn (a = ring, b = delta), 2 push (a = ring, b = down)
+void vgrid_win_set_sink(vgrid_device_t *g, void (*sink)(void *sctx, int ev, int a, int b), void *sctx) {
+    g->sink_ctx = sctx;
+    g->sink = sink;
+}
+
+// M57: bytes of the mext protocol as if the host had written them to the pipe: the LEDs of the other program (osc_front). the window is told, as for a script's LEDs
+void vgrid_win_feed(vgrid_device_t *g, const uint8_t *bytes, size_t n) {
+    uint8_t reply[256];
+    int changed = 0;
+    EnterCriticalSection(&g->lock);
+    vgrid_proto_feed(&g->proto, bytes, n, reply, sizeof reply, &changed);
+    LeaveCriticalSection(&g->lock);
+    if (changed && g->on_change) {
+        g->on_change(g->ctx);
+    }
+}
+
 void vgrid_key(vgrid_device_t *g, int x, int y, int down) {
+    if (g->sink) {
+        g->sink(g->sink_ctx, 0, (x & 0xff) | ((y & 0xff) << 8), down);
+        return;
+    }
     uint8_t m[3];
     vgrid_proto_key(x, y, down, m);
     send_bytes(g, m, 3);
@@ -315,6 +340,12 @@ void vgrid_key(vgrid_device_t *g, int x, int y, int down) {
 #ifdef VGRID_WINDOW
 // M50 stage 2: several keys go down (1) or up (0) in ONE write to the pipe (the same as platform/macos/vgrid_device.c): a script that reads a gesture from keys that go down at nearly the same moment gets them in one go
 void vgrid_key_batch(vgrid_device_t *g, const uint8_t (*xy)[2], int n, int down) {
+    if (g->sink) {
+        for (int i = 0; i < n; i++) {
+            g->sink(g->sink_ctx, 0, (xy[i][0] & 0xff) | ((xy[i][1] & 0xff) << 8), down);
+        }
+        return;
+    }
     uint8_t m[3 * 256];
     int used = 0;
     for (int i = 0; i < n && used + 3 <= (int)sizeof m; i++) {
@@ -328,6 +359,10 @@ void vgrid_key_batch(vgrid_device_t *g, const uint8_t (*xy)[2], int n, int down)
 #endif
 
 void vgrid_enc(vgrid_device_t *g, int n, int delta) {
+    if (g->sink) {
+        g->sink(g->sink_ctx, 1, n, delta);
+        return;
+    }
     // one message carries -128..127
     while (delta != 0) {
         int d = delta < -128 ? -128 : (delta > 127 ? 127 : delta);
@@ -339,6 +374,10 @@ void vgrid_enc(vgrid_device_t *g, int n, int delta) {
 }
 
 void vgrid_enc_key(vgrid_device_t *g, int n, int down) {
+    if (g->sink) {
+        g->sink(g->sink_ctx, 2, n, down);
+        return;
+    }
     uint8_t m[2];
     vgrid_proto_enc_key(n, down, m);
     send_bytes(g, m, 2);

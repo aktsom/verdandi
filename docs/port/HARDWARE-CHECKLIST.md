@@ -1040,3 +1040,13 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Turn E3 fast for about 2 seconds, stop: everything stops at once.
 - [ ] While it moves the screen picture may look a little rough for a moment; about a fifth of a second after the last step it is crisp again. A single step looks as before.
 - [ ] Compare with a THEME row (box, keys, encoders, buttons, font): it should behave the same now. On the Windows PC the row should be as good as before.
+
+## M57: SHARE GRID and SHARE ARC, stage 1 (Windows PC)
+- [ ] SYSTEM > PORTS: GRID ends with VIRTUAL GRID and SHARE GRID; a new ARC section has VIRTUAL ARC and SHARE ARC; MIDI ROUTES stays below. Both SHARE rows read `off` after every start.
+- [ ] Select SHARE GRID, press K3: it reads `on: other programs` at once, the virtual grid window opens if it was closed, and a script that was using the virtual grid stops getting it. K3 again: `off`, the script has its grid back and (with a real grid in slot 1) the real grid shows the script's picture again.
+- [ ] Same with SHARE ARC (independent: one on does not turn the other on or off).
+- [ ] Max for Live (or another serialosc-aware program): add a monome device (a grid or arc device from the Max for Live pack, or any patch with `serialosc`). With SHARE GRID on it lists "monome ... (virtual)" (m0000001); lights sent by the device light the Verdandi window; clicking a key in the window reaches the device. SHARE ARC: the arc device lists "monome arc 4 (virtual)"; turning the wheel over a ring and pressing a ring reach it, its ring lights show in the window.
+- [ ] With SHARE GRID on, change the window size (64 / 128 / 256) and ROTATE: the program is announced again at the new size and keeps working; ROTATE only turns the picture.
+- [ ] Close the window with SHARE on: the switch goes `off` (my choice, see DECISIONS.md).
+- [ ] Start the real serialosc (or another program holding UDP 12002), press K3 on a SHARE row: it stays off and reads `blocked: <program>` with the right name. Close that program, K3 again: `on`.
+- [ ] Both switches off: nothing listens on port 12002 any more.

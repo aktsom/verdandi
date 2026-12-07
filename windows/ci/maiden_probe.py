@@ -409,6 +409,201 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         result("arc-error", False, "%s" % e)
     sys.exit(0)
 
+# VERDANDI_PROBE=share (M57, docs/port/phase-m57.md): SHARE GRID and SHARE ARC in the real program (VERDANDI_TEST_HOOKS=1), with a small OSC client in this file (stdlib only) in the place of a Max for Live device.
+# off at the start; a held UDP port 12002 blocks the switch and names the program; on: the window opens, the virtual grid is gone from norns' list, /serialosc/list names the grid (m0000001), LEDs sent to it light the window (_norns.test_vgrid_leds),
+# a click in the window arrives as /monome/grid/key, the arc is the same (m0000002, /monome/enc/delta, /monome/enc/key); off gives the devices back to norns; /serialosc/notify hears /serialosc/remove; closing the window ends the share.
+# the results are 'PROBE share-... ok|FAIL' lines
+if os.environ.get("VERDANDI_PROBE") == "share":
+    import re, struct
+    def pad(b):
+        return b + b"\0" * (4 - len(b) % 4)
+    def osc(path, *args):
+        tags, data = ",", b""
+        for a in args:
+            if isinstance(a, int):
+                tags += "i"; data += struct.pack(">i", a)
+            else:
+                tags += "s"; data += pad(a.encode() + b"")
+        return pad(path.encode()) + pad(tags.encode()) + data
+    def unosc(b):
+        path = b[:b.index(b"\0")].decode()
+        o = (b.index(b"\0") + 4) & ~3
+        tags = b[o:b.index(b"\0", o)].decode()
+        o = (b.index(b"\0", o) + 4) & ~3
+        out = []
+        for t in tags[1:]:
+            if t == "i":
+                out.append(struct.unpack(">i", b[o:o + 4])[0]); o += 4
+            elif t == "f":
+                out.append(struct.unpack(">f", b[o:o + 4])[0]); o += 4
+            elif t == "s":
+                e = b.index(b"\0", o); out.append(b[o:e].decode()); o = (e + 4) & ~3
+        return path, out
+    def run(line, want, seconds=30):
+        return repl(5555, line, want, seconds)
+    def lua(line, tag, seconds=10):
+        ok, tail = run("print('%s ' .. tostring(%s))\n" % (tag, line), tag, seconds)
+        m = re.search(tag + r" (.*)", tail)
+        return ok, (m.group(1).strip() if m else tail)
+    def status():
+        ok, tail = run("print('VT_ST ' .. _norns.share_status():gsub('\\n', ';'))\n", "VT_ST", 10)
+        m = re.search(r"VT_ST (.*)", tail)
+        return dict(kv.split("=", 1) for kv in (m.group(1).split(";") if m else []) if "=" in kv)
+    def drain(sock, seconds=1.0):
+        got, end = [], time.time() + seconds
+        while time.time() < end:
+            sock.settimeout(max(0.05, end - time.time()))
+            try:
+                got.append(unosc(sock.recvfrom(2048)[0]))
+            except (socket.timeout, OSError):
+                break
+        return got
+    def listen():
+        c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        c.bind(("127.0.0.1", 0))
+        return c
+    def devices(c):
+        c.sendto(osc("/serialosc/list", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+        d = {}
+        for path, a in drain(c, 1.5):
+            if path == "/serialosc/device":
+                d[a[0]] = (a[1], a[2])
+        return d
+    try:
+        up = False
+        for _ in range(100):
+            try:
+                ok, _t = run("print('VT_UP ' .. tostring(norns.state.name))\n", "VT_UP", 8)
+                if ok: up = True; break
+            except Exception:
+                pass
+            time.sleep(2)
+        result("share-up", up, "norns answers")
+        time.sleep(3)
+        st = status()
+        result("share-off-at-start", st.get("grid") == "off" and st.get("arc") == "off", "both switches are off at the start: %r" % st)
+        # a program holds 12002: the switch does not turn on and names it
+        h = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            h.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        h.bind(("127.0.0.1", 12002))
+        ok, r = lua("_norns.share_set(0, 1)", "VT_B1")
+        st = status()
+        result("share-blocked", r == "-1" and st.get("grid", "").startswith("blocked: ") and "python" in st.get("grid", "").lower(), "a held port blocks the switch, with the name of the program (%s, %r)" % (r, st.get("grid")))
+        h.close()
+        time.sleep(1)
+        # the switch on: the window opens and the device leaves norns
+        ok, r = lua("_norns.share_set(0, 1)", "VT_ON")
+        on = False
+        for _ in range(20):
+            st = status()
+            if st.get("grid") == "on" and st.get("grid_open") == "1":
+                on = True; break
+            time.sleep(0.5)
+        result("share-on", ok and r == "1" and on, "SHARE GRID on: the window is open: %r" % st)
+        ok, r = lua("(function() local n = 0 for _, d in pairs(grid.devices) do if tostring(d.name):find('^virtual grid') then n = n + 1 end end return n end)()", "VT_NV")
+        result("share-hidden", ok and r == "0", "the scripts do not get the virtual grid while it is shared (%s)" % r)
+        c = listen()
+        dev = devices(c)
+        g = dev.get("m0000001")
+        result("share-list", g is not None and g[0].startswith("monome") and "virtual" in g[0], "/serialosc/list names the grid: %r" % dev)
+        c.sendto(osc("/serialosc/notify", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+        if g:
+            gp = ("127.0.0.1", g[1])
+            c.sendto(osc("/sys/port", c.getsockname()[1]), gp)
+            c.sendto(osc("/sys/host", "127.0.0.1"), gp)
+            c.sendto(osc("/sys/info", "127.0.0.1", c.getsockname()[1]), gp)
+            info = drain(c, 1.5)
+            sz = [a for p, a in info if p == "/sys/size"]
+            result("share-info", bool(sz) and sz[0][0] in (8, 16) and any(p == "/sys/id" and a[0] == "m0000001" for p, a in info), "/sys/info answers with the id and the size: %r" % info[:4])
+            c.sendto(osc("/monome/grid/led/all", 0), gp)
+            c.sendto(osc("/monome/grid/led/set", 3, 4, 1), gp)
+            c.sendto(osc("/monome/grid/led/level/set", 5, 1, 9), gp)
+            lit = ""
+            for _ in range(20):
+                ok, t = run("local n, s = _norns.test_vgrid_leds() print('VT_LED ' .. n .. ' ' .. s)\n", "VT_LED", 8)
+                lit = t
+                if "3,4=15" in t and "5,1=9" in t:
+                    break
+                time.sleep(0.5)
+            result("share-leds", "3,4=15" in lit and "5,1=9" in lit, "LEDs sent over OSC light the window: %s" % lit.strip()[-60:])
+            drain(c, 0.2)
+            ok, t = lua("_norns.grid_test(1, 3, 2, 1)", "VT_K1")
+            ok2, t2 = lua("_norns.grid_test(1, 3, 2, 0)", "VT_K2")
+            keys = [(p, a) for p, a in drain(c, 2.0) if p.endswith("/grid/key")]
+            result("share-key", ("/monome/grid/key", [3, 2, 1]) in keys and ("/monome/grid/key", [3, 2, 0]) in keys, "a click in the window arrives as /monome/grid/key: %r" % keys)
+        # the arc
+        ok, r = lua("_norns.share_set(1, 1)", "VT_AON")
+        for _ in range(20):
+            st = status()
+            if st.get("arc") == "on" and st.get("arc_open") == "1":
+                break
+            time.sleep(0.5)
+        result("share-arc-on", r == "1" and st.get("arc") == "on" and st.get("arc_open") == "1" and st.get("grid") == "on", "SHARE ARC on, independent of the grid: %r" % st)
+        ok, r = lua("(function() local n = 0 for _ in pairs(arc.devices) do n = n + 1 end return n end)()", "VT_NA")
+        result("share-arc-hidden", ok and r == "0", "the scripts do not get the virtual arc while it is shared (%s)" % r)
+        dev = devices(c)
+        a = dev.get("m0000002")
+        result("share-arc-list", a is not None and "arc" in a[0] and "virtual" in a[0] and "m0000001" in dev, "the list has both: %r" % dev)
+        if a:
+            ap = ("127.0.0.1", a[1])
+            c.sendto(osc("/sys/port", c.getsockname()[1]), ap)
+            c.sendto(osc("/sys/host", "127.0.0.1"), ap)
+            c.sendto(osc("/monome/ring/all", 3), ap)
+            c.sendto(osc("/monome/ring/set", 0, 5, 12), ap)
+            c.sendto(osc("/monome/ring/range", 1, 2, 9, 7), ap)
+            c.sendto(osc("/monome/ring/map", 2, *([4] * 64)) if False else osc("/monome/ring/set", 2, 0, 1), ap)
+            drain(c, 0.3)
+            lua("_norns.arc_turn(2, 40)", "VT_T")
+            lua("_norns.arc_test(3, 3, 1)", "VT_P1")
+            lua("_norns.arc_test(3, 3, 0)", "VT_P0")
+            got = drain(c, 2.0)
+            delta = sum(x[1][1] for x in got if x[0].endswith("/enc/delta") and x[1][0] == 1)
+            ekeys = [x[1] for x in got if x[0].endswith("/enc/key")]
+            result("share-arc-delta", delta == 40, "a turn of 40 arrives as /monome/enc/delta (%d)" % delta)
+            result("share-arc-key", [2, 1] in ekeys and [2, 0] in ekeys, "a ring press arrives as /monome/enc/key: %r" % ekeys)
+        # off: the devices go back; the program that asked to be told is told
+        drain(c, 0.2)
+        lua("_norns.share_set(0, 0)", "VT_OFF")
+        told = [x for x in drain(c, 2.0) if x[0] == "/serialosc/remove"]
+        result("share-remove", bool(told), "/serialosc/remove arrives when the switch goes off: %r" % told)
+        back = False
+        for _ in range(20):
+            ok, r = lua("(function() local n = 0 for _, d in pairs(grid.devices) do if tostring(d.name):find('^virtual grid') then n = n + 1 end end return n end)()", "VT_NV2")
+            if ok and r == "1":
+                back = True; break
+            time.sleep(0.5)
+        result("share-back", back, "the virtual grid is back in norns' list after SHARE GRID goes off (%s)" % r)
+        dev = devices(c)
+        result("share-list-after", "m0000001" not in dev and "m0000002" in dev, "only the arc is announced now: %r" % dev)
+        # closing the window ends the share
+        lua("_norns.window_action('arc')", "VT_CLOSE")
+        gone = False
+        for _ in range(20):
+            st = status()
+            if st.get("arc") == "off" and st.get("arc_open") == "0":
+                gone = True; break
+            time.sleep(0.5)
+        result("share-close", gone, "closing the arc window ends SHARE ARC: %r" % st)
+        time.sleep(1)
+        try:
+            c.sendto(osc("/serialosc/list", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+            r = drain(c, 1.0)
+        except OSError:
+            r = []
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            probe.bind(("127.0.0.1", 12002)); freed = True
+        except OSError:
+            freed = False
+        probe.close()
+        result("share-port-free", freed and not r, "with both switches off port 12002 is closed again (%s)" % ("free" if freed else "still held"))
+    except Exception as e:
+        result("share-error", False, "%s" % e)
+    sys.exit(0)
+
 # VERDANDI_PROBE=vgrid (M50 stage 1, docs/port/phase-m50-1.md): the virtual grid on Windows in the real program (VERDANDI_TEST_HOOKS=1), together with two fake grids (a 128 and a 256) as the owner has them. the grid window is opened the way the GRID
 # button opens it (window_action "grid"), the device must be listed with its name, serial m0000001 and size, a picture is saved dark, a small script (windows/ci/vgridprobe.lua) lights a diagonal and counts the keys, the window is clicked through the
 # function the mouse events call (left button, right button latch, the size buttons), a picture is saved lit, the size files are read, the window is closed and opened again. the results are 'PROBE vgrid-... ok|FAIL' lines

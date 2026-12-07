@@ -798,6 +798,33 @@ chk_arc() {
     if [ "$(grep -a -c 'arc test: updown drag ring.*drag held and capture asked until the release: yes, after the release: capture off drag off' "$out/logs/norns.log" 2> /dev/null)" = 5 ]; then echo "found: five drags up and down held the capture until the release and let it go after it"; else echo "NOT FOUND: five 'updown drag ... capture off drag off' lines in norns.log"; grep -a 'arc test: updown drag' "$out/logs/norns.log" 2> /dev/null | cut -c1-260; bad=1; fi
     return "$bad"
 }
+# M57: SHARE GRID and SHARE ARC in the real program (windows/ci/maiden_probe.py, VERDANDI_PROBE=share; VERDANDI_TEST_HOOKS=1): an OSC client of the probe plays the other program (a Max for Live device): blocked by a held port, the list, the LEDs, the keys, the encoders, the hand-over back to norns
+run_share_probe() {
+    local H="$WORK/user home share" out="$M0_OUT/share"
+    rm -rf "$H" "$out"; mkdir -p "$out"
+    seed_home "$H"
+    VERDANDI_PROBE=share "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
+    local probe_pid=$!
+    export VERDANDI_TEST_HOOKS=1
+    if command -v timeout > /dev/null 2>&1; then
+        timeout -k 10 400 "$APP/Verdandi$EXE" --headless --exit-after=240 --home="$(native "$H")"
+    else
+        "$APP/Verdandi$EXE" --headless --exit-after=240 --home="$(native "$H")"
+    fi
+    unset VERDANDI_TEST_HOOKS
+    wait "$probe_pid" 2> /dev/null
+    if command -v taskkill > /dev/null 2>&1; then taskkill //F //IM norns.exe //IM sclang.exe //IM scsynth.exe > /dev/null 2>&1 || true; fi
+    cp -r "$H/logs" "$out/logs" 2> /dev/null || true
+    return 0
+}
+chk_share() {
+    local bad=0 out="$M0_OUT/share" p
+    cat "$out/probe.txt" 2> /dev/null
+    for p in share-up share-off-at-start share-blocked share-on share-hidden share-list share-info share-leds share-key share-arc-on share-arc-hidden share-arc-list share-arc-delta share-arc-key share-remove share-back share-list-after share-close share-port-free; do
+        has "$out/probe.txt" "PROBE $p ok" "the share check '$p'" || bad=1
+    done
+    return "$bad"
+}
 # M50 stage 1: the virtual grid on Windows in the real program (windows/ci/maiden_probe.py, VERDANDI_PROBE=vgrid; the program runs with VERDANDI_TEST_HOOKS=1), together with two fake real grids (a 128 and a 256): the GRID action opens the window,
 # the device is listed with serial m0000001, a small script (windows/ci/vgridprobe.lua) lights a diagonal and records keys, the window is clicked through the function the mouse events call (docs/port/phase-m50-1.md), pictures are saved
 run_vgrid_probe() {
@@ -1478,6 +1505,8 @@ if [ "${SMOKE_PART:-all}" != asio ]; then
     m0_run m13-check-arc chk_arc
     m0_run m50-run-vgrid-probe run_vgrid_probe
     m0_run m50-check-vgrid chk_vgrid
+    m0_run m57-run-share-probe run_share_probe
+    m0_run m57-check-share chk_share
     m0_run m16-run-pin-probe run_pin_probe
     m0_run m16-check-pin chk_pin
     m0_run m27-run-extdrop run_extdrop

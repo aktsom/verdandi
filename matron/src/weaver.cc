@@ -362,6 +362,8 @@ static int _midi_status(lua_State *l);
 static int _stage(lua_State *l);
 static int _grid_status(lua_State *l);
 static int _serialosc_status(lua_State *l);
+static int _share_set(lua_State *l);
+static int _share_status(lua_State *l);
 static int _serialosc_stop(lua_State *l);
 static int _midi_route_test(lua_State *l);
 static int _link_info(lua_State *l);
@@ -655,6 +657,8 @@ void w_init(void) {
     lua_register_norns("audio_selftest", &_audio_selftest);
     lua_register_norns("audio_measure", &_audio_measure); // M3: the measured round trip
     lua_register_norns("audio_input", &_audio_input);     // M3: what the input is now (after mic_input / app_input)
+    lua_register_norns("share_set", &_share_set);               // M57: SHARE GRID / SHARE ARC (kind 0 grid, 1 arc; on 1/0)
+    lua_register_norns("share_status", &_share_status);         // M57: grid=, arc= (off, on, blocked: <program>), grid_open=, arc_open=
     lua_register_norns("serialosc_status", &_serialosc_status); // M6: serialosc (process or service) in key=value lines
     lua_register_norns("serialosc_stop", &_serialosc_stop);
     lua_register_norns("grid_status", &_grid_status);     // M5: the grids in key=value lines (the DEVICES grid page)
@@ -4126,6 +4130,8 @@ int _ext_legacy_remove(lua_State *l) {
 #ifdef NORNS_WINDOWS
 #include "platform/windows/audio/audio_win.h"
 #include "platform/windows/midi/midi_win.h"
+#include "platform/windows/osc_front/osc_front.h"
+#include "platform/windows/osc_front/osc_front_win.h"
 #include "platform/windows/audio/exit_win.h"
 
 /***
@@ -4246,6 +4252,37 @@ int _app_input(lua_State *l) {
 int _serialosc_status(lua_State *l) {
     static char text[4096];
     vgrid_win_serialosc_status(text, sizeof text);
+    lua_pushstring(l, text);
+    return 1;
+}
+
+/***
+ * Windows (M57): SHARE GRID / SHARE ARC. kind 0 = the virtual grid, 1 = the virtual arc. on: 1 or 0. returns 1 (on), 0 (off) or -1 (blocked: another program holds UDP port 12002; the reason is in share_status)
+ * @function share_set
+ */
+int _share_set(lua_State *l) {
+    int kind = (int)luaL_checkinteger(l, 1);
+    int on = lua_toboolean(l, 2) || (lua_isnumber(l, 2) && lua_tointeger(l, 2) != 0);
+    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+        lua_pushinteger(l, 0);
+        return 1;
+    }
+    osc_front_win_init();
+    lua_pushinteger(l, osc_front_set_share(kind, on));
+    return 1;
+}
+
+/***
+ * Windows (M57): the switches, "key=value" lines: grid=off|on|blocked: <program>, arc=..., grid_open=0|1, arc_open=0|1
+ * @function share_status
+ * @treturn string
+ */
+int _share_status(lua_State *l) {
+    char g[160], a[160], text[512];
+    osc_front_win_init();
+    osc_front_state(OSC_FRONT_GRID, g, sizeof g);
+    osc_front_state(OSC_FRONT_ARC, a, sizeof a);
+    snprintf(text, sizeof text, "grid=%s\narc=%s\ngrid_open=%d\narc_open=%d\n", g, a, sdl_bridge_share_open(OSC_FRONT_GRID), sdl_bridge_share_open(OSC_FRONT_ARC));
     lua_pushstring(l, text);
     return 1;
 }
