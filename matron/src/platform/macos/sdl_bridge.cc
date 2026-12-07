@@ -4669,6 +4669,10 @@ void sdl_bridge_run(void) {
                 ui_look_table(look_lut, look_brightness, look_rgb[0], look_rgb[1], look_rgb[2], look_gamma);
                 make_view();
                 if (have_frame) {
+                    // M56: the screen picture of a window that is between whole multiples of 128 x 64 costs 7 to 58 ms the crisp way and under 1 ms the quick way (linux/tests/oled_draw_bench.c). a held key or a fast
+                    // turn on the SCREEN colour row asks for one redraw per step, the menu's own redraw follows each, and the crisp ones queued up: the row kept moving after release. the quick way is the one the
+                    // box uses for a colour that is being changed (code 4); the crisp picture follows when the look has been still for a moment (code 5)
+                    resize_begin();
                     redraw(false);
                     screen_refresh();
                 }

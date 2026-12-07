@@ -1034,3 +1034,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Windows: MIDI ROUTES lists your loopMIDI cables as `up`, a port another program holds as `held`; with no loopMIDI, one `CABLES none` row. K3 opens the old MIDI ROUTES page (the tests still work), K2 comes back.
 - [ ] Linux: with the route set (`alsa_midi_out_to=`): PORTS > MIDI ROUTES > VIRMIDI says `working` while Reaper's route is up; after `sudo rmmod snd-virmidi` (or on a fresh boot without the module) it says `not loaded`, and the start-up note still says so. With the setting off, no MIDI ROUTES heading. Linux has no SERIALOSC and no loopMIDI rows.
 - [ ] Long names (a long cable name): the full name is under the list when the row is selected. E3 and K3 change nothing on Linux.
+
+## M56: SCREEN colour row after release (Linux laptop first, then the Windows PC)
+- [ ] SYSTEM > LOOK > SCREEN colour: hold `=` for about 2 seconds, let go: the number, the on-screen encoder and the screen colour stop within a blink (not 0.5 to 1 s later). Same with `-`.
+- [ ] Turn E3 fast for about 2 seconds, stop: everything stops at once.
+- [ ] While it moves the screen picture may look a little rough for a moment; about a fifth of a second after the last step it is crisp again. A single step looks as before.
+- [ ] Compare with a THEME row (box, keys, encoders, buttons, font): it should behave the same now. On the Windows PC the row should be as good as before.

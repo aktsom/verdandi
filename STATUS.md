@@ -1,3 +1,6 @@
+## M56 (Linux desktop and Windows; Mac unchanged): the SCREEN colour row no longer keeps moving after release
+- Cause measured: a crisp redraw of the screen picture costs 7 to 58 ms at a normal window size, twice per step; the SCREEN look handler now draws the quick way like the THEME colours. Note, numbers and proof: `docs/port/m56-screen-lag.md`, `m56-oled-draw-bench.txt`, `m56-screen-lag-without.txt`; test `linux/tests/screen_lag_test.sh`. Hands-on: HARDWARE-CHECKLIST.md "M56".
+
 ## M53 C4 (Linux desktop and Windows; Mac unchanged): SYSTEM > PORTS, one read-only page over the old GRID PORTS and MIDI ROUTES pages (Windows) and the virmidi route (Linux)
 - Built over the old pages, DEVICES lost its two Windows entries, SYSTEM is one entry longer (8 -> 9): a question for the owner in DECISIONS.md ("M53 C4"). Note: `docs/port/phase-m53-c4.md`; test `linux/tests/ports_page_test.lua`; proof on the old code `docs/port/c4-ports-without.txt`. Hands-on checks: HARDWARE-CHECKLIST.md "M53 C4".
 

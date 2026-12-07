@@ -220,6 +220,7 @@ run "windows:the cycle test check passes a good run and fails the real failing r
 run "windows:publishing a build to GitHub Releases (tags, assets, windows-latest updated in place and only when no check failed, old releases pruned, the notes) with a stand-in for gh" bash linux/tests/release_publish_test.sh
 ll_ok() { g++ -std=gnu++14 -O1 -pthread linux/tests/look_latest_test.cc -o "$T/llt" && "$T/llt"; }
 run "desktop:a burst of screen-look calls (a held key or a fast turn on LOOK) is one event in the SDL queue that takes the newest values, so the screen is not redrawn per step and key events are not held up (look_latest.h)" ll_ok
+run "desktop:M56 the SCREEN colour row stops at once on release (the look handler draws the quick way, which is 70 to 115 times cheaper than the crisp redraw between whole multiples of the screen; Mac code untouched)" bash linux/tests/screen_lag_test.sh
 pc_ok() { g++ -std=gnu++14 -O1 -pthread linux/tests/present_coalesce_test.cc -o "$T/pct" && "$T/pct"; }
 run "windows:showing a frame never makes the norns thread wait for the SDL thread (a stuck main thread, as in a window drag, does not hold up the Lua event loop; one note outstanding, the newest frame is shown)" pc_ok
 run "windows:metros that are stopped right after their start (and restarted ones) stop for good (metro.cc with NORNS_WINDOWS against a fake event queue: the thread learns its start from its argument, not from a counter that a later stop has moved)" bash linux/tests/metro_win_test.sh

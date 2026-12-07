@@ -1,0 +1,2 @@
+FAIL the screen look handler does not call resize_begin() before redraw(false) (a crisp redraw per step: 7 to 58 ms)
+screen_lag_test: 1 failed
