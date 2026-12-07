@@ -52,7 +52,7 @@ end
 local function value_text(row)
   local st = ui.state
   if row == "PRESET" then return preset_text()
-  elseif row == "COLOUR" then return "#" .. (m.nudging and m.nudging.cur or st.tint) -- (M53 C5: the colour being nudged is shown before it is kept)
+  elseif row == "COLOUR" then return "#" .. st.tint
   elseif row == "BRIGHTNESS" then return ui.format_brightness(st.brightness)
   elseif row == "CONTRAST" then return ui.format_contrast(st.contrast)
   elseif row == "SCREENSAVER" then return st.screensaver and "ON" or "OFF"
@@ -95,33 +95,23 @@ end
 local function nudge_on() return m.owner ~= nil and m.owner.nudge_colours == true end
 local function on_colour_row() return nudge_on() and m.mode == "rows" and m.rows()[m.pos] == "COLOUR" end
 
-local function nudge_keep()
-  return nudge.keep(m, function(hex)
-    local ok, why = ui.set_custom(hex)
-    return (not ok) and ("bad hex: " .. tostring(why)) or ("saved #" .. hex)
-  end)
-end
-
-local function nudge_cancel() return nudge.cancel(m, function() ui.apply() end) end
-
--- CTRL + E3 (or CTRL + - / =): the step of the nudge, saved at once
+-- CTRL + E3 (or CTRL + - / =): the step of the nudge (fine, normal, wide), saved at once
 local function nudge_step(dir)
-  local s = nudge.step_after(nudge.valid_step(ui.state.nudge_step), dir)
+  local s = nudge.step_after(ui.state.nudge_step, dir)
   ui.set_nudge_step(s)
-  m.msg = "STEP " .. s
+  m.msg = "STEP " .. nudge.LABEL[s]
 end
 
 --- what LOOK shows under the rows for the selected row (nil: its own line)
 function m.hint(row)
   if row ~= "COLOUR" or not nudge_on() then return nil end
-  if m.nudging then return "K3 KEEP  K2 UNDO" end
-  return "E3 NUDGE " .. nudge.valid_step(ui.state.nudge_step) .. "  K3 PICKER"
+  return "E3 BRIGHTNESS  K3 PICKER"
 end
 
---- LOOK leaves this page's section (E2 past its end): a nudge is kept, as when the row is left
-function m.leave() nudge_keep() end
+--- LOOK leaves this page's section (E2 past its end): the row is left, the nudge's hue and saturation are forgotten
+function m.leave() nudge.leave(m) end
 
-m.deinit = function() nudge_keep() end
+m.deinit = function() nudge.leave(m) end
 
 -- ---- the list of presets (K3 on PRESET) ----
 local function list_items()
@@ -253,13 +243,11 @@ local function key_raw(n, z)
     return
   end
   if n == 2 then
-    if nudge_cancel() then return end -- (M53 C5: K2 gives back the colour from before the nudging, a second K2 goes back)
     _menu.set_page("SYSTEM")
     return
   end
   if n ~= 3 then return end
   local row = m.rows()[m.pos]
-  if row == "COLOUR" and m.nudging then nudge_keep() return end -- (K3 keeps a nudged colour; with none, K3 opens the picker)
   m.msg = nil
   if row == "PRESET" then
     open_list()
@@ -286,13 +274,14 @@ local function enc_raw(n, delta)
     return
   end
   if n == 2 then
-    nudge_keep() -- (leaving the colour row keeps what was nudged)
+    nudge.leave(m) -- (leaving the colour row: the hue and saturation of the nudge are forgotten)
     m.pos = m.pos + delta
     clamp_rows(true) -- scrolling past either end is not an error
   elseif n == 3 and on_colour_row() then
-    -- M53 C5: the hex code is one number: E3 nudges it (a release arrives as 0 and does nothing); CTRL + E3 changes the step
+    -- M55 A: E3 makes the colour lighter or darker, applied and saved at once (a release arrives as 0 and does nothing); CTRL + E3 changes the step. the SCREEN colour never reaches pure black (min 1)
     if delta ~= 0 then
-      if keyboard.ctrl() then nudge_step(delta) else nudge.turn(m, "COLOUR", ui.state.tint, ui.state.nudge_step, delta, function(hex) ui.preview_custom(hex) end, 1) end
+      if keyboard.ctrl() then nudge_step(delta)
+      else nudge.turn(m, "COLOUR", ui.state.tint, ui.state.nudge_step, delta, function(hex) return (ui.set_custom(hex)) end, 1) end
     end
   elseif n == 3 then
     -- delta steps, like every other page: a release of the - and = keys arrives as 0 and changes nothing, a repeat as 2 is two steps
@@ -421,9 +410,8 @@ local function keycode_raw(c, value)
   end
   if not (keyboard.ctrl() and (c == "C" or c == "V")) or m.mode ~= "rows" or m.rows()[m.pos] ~= "COLOUR" then return false end
   if value ~= 1 then return true end
-  if c == "V" then nudge_keep() end -- (a paste replaces the colour: what was nudged is kept first, so a failed paste leaves it as it is shown)
   if c == "C" then
-    local text = "#" .. (m.nudging and m.nudging.cur or ui.state.tint)
+    local text = "#" .. ui.state.tint
     m.msg = clipboard.copy(text) and ("copied " .. text) or "no clipboard"
   else
     m.msg = "pasting.."

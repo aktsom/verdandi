@@ -92,7 +92,7 @@ local function move(d)
   local s = cur()
   local n = #s.rows()
   if d > 0 and s.pos >= n and m.sec == "ui" then
-    ui.leave() -- (a nudged colour is kept when the row is left)
+    ui.leave() -- (the row is left: the nudge forgets its hue and saturation)
     ui.msg, box.msg = nil, nil
     m.sec = "box"
     box.pos = 1

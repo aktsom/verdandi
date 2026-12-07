@@ -1,3 +1,6 @@
+## M55 step A (Linux desktop and Windows; Mac unchanged): the colour nudge on LOOK steps the brightness (OKLab lightness), hue and saturation kept, applied and saved at once
+- Replaces the hex-number stepping of M53 C5: three steps (fine 0.5 %, normal 1 %, wide 2 %; `nudge_step=fine|normal|wide`, an old number is converted), no keep and no undo, K3 always opens the picker, hint "E3 BRIGHTNESS  K3 PICKER". Note and proof: `docs/port/phase-m55-brightness-nudge.md`, `m55-brightness-nudge-without.txt`. Not run here: the feel on the real laptop and the Windows PC (checklist).
+
 ## M55 step B (Linux desktop only): the virmidi note on the home screen shows only for a new or changed route (a broken or missing route is still said every time)
 - `virmidi.lua`: `route_key`, the remembered route (`/home/we/.virmidi-route`), `M.watch`; `menu.lua` calls the watcher. Note and proof: `docs/port/phase-m55-virmidi-note.md`, `m55-virmidi-note-without.txt`. Not run here: a real start with a real route (laptop checklist).
 

@@ -58,7 +58,7 @@ local function value_text(row)
   elseif row == "DELETE" then local l = in_use_look() return l and ("* " .. l.name) or ""
   else
     local part = PARTS[row]
-    return "#" .. (m.nudging and m.nudging.key == part and m.nudging.cur or st.colours[part]) -- (M53 C5: the colour being nudged is shown before it is kept)
+    return "#" .. st.colours[part]
   end
 end
 
@@ -105,34 +105,23 @@ end
 local function nudge_on() return m.owner ~= nil and m.owner.nudge_colours == true end
 local function on_colour_row() return nudge_on() and m.mode == "rows" and PARTS[m.rows()[m.pos]] ~= nil end
 
-local function nudge_keep()
-  return nudge.keep(m, function(hex, part)
-    local ok, why = box.set_part(part, hex)
-    if not ok then return "bad hex: " .. tostring(why) end
-    return why and ("kept: #" .. hex .. ", low contrast") or ("kept: colour #" .. hex)
-  end)
-end
-
-local function nudge_cancel() return nudge.cancel(m, function() box.apply() end) end
-
--- CTRL + E3 (or CTRL + - / =): the step of the nudge, saved at once (one step for every colour row, SCREEN's too)
+-- CTRL + E3 (or CTRL + - / =): the step of the nudge (fine, normal, wide), saved at once (one step for every colour row, SCREEN's too)
 local function nudge_step(dir)
-  local s = nudge.step_after(nudge.valid_step(ui_settings.state.nudge_step), dir)
+  local s = nudge.step_after(ui_settings.state.nudge_step, dir)
   ui_settings.set_nudge_step(s)
-  m.msg = "STEP " .. s
+  m.msg = "STEP " .. nudge.LABEL[s]
 end
 
 --- what LOOK shows under the rows for the selected row (nil: its own line)
 function m.hint(row)
   if PARTS[row] == nil or not nudge_on() then return nil end
-  if m.nudging then return "K3 KEEP  K2 UNDO" end
-  return "E3 NUDGE " .. nudge.valid_step(ui_settings.state.nudge_step) .. "  K3 PICKER"
+  return "E3 BRIGHTNESS  K3 PICKER"
 end
 
---- LOOK leaves this page's section (E2 past its end): a nudge is kept, as when the row is left
-function m.leave() nudge_keep() end
+--- LOOK leaves this page's section (E2 past its end): the row is left, the nudge's hue and saturation are forgotten
+function m.leave() nudge.leave(m) end
 
-m.deinit = function() nudge_keep() look_cancel() end
+m.deinit = function() nudge.leave(m) look_cancel() end
 
 -- ---- the list of looks (K3 on PRESET) ----
 local function list_items()
@@ -266,14 +255,12 @@ local function key_raw(n, z)
     return
   end
   if n == 2 then
-    if nudge_cancel() then return end -- (M53 C5: K2 gives back the colour from before the nudging, a second K2 goes back)
     look_cancel()
     _menu.set_page("SYSTEM")
     return
   end
   if n ~= 3 then return end
   local row = m.rows()[m.pos]
-  if m.nudging and PARTS[row] then nudge_keep() return end -- (K3 keeps a nudged colour; with none, K3 opens the picker)
   m.msg = nil
   local textentry = require 'textentry'
   if row == "STYLE" then
@@ -314,17 +301,21 @@ local function enc_raw(n, delta)
   end
   if n == 2 then
     look_cancel()
-    nudge_keep() -- (leaving the colour row keeps what was nudged)
+    nudge.leave(m) -- (leaving the colour row: the hue and saturation of the nudge are forgotten)
     m.pos = m.pos + delta
     clamp_rows(true) -- scrolling past either end is not an error
   elseif n == 3 and on_colour_row() then
-    -- M53 C5: the hex code is one number: E3 nudges it (a release arrives as 0 and does nothing); CTRL + E3 changes the step
+    -- M55 A: E3 makes the colour lighter or darker, applied and saved at once (a release arrives as 0 and does nothing); CTRL + E3 changes the step
     if delta ~= 0 then
       local row = m.rows()[m.pos]
       if keyboard.ctrl() then nudge_step(delta)
       else
         local part = PARTS[row]
-        nudge.turn(m, part, box.state.colours[part], ui_settings.state.nudge_step, delta, function(hex) box.preview_part(part, hex) end)
+        nudge.turn(m, part, box.state.colours[part], ui_settings.state.nudge_step, delta, function(hex)
+          local ok, why = box.set_part(part, hex)
+          m.msg = ok and why and "low contrast" or nil -- (the warning of the picker stays: a colour that is hard to read)
+          return ok
+        end)
       end
     end
   elseif n == 3 then
@@ -456,9 +447,8 @@ local function keycode_raw(c, value)
   local part = row and PARTS[row]
   if part == nil then return false end
   if value ~= 1 then return true end
-  if c == "V" then nudge_keep() end -- (a paste replaces the colour: what was nudged is kept first, so a failed paste leaves it as it is shown)
   if c == "C" then
-    local text = "#" .. (m.nudging and m.nudging.key == part and m.nudging.cur or box.state.colours[part])
+    local text = "#" .. box.state.colours[part]
     m.msg = clipboard.copy(text) and ("copied " .. text) or "no clipboard"
   else
     m.msg = "pasting.."

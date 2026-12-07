@@ -163,15 +163,19 @@ local SETTINGS = {
     range = "0 or 1",
   },
   {
-    -- M53 C5: the step of the colour nudge on a colour row of LOOK (E3 changes the hex code as one number by this much): 1, 2, 4, 8, 16 or 32, a missing key is 8. Windows and Linux only
-    key = "nudge_step", default = 8, desktop_only = true,
+    -- M55 A: the step of the brightness nudge on a colour row of LOOK: fine (0.5 %), normal (1 %) or wide (2 % of the lightness). M53 C5 saved a number 1..32 here (hex amounts): it is read as 1, 2 fine; 4, 8 normal; 16, 32 wide.
+    -- a missing key is normal. Windows and Linux only
+    key = "nudge_step", default = "normal", desktop_only = true,
     parse = function(text)
+      if text == "fine" or text == "normal" or text == "wide" then return text end
       local n = tonumber(text)
-      if n == 1 or n == 2 or n == 4 or n == 8 or n == 16 or n == 32 then return n end
+      if n == 1 or n == 2 then return "fine" end
+      if n == 4 or n == 8 then return "normal" end
+      if n == 16 or n == 32 then return "wide" end
       return nil
     end,
     format = function(v) return tostring(v) end,
-    range = "1, 2, 4, 8, 16 or 32",
+    range = "fine, normal or wide",
   },
 }
 local BY_KEY = {}
@@ -352,7 +356,7 @@ function M.set_screensaver(on)
   changed()
 end
 
---- the step of the colour nudge (M53 C5): saved at once, nothing else changes
+--- the step of the brightness nudge (M55 A: "fine", "normal" or "wide"): saved at once, nothing else changes
 function M.set_nudge_step(n)
   M.state.nudge_step = n
   M.save()

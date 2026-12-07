@@ -1014,3 +1014,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 ## M55 step B: virmidi note (Linux laptop)
 - [ ] First start of the new build: the note "ALSA MIDI: VERDANDI OUT -> ..." shows once. Restart: no note. SYSTEM > DEVICES > VIRMIDI still shows the Reaper entry.
 - [ ] Change the route (another alsa_midi_out_to= or another port): the note shows again once. Unload snd-virmidi with the setting on: the "not loaded" warning shows at every start.
+
+## M55 step A: brightness nudge (Windows PC and Linux laptop)
+- [ ] SYSTEM > LOOK, SCREEN colour and THEME BOX, KEYS, ENCODERS, BUTTONS, FONT: E3 / the wheel / the keys - and = make the colour lighter or darker in even steps (hue and saturation stay; the hex code follows). Check that a held key is smooth and that the steps look even on a blue, a yellow and a grey.
+- [ ] It ends at white and at black (SCREEN just above black), and going to black or white and back gives the same colour. No step feels stuck near black or white.
+- [ ] Ctrl+E3 and Ctrl+- / Ctrl+= cycle fine, normal, wide; the setting survives a restart; no new LOOK row. A ui.conf from the earlier build (nudge_step=8) reads as normal.
+- [ ] K3 on a colour row always opens the picker; K2 goes back; no keep/undo text. Ctrl+C / Ctrl+V still work. Nudged colours are there after a restart.

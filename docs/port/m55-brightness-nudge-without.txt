@@ -1,0 +1,65 @@
+FAIL 808080: 12 steps down are even: each moves the lightness by 1 % (0.0000 .. 0.0000)
+FAIL 336699: 12 steps down are even: each moves the lightness by 1 % (0.0000 .. 0.0000)
+FAIL FFCC00: 12 steps down are even: each moves the lightness by 1 % (0.0000 .. 0.0000)
+FAIL E3 up makes it lighter
+FAIL and going darker keeps the hue too (0.000)
+FAIL a step is applied and stored at once (808080, 808088)
+FAIL and saved at once: ui.conf has it (0 writes)
+FAIL the hex code on the row follows
+FAIL every step writes (like every other menu value)
+FAIL a release (delta 0) changes nothing
+FAIL a repeat (delta 2) is one turn of the step
+FAIL going up ends at FFFFFF (808080)
+FAIL at FFFFFF another turn up changes nothing
+FAIL SCREEN going down ends just above black: 000001 (808080)
+FAIL at the lowest another turn down changes nothing
+FAIL THEME reaches 000000 (808080)
+FAIL at 000000 another turn down changes nothing
+FAIL and white at the top (808080)
+FAIL 000001: no dead step in 12 turns toward the middle (12 dead)
+FAIL 010101: no dead step in 12 turns toward the middle (12 dead)
+FAIL FEFEFE: no dead step in 12 turns toward the middle (12 dead)
+FAIL FFFFF0: no dead step in 12 turns toward the middle (12 dead)
+FAIL going down through the dark: no dead step before black (40)
+FAIL to white
+FAIL and on to black (SCREEN)
+FAIL coming back up from black the colour has its hue and saturation again (336699, 0.000 vs 0.000, chroma 0.000)
+FAIL THEME KEYS to black
+FAIL THEME: back from black the hue is the same (336699)
+FAIL the first fast turns move by 1 % (0.0000 0.0000)
+FAIL after 8 fast turns 3 times as much (0.0000)
+FAIL a slow turn is 1 % again
+FAIL turning back starts again at 1 %
+FAIL CTRL + E3 down: fine (4)
+FAIL saved in ui.conf as the word
+FAIL the line says STEP 0.5%
+FAIL CTRL + = goes to normal
+FAIL and wide
+FAIL wide is the last (the ends stay)
+FAIL a release changes nothing
+FAIL CTRL + - goes down: wide normal fine
+FAIL wide moves by about 2 % (0.0000)
+FAIL the step is remembered after a restart (8)
+FAIL THEME colour rows use the same step
+FAIL an old nudge_step=4 is normal (4)
+FAIL an old nudge_step=banana is normal (8)
+FAIL an old nudge_step=16 is wide (16)
+FAIL an old nudge_step=32 is wide (32)
+FAIL an old nudge_step=8 is normal (8)
+FAIL an old nudge_step=7 is normal (8)
+FAIL an old nudge_step=2 is fine (2)
+FAIL an old nudge_step=1 is fine (1)
+FAIL an older ui.conf without the key: normal
+FAIL and it is written back in the new form
+FAIL K3 after a nudge opens the picker (no keep)
+FAIL K2 goes back as on every other page and keeps the colour (808080)
+FAIL no restored, keep or undo text
+FAIL no keep or undo hint while nudging
+FAIL E2 to the next row: the colour is as saved
+FAIL leaving the page too
+FAIL Ctrl+C copies the shown code (#808088)
+FAIL a nudge after a paste starts from the pasted colour
+FAIL a colour row says E3 BRIGHTNESS  K3 PICKER
+FAIL the THEME colour rows too
+FAIL 300 held repeats rise without stepping back and end at white (000001)
+colour_nudge_test: 64 failed

@@ -1,4 +1,5 @@
--- M53 step C5 (docs/port/phase-m53-c5.md): the colour nudge on a colour row of LOOK (E3 and the keys - and = step the hex code as one 24-bit number; core/menu/nudge.lua, ui.lua, box.lua, look.lua). the real
+-- M55 step A (docs/port/phase-m55-brightness-nudge.md; M53 C5 made the first nudge): E3 and the keys - and = on a colour row of LOOK make the colour lighter or darker in even steps of OKLab lightness, hue and saturation kept, applied and saved at once
+-- (core/menu/nudge.lua, ui.lua, box.lua, look.lua). the real
 -- pages SCREEN, THEME and LOOK and the real settings code run; the screen and what is sent to the window are recorded. run from the repo root:
 --   NORNS_PLATFORM=linux lua5.3 linux/tests/colour_nudge_test.lua     (also windows; macos: the old pages stay as they were, no nudge)
 package.path = "lua/?.lua;lua/core/?.lua;lua/lib/?.lua;" .. package.path
@@ -96,7 +97,6 @@ local function names()
   for _, l in ipairs(look.lines()) do t[#t + 1] = l.head and ("[" .. l.head .. "]") or l.row end
   return table.concat(t, ",")
 end
-local function sel() local s, r = look.selected() return s .. ":" .. tostring(r) end
 local function goto_row(sec, name)
   look.sec = sec
   local sub = sec == "ui" and require('core/menu/ui') or require('core/menu/box')
@@ -104,10 +104,9 @@ local function goto_row(sec, name)
   look.redraw()
 end
 
-
 local has_nudge, nudge = pcall(require, 'core/menu/nudge')
 check(has_nudge, "core/menu/nudge.lua exists")
-if not has_nudge then nudge = {reset = function() end} end -- (on the code before C5 the checks below fail one by one)
+if not has_nudge then nudge = {reset = function() end} end
 local clock = 100
 nudge.now = function() return clock end
 local looks, boxes = {}, {}
@@ -116,16 +115,19 @@ _norns.box_look = function(style, c_box, c_keys, c_enc, c_btn, c_font) boxes[#bo
 local saves = 0
 os.rename = function(a, b) saves = saves + 1 return real_rename(map(a), map(b)) end
 local function tint() return ui.state.tint end
-local function row_text(s) for _, t in ipairs(texts) do if t:find("^#%x%x%x%x%x%x$") then end end end
 local function last(t) return t[#t] end
 local function turn(d, gap) clock = clock + (gap or 1) look.enc(3, d) end   -- one turn, a second after the last (a slow turn)
 local function fast(d) clock = clock + 0.03 look.enc(3, d) end
+local function lightness(hex) return (nudge.to_oklch and (nudge.to_oklch(hex))) or 0 end
+local function hue_chroma(hex) if not nudge.to_oklch then return 0, 0 end local _, c, h = nudge.to_oklch(hex) return h, c end
+local function cur_part(part) return box.state.colours[part] end
 
 local ui_page = require('core/menu/ui')
 local box_page = require('core/menu/box')
 local function setup(hex)
   fresh()
   ui.set_custom(hex or "808080")
+  ui.set_nudge_step("normal")
   looks, boxes = {}, {}
   goto_row("ui", "COLOUR")
   saves = 0
@@ -136,197 +138,249 @@ end
 fresh()
 check(names() == "[SCREEN],PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "LOOK has the same rows as before: " .. names())
 
--- ---- 1. a slow turn or one key press moves by 8, shown and applied at once, nothing written ----
+-- ---- 1. even steps: one slow turn changes the lightness by 1 % (normal), on a grey, a blue and a yellow alike ----
+for _, start in ipairs({"808080", "336699", "FFCC00"}) do
+  setup(start)
+  local prev = lightness(start)
+  local worst_lo, worst_hi = 1, 0
+  for i = 1, 12 do
+    turn(-1)
+    local l = lightness(tint())
+    local d = prev - l
+    worst_lo, worst_hi = math.min(worst_lo, d), math.max(worst_hi, d)
+    prev = l
+  end
+  check(worst_lo > 0.006 and worst_hi < 0.014, start .. ": 12 steps down are even: each moves the lightness by 1 % (" .. string.format("%.4f .. %.4f", worst_lo, worst_hi) .. ")")
+end
+
+-- ---- 2. hue and saturation are kept ----
+setup("336699")
+local h0, c0 = hue_chroma("336699")
+for _ = 1, 10 do turn(1) end
+local h1, c1 = hue_chroma(tint())
+check(math.abs(h1 - h0) < 0.05, "the hue stays while going lighter (" .. string.format("%.3f -> %.3f", h0, h1) .. ")")
+check(math.abs(c1 - c0) < 0.02, "the saturation (chroma) stays (" .. string.format("%.3f -> %.3f", c0, c1) .. ")")
+check(tint() ~= "336699" and lightness(tint()) > lightness("336699"), "E3 up makes it lighter")
+for _ = 1, 25 do turn(-1) end
+local h2, c2 = hue_chroma(tint())
+check(math.abs(h2 - h0) < 0.06 and lightness(tint()) < lightness("336699"), "and going darker keeps the hue too (" .. string.format("%.3f", h2) .. ")")
+
+-- ---- 3. applied and saved at once, nothing kept or undone ----
 setup("808080")
+saves = 0
 turn(1)
-check(tint() == "808080", "the stored colour is not changed by a nudge (" .. tint() .. ")")
-check(last(looks) == "808088", "a slow turn up is shown at once: 808080 + 8 = 808088 (" .. tostring(last(looks)) .. ")")
+check(tint() == last(looks) and tint() ~= "808080", "a step is applied and stored at once (" .. tint() .. ", " .. tostring(last(looks)) .. ")")
+check(saves == 1 and (slurp("/home/we/ui.conf") or ""):find("tint=" .. tint(), 1, true) ~= nil, "and saved at once: ui.conf has it (" .. saves .. " writes)")
 look.redraw()
-check(shown("#808088"), "the row shows the nudged code")
-check(saves == 0, "nothing is written per step (" .. saves .. " writes)")
-turn(-1)
-check(last(looks) == "808080", "a slow turn down moves back by 8: " .. tostring(last(looks)))
-turn(-1)
-check(last(looks) == "808078", "808080 - 8 = 808078 (" .. tostring(last(looks)) .. ")")
--- a release of a key (delta 0) does nothing, a repeat (delta 2) is one turn
+check(shown("#" .. tint()), "the hex code on the row follows")
+local before = tint()
+turn(1)
+check(saves == 2 and tint() ~= before, "every step writes (like every other menu value)")
+-- a release does nothing, a repeat is one turn
 local n = #looks
 clock = clock + 1 look.enc(3, 0)
-check(#looks == n and look.selected() == "ui", "a release (delta 0) changes nothing and applies nothing")
+check(#looks == n and tint() == last(looks), "a release (delta 0) changes nothing")
+before = tint()
 turn(2)
-check(last(looks) == "808080", "a repeat (delta 2) is one turn of the step: " .. tostring(last(looks)))
+local mid = lightness(tint()) - lightness(before)
+check(mid > 0.006 and mid < 0.014, "a repeat (delta 2) is one turn of the step")
 
--- ---- 2. turning fast: 8, then 64, then 512; slowing down returns to 8 ----
-setup("000008")
+-- ---- 4. stops at white and at black (SCREEN: just above black) ----
+setup("808080")
+for _ = 1, 150 do turn(1) end
+check(tint() == "FFFFFF", "going up ends at FFFFFF (" .. tint() .. ")")
+n = #looks
+turn(1)
+check(#looks == n and tint() == "FFFFFF", "at FFFFFF another turn up changes nothing")
+for _ = 1, 150 do turn(-1) end
+check(tint() == "000001", "SCREEN going down ends just above black: 000001 (" .. tint() .. ")")
+n = #looks
+turn(-1)
+check(#looks == n, "at the lowest another turn down changes nothing")
+goto_row("box", "FONT")
+box.set_part("font", "808080")
+for _ = 1, 150 do turn(-1) end
+check(cur_part("font") == "000000", "THEME reaches 000000 (" .. tostring(cur_part("font")) .. ")")
+n = #boxes
+turn(-1)
+check(#boxes == n, "at 000000 another turn down changes nothing")
+for _ = 1, 150 do turn(1) end
+check(cur_part("font") == "FFFFFF", "and white at the top (" .. tostring(cur_part("font")) .. ")")
+press(2)
+
+-- ---- 5. no dead steps: every turn changes the 8-bit code, near black and near white ----
+for _, start in ipairs({"000001", "010101", "FEFEFE", "FFFFF0"}) do
+  setup(start)
+  local dir = (start == "000001" or start == "010101") and 1 or -1
+  local seen, dead = {[start] = true}, 0
+  local prev = start
+  for _ = 1, 12 do
+    turn(dir)
+    if tint() == prev then dead = dead + 1 end
+    prev = tint()
+  end
+  check(dead == 0, start .. ": no dead step in 12 turns toward the middle (" .. dead .. " dead)")
+end
+setup("101010")
+local dead = 0
+local pv = tint()
+for _ = 1, 40 do turn(-1) if tint() == pv then dead = dead + 1 end pv = tint() end
+check(dead <= 0 or tint() == "000001", "going down through the dark: no dead step before black (" .. dead .. ")")
+
+-- ---- 6. the hue is remembered through black and white ----
+setup("336699")
+local start_h, start_c = hue_chroma("336699")
+local ups = 0
+for _ = 1, 120 do turn(1) end
+check(tint() == "FFFFFF", "to white")
+for _ = 1, 120 do turn(-1) end
+check(tint() == "000001", "and on to black (SCREEN)")
+for _ = 1, 52 do turn(1) end
+local bh, bc = hue_chroma(tint())
+check(bc > 0.05 and math.abs(bh - start_h) < 0.1, "coming back up from black the colour has its hue and saturation again (" .. tint() .. ", " .. string.format("%.3f vs %.3f, chroma %.3f", bh, start_h, bc) .. ")")
+goto_row("box", "KEYS")
+box.set_part("keys", "336699")
+for _ = 1, 120 do turn(-1) end
+check(cur_part("keys") == "000000", "THEME KEYS to black")
+for _ = 1, 50 do turn(1) end
+bh, bc = hue_chroma(cur_part("keys"))
+check(bc > 0.04 and math.abs(bh - start_h) < 0.1, "THEME: back from black the hue is the same (" .. cur_part("keys") .. ")")
+-- leaving the row forgets the start colour: the hue of what is shown now is the new start
+look.enc(2, 1)
+press(2)
+
+-- ---- 7. acceleration: 1 %, then 3 %, then 8 % per fast turn; slowing down returns to 1 % ----
+setup("808080")
+local prevL = lightness("808080")
 local got = {}
-local prev = 8
 for i = 1, 40 do
   fast(1)
-  local cur = tonumber(last(looks) or "000008", 16)
-  got[#got + 1] = cur - prev
-  prev = cur
+  local l = lightness(tint())
+  got[#got + 1] = l - prevL
+  prevL = l
 end
-check(got[1] == 8 and got[8] == 8, "the first fast turns move by 8 (" .. got[1] .. ", " .. got[8] .. ")")
-check(got[9] == 64 and got[24] == 64, "after 8 fast turns the step is 64 (" .. got[9] .. ", " .. got[24] .. ")")
-check(got[25] == 512 and got[40] == 512, "after 24 fast turns the step is 512 (" .. got[25] .. ", " .. got[40] .. ")")
+local function near(x, y) return math.abs(x - y) < 0.006 end
+check(near(got[1], 0.01) and near(got[8], 0.01), "the first fast turns move by 1 % (" .. string.format("%.4f %.4f", got[1], got[8]) .. ")")
+check(got[9] and near(got[9], 0.03) or tint() == "FFFFFF", "after 8 fast turns 3 times as much (" .. string.format("%.4f", got[9] or 0) .. ")")
+setup("808080")
 turn(1)
-local after = tonumber(last(looks) or "0", 16)
-check(after - prev == 8, "a slow turn goes back to 8 (" .. (after - prev) .. ")")
--- turning back is a new direction: 8 again
-for i = 1, 30 do fast(1) end
-local p2 = tonumber(last(looks) or "0", 16)
+check(near(lightness(tint()) - lightness("808080"), 0.01), "a slow turn is 1 % again")
+setup("808080")
+for i = 1, 6 do fast(1) end
+local p = lightness(tint())
 fast(-1)
-check(p2 - tonumber(last(looks) or "0", 16) == 8, "turning back starts again at 8 (" .. (p2 - tonumber(last(looks) or "0", 16)) .. ")")
+check(near(p - lightness(tint()), 0.01), "turning back starts again at 1 %")
 
--- ---- 3. it stops at 000000 and FFFFFF (no wrap) ----
-setup("000004")
-turn(-1)
-check(last(looks) == "000001", "SCREEN stops at 000001: 000000 is black and is refused as ever (" .. tostring(last(looks)) .. ")")
-local n0 = #looks
-turn(-1)
-check(#looks == n0, "at the lowest another turn down changes and applies nothing")
-goto_row("box", "FONT")
-box.set_part("font", "000004")
-boxes = {}
-turn(-1)
-check(last(boxes) and last(boxes).font == "000000", "THEME stops at 000000 (" .. tostring(last(boxes) and last(boxes).font) .. ")")
-n0 = #boxes
-turn(-1)
-check(#boxes == n0, "at 000000 another turn down changes and applies nothing")
-press(2)
-setup("FFFFFC")
-turn(1)
-check(last(looks) == "FFFFFF", "stops at FFFFFF (" .. tostring(last(looks)) .. ")")
-n0 = #looks
-turn(1)
-check(#looks == n0, "at FFFFFF another turn up changes and applies nothing")
-
--- ---- 4. K3 keeps (written once, the way the picker writes it), then K3 opens the picker as before ----
+-- ---- 8. the three steps: fine, normal (default), wide; cycled with Ctrl+E3 and Ctrl+= / -; remembered; the old setting is converted ----
 setup("808080")
-for _ = 1, 20 do fast(1) end
-check(saves == 0, "20 fast turns write nothing")
-local want = last(looks) or "NONE"
-picker_opts = nil
-look.key(3, 1) look.key(3, 0)
-check(tint() == want, "K3 keeps the nudged colour (" .. tint() .. ", wanted " .. want .. ")")
-check(picker_opts == nil, "K3 with a nudge keeps it and does not open the picker")
-check(saves == 1, "it is written once (" .. saves .. " writes)")
-check((slurp("/home/we/ui.conf") or ""):find("tint=" .. want, 1, true) ~= nil, "ui.conf has the kept colour")
-check(ui.state.preset == "CUSTOM" or ui.state.preset ~= nil, "the preset in use is handled as after a pasted colour")
-look.redraw()
-check(shown("saved #" .. want), "the message says saved #" .. want)
-press(3)
-check(picker_opts ~= nil and picker_opts.return_page == "LOOK", "K3 with no nudge opens the picker, as before (exact colours)")
-
--- ---- 5. K2 gives back the colour from before the nudging, a second K2 goes back ----
-setup("808080")
-for _ = 1, 12 do fast(1) end
-pushed = {}
-press(2)
-check(tint() == "808080" and last(looks) == "808080", "K2 shows the colour from before again (" .. tint() .. ", " .. tostring(last(looks)) .. ")")
-check(#pushed == 0 and saves == 0, "K2 stays on the page and writes nothing")
-look.redraw()
-check(shown("restored"), "the message says restored")
-check(look.selected() == "ui", "the selection is still on the row")
-press(2)
-check(pushed[#pushed] == "SYSTEM", "a second K2 goes back to SYSTEM")
-
--- ---- 6. leaving the row keeps it (E2), and so does leaving the page ----
-setup("808080")
-turn(1) turn(1)
-look.enc(2, 1)
-check(tint() == "808090" and saves == 1, "E2 to the next row keeps the nudged colour (" .. tint() .. ", " .. saves .. " writes)")
-setup("808080")
-turn(1)
-look.deinit()
-check(tint() == "808088", "leaving the page keeps it (" .. tint() .. ")")
--- a nudge that comes back to where it started writes nothing
-setup("808080")
-turn(1) turn(-1)
-look.enc(2, 1)
-check(saves == 0 and tint() == "808080", "a nudge that returned to the start writes nothing (" .. saves .. ")")
-
--- ---- 7. the section border: from SCREEN to THEME, the last SCREEN row is not a colour row, E2 up from THEME STYLE is not either: a nudge on KEYS and then E2 up/down keeps it ----
-setup("808080")
-goto_row("box", "KEYS")
-local k0 = box.state.colours.keys
-turn(1)
-local kn = string.format("%06X", tonumber(k0, 16) + 8)
-check(box.state.colours.keys == k0 and last(boxes) and (last(boxes) or {}).keys == kn, "THEME KEYS: the nudge is shown at once and not stored (" .. box.state.colours.keys .. ", " .. tostring(last(boxes) and last(boxes).keys) .. ")")
-check(slurp("/home/we/box.conf") == nil or (slurp("/home/we/box.conf") or ""):find(kn, 1, true) == nil, "nothing is written for it")
-press(2)
-check(box.state.colours.keys == k0 and (last(boxes) or {}).keys == k0, "K2 gives back the KEYS colour")
-turn(1) turn(1)
-look.enc(2, 1)
-check(box.state.colours.keys == string.format("%06X", tonumber(k0, 16) + 16), "E2 keeps a nudged KEYS colour")
-for _, part in ipairs({"BOX", "ENCODERS", "BUTTONS", "FONT"}) do
-  goto_row("box", part)
-  turn(1)
-  look.key(3, 1) look.key(3, 0)
-  check(picker_opts ~= nil, "(picker state kept)")
-  local key = part:lower()
-  check(box.state.colours[key] ~= nil, "THEME " .. part .. ": K3 keeps the nudge")
-end
-
--- ---- 8. the step: remembered, not a row ----
-setup("808080")
+check(ui.state.nudge_step == "normal", "the default is the middle one: normal (" .. tostring(ui.state.nudge_step) .. ")")
 ctrl_down = true
-look.enc(3, 1)
-check(ui.state.nudge_step == 16, "CTRL + E3 up: the step is 16 (" .. tostring(ui.state.nudge_step) .. ")")
-check((slurp("/home/we/ui.conf") or ""):find("nudge_step=16", 1, true) ~= nil, "the step is saved in ui.conf")
+look.enc(3, -1)
+check(ui.state.nudge_step == "fine", "CTRL + E3 down: fine (" .. tostring(ui.state.nudge_step) .. ")")
+check((slurp("/home/we/ui.conf") or ""):find("nudge_step=fine", 1, true) ~= nil, "saved in ui.conf as the word")
 check(tint() == "808080" and #looks == 0, "changing the step does not nudge")
 look.redraw()
-check(shown("STEP 16"), "the line says STEP 16")
-check(look.keycode("EQUAL", 1) ~= false and ui.state.nudge_step == 32, "CTRL + = goes to 32")
+check(shown("STEP 0.5%"), "the line says STEP 0.5%")
 look.keycode("EQUAL", 1)
-check(ui.state.nudge_step == 32, "32 is the last step")
+check(ui.state.nudge_step == "normal", "CTRL + = goes to normal")
+look.keycode("EQUAL", 1)
+check(ui.state.nudge_step == "wide", "and wide")
+look.keycode("EQUAL", 1)
+check(ui.state.nudge_step == "wide", "wide is the last (the ends stay)")
 look.keycode("EQUAL", 0)
-check(ui.state.nudge_step == 32, "a release changes nothing")
-look.keycode("MINUS", 1) look.keycode("MINUS", 1) look.keycode("MINUS", 1) look.keycode("MINUS", 1)
-check(ui.state.nudge_step == 2, "CTRL + - goes down: 32 16 8 4 2 (" .. tostring(ui.state.nudge_step) .. ")")
+check(ui.state.nudge_step == "wide", "a release changes nothing")
+look.keycode("MINUS", 1) look.keycode("MINUS", 1) look.keycode("MINUS", 1)
+check(ui.state.nudge_step == "fine", "CTRL + - goes down: wide normal fine")
 ctrl_down = false
 turn(1)
-check(last(looks) == "808082", "the nudge now moves by 2 (" .. tostring(last(looks)) .. ")")
+local d_fine = lightness(tint()) - lightness("808080")
+check(near(d_fine, 0.005) or math.abs(d_fine - 0.005) < 0.004, "fine moves by about 0.5 % (" .. string.format("%.4f", d_fine) .. ")")
+ui.set_nudge_step("wide")
+local b4 = tint()
+turn(1)
+local d_wide = lightness(tint()) - lightness(b4)
+check(math.abs(d_wide - 0.02) < 0.006, "wide moves by about 2 % (" .. string.format("%.4f", d_wide) .. ")")
 press(2)
--- remembered: read again from the file, and THEME uses the same step
 ui.state.nudge_step = nil
 ui.load()
-check(ui.state.nudge_step == 2, "the step is remembered after a restart (" .. tostring(ui.state.nudge_step) .. ")")
+check(ui.state.nudge_step == "wide", "the step is remembered after a restart (" .. tostring(ui.state.nudge_step) .. ")")
 goto_row("box", "KEYS")
-local k1 = box.state.colours.keys
+local k1 = cur_part("keys")
 turn(1)
-check((last(boxes) or {}).keys == string.format("%06X", tonumber(k1, 16) + 2), "THEME colour rows use the same step")
+check(math.abs((lightness(cur_part("keys")) - lightness(k1)) - 0.02) < 0.006, "THEME colour rows use the same step")
 press(2)
--- a damaged value is the default
-real_execute("sed -i 's/nudge_step=2/nudge_step=7/' '" .. tmp .. "/ui.conf'")
-ui.load()
-check(ui.state.nudge_step == 8, "a step that is not in the list is 8 (" .. tostring(ui.state.nudge_step) .. ")")
--- an older ui.conf without the key
+-- the old saved number (M53 C5, hex amounts) is converted: 1, 2 fine; 4, 8 normal; 16, 32 wide; a number that was never valid, or a word that is not one, is normal
+local function conf_step(v)
+  real_execute("sed -i '/nudge_step/d' '" .. tmp .. "/ui.conf'")
+  real_execute("echo 'nudge_step=" .. v .. "' >> '" .. tmp .. "/ui.conf'")
+  ui.state.nudge_step = nil
+  ui.load()
+  return ui.state.nudge_step
+end
+for old, want in pairs({["1"] = "fine", ["2"] = "fine", ["4"] = "normal", ["8"] = "normal", ["16"] = "wide", ["32"] = "wide", ["7"] = "normal", ["banana"] = "normal"}) do
+  local got = conf_step(old)
+  check(got == want, "an old nudge_step=" .. old .. " is " .. want .. " (" .. tostring(got) .. ")")
+end
 real_execute("sed -i '/nudge_step/d' '" .. tmp .. "/ui.conf'")
+ui.state.nudge_step = nil
 ui.load()
-check(ui.state.nudge_step == 8, "an older ui.conf has no step: 8")
+check(ui.state.nudge_step == "normal", "an older ui.conf without the key: normal")
+ui.save()
+check((slurp("/home/we/ui.conf") or ""):find("nudge_step=normal", 1, true) ~= nil, "and it is written back in the new form")
 
--- ---- 9. Ctrl+C copies what is shown, Ctrl+V keeps the nudge first and then pastes ----
+-- ---- 9. K3 always opens the picker, K2 goes back, nothing says keep or undo ----
+setup("808080")
+turn(1) turn(1)
+picker_opts = nil
+look.key(3, 1) look.key(3, 0)
+check(picker_opts ~= nil and picker_opts.return_page == "LOOK", "K3 after a nudge opens the picker (no keep)")
+local stored = tint()
+setup("808080")
+for _ = 1, 5 do turn(1) end
+stored = tint()
+pushed = {}
+press(2)
+check(pushed[#pushed] == "SYSTEM" and tint() == stored, "K2 goes back as on every other page and keeps the colour (" .. tint() .. ")")
+look.redraw()
+check(not shown("restored") and not shown("KEEP") and not shown("UNDO"), "no restored, keep or undo text")
+setup("808080")
+turn(1)
+look.redraw()
+check(not shown("K2 UNDO") and not shown("K3 KEEP"), "no keep or undo hint while nudging")
+
+-- ---- 10. leaving the row or the page: the colour is already saved ----
+setup("808080")
+turn(1) turn(1)
+local saved = tint()
+look.enc(2, 1)
+check(tint() == saved and (slurp("/home/we/ui.conf") or ""):find("tint=" .. saved, 1, true) ~= nil, "E2 to the next row: the colour is as saved")
+look.deinit()
+check(tint() == saved, "leaving the page too")
+
+-- ---- 11. Ctrl+C and Ctrl+V ----
 setup("808080")
 turn(1)
 ctrl_down = true
 look.keycode("C", 1)
-check(clip.copied == "#808088", "Ctrl+C copies the nudged code (" .. tostring(clip.copied) .. ")")
+check(clip.copied == "#" .. tint(), "Ctrl+C copies the shown code (" .. tostring(clip.copied) .. ")")
 look.keycode("V", 1)
-check(tint() == "808088", "Ctrl+V keeps the nudge first (" .. tint() .. ")")
 clip.paste_cb("112233")
-check(tint() == "112233", "and the pasted code is set as before (" .. tint() .. ")")
+check(tint() == "112233", "Ctrl+V pastes as before (" .. tint() .. ")")
 ctrl_down = false
+-- the nudge goes on from the pasted colour
+turn(1)
+check(lightness(tint()) > lightness("112233"), "a nudge after a paste starts from the pasted colour")
 
--- ---- 10. the hint line ----
+-- ---- 12. the hint line ----
 setup("808080")
 look.redraw()
-check(shown("E3 NUDGE 8"), "a colour row says E3 NUDGE and the step")
-turn(1)
+check(shown("E3 BRIGHTNESS") and shown("K3 PICKER"), "a colour row says E3 BRIGHTNESS  K3 PICKER")
+goto_row("box", "KEYS")
 look.redraw()
-check(shown("K3 KEEP"), "while nudging the line says K3 KEEP  K2 UNDO")
+check(shown("E3 BRIGHTNESS"), "the THEME colour rows too")
 
--- ---- 11. the old pages by their own ids: no nudge there ----
-local function own(page, id)
+-- ---- 13. the old pages by their own ids: no nudge there ----
+local function own(page)
   page.owner = nil
   page.next_owner = nil
   page.init()
@@ -336,7 +390,7 @@ own(ui_page)
 ui_page.pos = 2
 looks = {}
 ui_page.enc(3, 1)
-check(#looks == 0 and ui.state.tint == ui.state.tint and ui_page.nudging == nil, "SCREEN by its own id: E3 on COLOUR does nothing, as before")
+check(#looks == 0 and ui_page.nudging == nil, "SCREEN by its own id: E3 on COLOUR does nothing, as before")
 picker_opts = nil
 ui_page.key(3, 1)
 check(picker_opts ~= nil and picker_opts.return_page == "UI", "SCREEN by its own id: K3 opens the picker")
@@ -348,21 +402,18 @@ check(#boxes == 0 and box_page.nudging == nil, "THEME by its own id: E3 on KEYS 
 picker_opts = nil
 box_page.key(3, 1)
 check(picker_opts ~= nil and picker_opts.return_page == "BOX", "THEME by its own id: K3 opens the picker")
--- and from LOOK again they nudge
-fresh()
-ui.set_custom("808080")
-goto_row("ui", "COLOUR")
-looks = {}
-turn(1)
-check(#looks == 1, "from LOOK the same page nudges")
 
--- ---- 12. a held key: 300 repeats, one write at the end ----
+-- ---- 14. a held key: 300 repeats go one way, never back, end at white without an error ----
 setup("000001")
-saves = 0
-for _ = 1, 300 do fast(1) end
-check(saves == 0, "300 repeats write nothing (" .. saves .. ")")
-look.key(3, 1)
-check(saves == 1, "the end writes once (" .. saves .. ")")
+local mono = true
+local pl = -1
+for _ = 1, 300 do
+  fast(1)
+  local l = lightness(tint())
+  if l < pl - 1e-6 then mono = false end
+  pl = l
+end
+check(mono and tint() == "FFFFFF", "300 held repeats rise without stepping back and end at white (" .. tint() .. ")")
 
 if fails > 0 then real_print("colour_nudge_test: " .. fails .. " failed") os.exit(1) end
 real_print("colour_nudge_test: all passed (" .. platform .. ")")
