@@ -20,10 +20,10 @@ for f in $(grep -rln 'defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)' m
     case " $allowed " in *" $f "*) ;; *) fail "$f has the old guard (Linux desktop and not Windows): use VGRID_WINDOW or VGRID_SWITCH for the virtual grid";; esac
 done
 [ "$(grep -c 'defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)' $S/sdl_bridge.cc)" = 3 ] && ok "sdl_bridge.cc has the old guard only in its 3 places about the capture folder" || fail "sdl_bridge.cc: the old guard is not in exactly the 3 places of the capture folder"
-# the code of the switch (peer, copy of the LEDs, the test grid) is used only inside #ifdef VGRID_SWITCH: the Windows build will have the window before it has the switch
+# the code of the switch (peer, copy of the LEDs, the test grid) is used only inside #ifdef VGRID_SWITCH: the Windows build will have the window before it has the switch (M57: VGRID_SHARE is defined only with VGRID_SWITCH, which needs VGRID_WINDOW: it counts as both)
 for f in $S/sdl_bridge.cc matron/src/weaver.cc; do
     awk -v file="$f" '
-        /^[ \t]*#[ \t]*if(def)?[ \t]+VGRID_SWITCH/ { stack[++sp] = "sw"; next }
+        /^[ \t]*#[ \t]*if(def)?[ \t]+(VGRID_SWITCH|VGRID_SHARE)/ { stack[++sp] = "sw"; next }
         /^[ \t]*#[ \t]*if/ { stack[++sp] = "other"; next }
         /^[ \t]*#[ \t]*else/ { if (stack[sp] == "sw") { stack[sp] = "notsw" } else if (stack[sp] == "notsw") { stack[sp] = "sw" } next }
         /^[ \t]*#[ \t]*endif/ { sp--; next }
@@ -38,7 +38,7 @@ done
 # every use of the new names in the shared files is inside an #ifdef VGRID_WINDOW: count the lines that mention them outside
 for f in $S/vgrid_skin.c $S/sdl_bridge.cc; do
     awk -v file="$f" '
-        /^[ \t]*#[ \t]*if(def)?[ \t]+VGRID_WINDOW/ { depth_rot++; stack[++sp] = "rot"; next }
+        /^[ \t]*#[ \t]*if(def)?[ \t]+(VGRID_WINDOW|VGRID_SHARE)/ { depth_rot++; stack[++sp] = "rot"; next }
         /^[ \t]*#[ \t]*if/ { stack[++sp] = "other"; next }
         /^[ \t]*#[ \t]*else/ { if (stack[sp] == "rot") { stack[sp] = "notrot" } else if (stack[sp] == "notrot") { stack[sp] = "rot" } next }
         /^[ \t]*#[ \t]*endif/ { sp--; next }
