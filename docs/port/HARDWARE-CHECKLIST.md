@@ -1007,3 +1007,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] K3 on the row asks with the count for the days shown; K3 again removes only older files; K2 cancels. Your own files are untouched.
 - [ ] The same on the old CLEAN UP page reached by its own name (if you still open it) and on a laptop with a big disabled/ or old backups.
 
+
+## M54: windows-latest gate (CI)
+- [ ] The first Windows run after this change that is cancelled by a newer push must show `release` as skipped and leave windows-latest as it was; the first whole green run must still publish it. (GitHub's own handling of `!cancelled()` cannot be tried in the container.)

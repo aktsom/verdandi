@@ -12,7 +12,8 @@ ck() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 cat > "$T/gh" <<'S'
 #!/usr/bin/env bash
-echo "gh $*" >> "$GH_LOG"
+# (what only reads is not written to the log: the tests look for what CHANGES windows-latest)
+case "$1 $2 $3" in "release view windows-latest") ;; "api repos/"*"/git/ref/tags/windows-latest "* | "api repos/"*"/compare/"*) ;; *) echo "gh $*" >> "$GH_LOG" ;; esac
 # what is uploaded is kept (to look at the bytes): every file argument of create and upload
 case "$1 $2" in "release create" | "release upload") for a in "$@"; do [ -f "$a" ] && cp "$a" "$GH_UPLOADS/$(basename "$a")"; done ;; esac
 # the files of windows-latest: GH_ASSETS (a file, one name per line: STATIC, uploads and removals do not change it) or, by default, GH_STATE: a file that starts as a release of an OLD build (the versioned zips of an old
@@ -36,6 +37,14 @@ if [ -n "${GH_FAIL_TAGS:-}" ]; then # a token that may not make or move a tag (H
     case "$1 $2" in "release create") echo "HTTP 403: Resource not accessible by integration"; exit 1 ;; esac
     case " $* " in *" git/refs/tags/windows-latest "*) echo "HTTP 403"; exit 1 ;; esac
 fi
+# M54: what the tag windows-latest names now (only when the release exists) and what the compare of the two commits says
+if [ "$1" = "api" ]; then
+    case " $* " in
+        *" -X "*) ;;
+        *"/git/ref/tags/windows-latest"*) [ -n "${LATEST_EXISTS:-}" ] && printf '%s\n' "${GH_LATEST_SHA-1111111111111111111111111111111111111111}" ;;
+        *"/compare/"*) printf '%s\n' "${GH_COMPARE-ahead}"; echo "gh-compare $*" >> "$GH_LOG" ;;
+    esac
+fi
 if [ "$1 $2" = "release list" ]; then
     # 23 releases of commits (the newest first does not matter: the script sorts) and windows-latest
     for i in $(seq 1 23); do printf '2026-11-%02dT10:00:00Z windows-%07x\n' "$i" "$((0xabc000 + i))"; done
@@ -46,6 +55,7 @@ S
 chmod +x "$T/gh"
 # gh with --jq prints the already filtered lines: the stand-in above prints them directly (two columns), as the script expects them from --jq
 
+export MIN_STATUS_FILES=1 # (the old cases have three status files; the new cases of M54 set the real minimum)
 mkdir -p "$T/zip" "$T/status"
 SHA="4c8206661c6a97eacdd2b66a1c506aa43fd0d943"
 VERSION="$(head -n 1 windows/VERSION | tr -d '\r ')"
@@ -54,7 +64,7 @@ echo PASS > "$T/status/m1-run.status"; echo PASS > "$T/status/m1-check-lua.statu
 
 mkdir -p "$T/uploads"
 printf '%s\n' Verdandi-windows-0.1.0-0000000.zip BUILD.txt Verdandi-windows-latest.zip Verdandi-windows-latest.zip.sha256 Verdandi-windows-asio-0.1.0-0000000.zip Verdandi-windows-asio-latest.zip Verdandi-windows-asio-latest.zip.sha256 > "$T/state-start.txt"
-run() { cp "$T/state-start.txt" "$T/state.txt"; GH_STATE="$T/state.txt" GH_UPLOADS="$T/uploads" GH_NEWNAME="Verdandi-windows-$VERSION-4c82066.zip" LATEST_EXISTS="${LATEST_EXISTS:-}" GH_NOTES_OUT="$T/notes-given.md" GH="$T/gh" GH_LOG="$T/gh.log" GITHUB_SHA="$SHA" GITHUB_REPOSITORY="owner/repo" GITHUB_RUN_ID=77 ZIP_DIR="$T/zip" STATUS_DIR="$T/status" KEEP=20 COMMIT_MESSAGE="Windows: a test commit message" \
+run() { cp "$T/state-start.txt" "$T/state.txt"; GH_STATE="$T/state.txt" GH_UPLOADS="$T/uploads" GH_NEWNAME="Verdandi-windows-$VERSION-4c82066.zip" LATEST_EXISTS="${LATEST_EXISTS:-}" GH_NOTES_OUT="$T/notes-given.md" GH="$T/gh" GH_LOG="$T/gh.log" GITHUB_SHA="$SHA" GITHUB_REPOSITORY="owner/repo" GITHUB_RUN_ID=77 ZIP_DIR="$T/zip" STATUS_DIR="${RUN_STATUS_DIR-$T/status}" KEEP=20 COMMIT_MESSAGE="Windows: a test commit message" \
     bash windows/ci/publish-release.sh > "$T/out.txt" 2>&1; }
 
 echo "== all checks passed, windows-latest does not exist yet"
@@ -142,6 +152,41 @@ echo "== a removal that does not work: the step fails and names the file"
 : > "$T/gh.log"; GH_NO_DELETE=1 LATEST_EXISTS=1 run; rc=$?
 ck "the step fails" "[ $rc -ne 0 ]"
 ck "it names the retired files that are still there" "grep -q 'still has the retired file Verdandi-windows-asio-latest.zip' '$T/out.txt' && grep -q 'still has the retired file Verdandi-windows-asio-latest.zip.sha256' '$T/out.txt'"
+
+echo "== M54: windows-latest moves only for a green, whole, not older run"
+echo "PASS" > "$T/status/m1-check-lua.status"
+echo "-- the run says it is not green (RUN_GREEN=false) although no status file says FAIL"
+: > "$T/gh.log"; RUN_GREEN=false LATEST_EXISTS=1 run
+ck "windows-latest is NOT touched (not uploaded, tag not moved, not edited)" "! grep -q 'windows-latest' '$T/gh.log'"
+ck "the commit's own release is still made, and the output names the reason" "grep -q 'release create windows-4c82066 ' '$T/gh.log' && grep -q 'held back: the report of the run says it is not green' '$T/out.txt'"
+echo "-- the report says green: it publishes"
+: > "$T/gh.log"; RUN_GREEN=true LATEST_EXISTS=1 run
+ck "windows-latest is updated" "grep -q 'release upload windows-latest' '$T/gh.log' && ! grep -q 'held back' '$T/out.txt'"
+echo "-- too few status files (a job did not run its checks), none of them FAIL"
+: > "$T/gh.log"; MIN_STATUS_FILES=100 LATEST_EXISTS=1 run
+ck "windows-latest is NOT touched" "! grep -q 'windows-latest' '$T/gh.log' && grep -q 'held back: only 3 status files' '$T/out.txt'"
+echo "-- no status folder at all"
+: > "$T/gh.log"; RUN_STATUS_DIR= MIN_STATUS_FILES=100 LATEST_EXISTS=1 run
+ck "windows-latest is NOT touched" "! grep -q 'windows-latest' '$T/gh.log' && grep -q 'held back: only 0 status files' '$T/out.txt'"
+echo "-- an older run that finishes late (the compare says behind / diverged)"
+for rel in behind diverged; do
+    : > "$T/gh.log"; GH_COMPARE=$rel LATEST_EXISTS=1 run
+    ck "compare=$rel: windows-latest is NOT touched, the output says why" "! grep -q 'windows-latest' '$T/gh.log' && grep -q 'not newer than the build windows-latest names now' '$T/out.txt' && grep -q \"compare says '$rel'\" '$T/out.txt'"
+done
+echo "-- the compare cannot be answered (an empty answer): fail safe"
+: > "$T/gh.log"; GH_COMPARE= LATEST_EXISTS=1 run
+ck "windows-latest is NOT touched" "! grep -q 'windows-latest' '$T/gh.log' && grep -q \"compare says 'unknown'\" '$T/out.txt'"
+echo "-- the commit windows-latest names cannot be read"
+: > "$T/gh.log"; GH_LATEST_SHA= LATEST_EXISTS=1 run
+ck "windows-latest is NOT touched" "! grep -q 'windows-latest' '$T/gh.log' && grep -q 'cannot be read' '$T/out.txt'"
+echo "-- the same commit again (a rerun) and a newer commit: both publish"
+: > "$T/gh.log"; GH_LATEST_SHA="$SHA" LATEST_EXISTS=1 run
+ck "the same commit: published, and no compare is asked" "grep -q 'release upload windows-latest' '$T/gh.log' && ! grep -q 'gh-compare' '$T/gh.log'"
+: > "$T/gh.log"; GH_COMPARE=ahead LATEST_EXISTS=1 run
+ck "a newer commit: published" "grep -q 'release upload windows-latest' '$T/gh.log' && grep -q 'gh-compare api repos/owner/repo/compare/1111111111111111111111111111111111111111...$SHA' '$T/gh.log'"
+echo "-- windows-latest does not exist yet: nothing to be older than, it is made (the status files still have to be whole)"
+: > "$T/gh.log"; LATEST_EXISTS= run
+ck "it is made" "grep -q 'release create windows-latest ' '$T/gh.log'"
 echo "== the zip is missing"
 rm -f "$T/zip/"*.zip
 run; rc=$?

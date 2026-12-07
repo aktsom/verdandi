@@ -1,0 +1,90 @@
+== all checks passed, windows-latest does not exist yet
+published windows-4c82066
+published windows-latest
+retiring Verdandi-windows-asio-latest.zip from windows-latest
+retiring Verdandi-windows-asio-latest.zip.sha256 from windows-latest
+also on the release windows-latest (not made by this job, kept): Verdandi-windows-0.1.0-0000000.zip Verdandi-windows-asio-0.1.0-0000000.zip notes.md 
+ok   the release of the commit is made with tag windows-4c82066, the zip and the commit as target
+ok   windows-latest is made (it did not exist)
+ok   windows-latest holds the named zip, the fixed name, its SHA-256 and BUILD.txt
+ok   the per-commit release is a prerelease, windows-latest is the latest
+ok   a rerun replaces: the release of the commit is deleted before it is made
+ok   the oldest per-commit releases beyond 20 are removed, windows-latest and the newest are kept
+ok   nothing but the workflow token is used: no other token or login in the calls
+== windows-latest exists: updated in place, never deleted
+ok   the files are uploaded over the old ones (--clobber)
+ok   the tag windows-latest is moved to the commit (API, force)
+ok   the file of the old build is removed from the release, the others stay
+ok   title and notes are updated, it is the latest
+ok   the release is never deleted (a cancelled run leaves it standing)
+== the notes
+ok   the notes name the version and the build
+ok   the notes hold the commit message
+ok   the notes list the checks that passed (2 passed, 0 failed, 1 skipped) and the skipped one
+ok   the notes hold the known limits and how to start
+== a check failed
+ok   the release of the commit is still made
+ok   windows-latest is NOT replaced (not deleted, not made)
+ok   it says so
+ok   the notes carry a warning that names the failed check
+== the cycle test is red: it blocks windows-latest like every other check (the list of non-blocking checks is empty by default)
+ok   windows-latest is NOT updated when m2-check-cycles is red
+ok   the notes carry the warning that names it
+== a check can still be named as not blocking (the mechanism stays, for a new check's first runs)
+ok   windows-latest is updated although the named check is red
+ok   the notes name it as a known red check that does not hold the build back
+== another check fails together with the named one: windows-latest is NOT updated
+ok   a blocking red check still holds windows-latest back
+== M31/M31b: one zip; the old-name copy is no longer made and is retired from windows-latest, explicitly
+ok   it ends well and says that the old-name copy is gone
+ok   windows-latest gets the one zip, its versioned copy, its SHA-256 and BUILD.txt
+ok   NO copy under the old name is made or uploaded (nothing is sent to GitHub under Verdandi-windows-asio-latest*)
+ok   the SHA-256 file of the one zip is right
+ok   the per-commit release has the one zip only
+ok   the two old-name files ARE removed from windows-latest, each by its exact name
+ok   the removal comes AFTER the upload of the new files (a working zip is on the release first)
+ok   nothing else is removed: the versioned ASIO zip of the earlier build, the fixed names and BUILD.txt stay; only the versioned zip of the OLD build of the one zip is replaced (M30)
+ok   the release ends with exactly: the one zip, its SHA-256, BUILD.txt, the versioned copy and the earlier ASIO versioned zip
+ok   the notes say there is ONE zip and that the old name is gone (no 'Transition' that promises it)
+== run again when the old names are already gone: nothing to remove, nothing removed by mistake
+ok   it ends well and removes no old-name file (there is none)
+== a file of the release that is not ours is never deleted (M30)
+ok   the other files stay (the retired two are asked for by name; the static list stands in for the release)
+== M30/M31: the release must be complete afterwards: the publish step FAILS and names the files, and nothing is retired from an incomplete release
+ok   a release without the one zip fails and names it
+ok   and the old-name files are NOT removed from it (no moment without a working zip)
+== a removal that does not work: the step fails and names the file
+ok   the step fails
+ok   it names the retired files that are still there
+== M54: windows-latest moves only for a green, whole, not older run
+-- the run says it is not green (RUN_GREEN=false) although no status file says FAIL
+FAIL windows-latest is NOT touched (not uploaded, tag not moved, not edited)
+FAIL the commit's own release is still made, and the output names the reason
+-- the report says green: it publishes
+ok   windows-latest is updated
+-- too few status files (a job did not run its checks), none of them FAIL
+FAIL windows-latest is NOT touched
+-- no status folder at all
+FAIL windows-latest is NOT touched
+-- an older run that finishes late (the compare says behind / diverged)
+FAIL compare=behind: windows-latest is NOT touched, the output says why
+FAIL compare=diverged: windows-latest is NOT touched, the output says why
+-- the compare cannot be answered (an empty answer): fail safe
+FAIL windows-latest is NOT touched
+-- the commit windows-latest names cannot be read
+FAIL windows-latest is NOT touched
+-- the same commit again (a rerun) and a newer commit: both publish
+ok   the same commit: published, and no compare is asked
+FAIL a newer commit: published
+-- windows-latest does not exist yet: nothing to be older than, it is made (the status files still have to be whole)
+ok   it is made
+== the zip is missing
+ok   it stops with a message that names the missing zip
+== the token may not make or move a tag (403): no per-commit release, windows-latest is still updated in place, and says so
+ok   the publish step does not fail
+ok   the files of windows-latest were uploaded over the old ones
+ok   the tag of windows-latest was not moved (no API call for it that succeeds is needed), and the title and notes were updated
+ok   the notes say that the tag was not moved
+ok   the output says that the per-commit release was skipped
+== windows-latest does not exist and no tag can be made: that is a failure
+ok   it fails (nothing could be published)

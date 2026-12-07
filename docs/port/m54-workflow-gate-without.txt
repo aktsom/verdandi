@@ -1,0 +1,8 @@
+FAIL a green run that is CANCELLED (a newer push; every job finished, as in the 0fe6f24 run): release job would run
+FAIL assemble in a cancelled run: release job would run
+FAIL package in a cancelled run: release job would run
+FAIL package-asio in a cancelled run: release job would run
+FAIL the report says green=false (a check is red): release job would run
+FAIL the report gave no green output: release job would run
+FAIL the Publish step must be given RUN_GREEN
+FAIL a gating job still uses always()

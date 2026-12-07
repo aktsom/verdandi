@@ -263,7 +263,7 @@ jobs:
   assemble:
     name: Assemble the one zip
     needs: [sc, norns, asio, maiden, tools, plugins]
-    if: ${{ always() && needs.sc.result == 'success' && needs.norns.result == 'success' && needs.asio.result == 'success' }}
+    if: ${{ !cancelled() && needs.sc.result == 'success' && needs.norns.result == 'success' && needs.asio.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
     timeout-minutes: 30
     defaults:
@@ -323,7 +323,7 @@ jobs:
   package:
     name: Start it headless and check (everything but the ASIO cases)
     needs: [assemble]
-    if: ${{ always() && needs.assemble.result == 'success' }}
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
     timeout-minutes: 150   # M50: was 110 (M30). the run grew with the virtual grid probe: 97 minutes before stage 2, 103 with stage 3. the step has 140
     defaults:
@@ -352,7 +352,7 @@ jobs:
   package-asio:
     name: 'ASIO cases (no driver, a driver, busy, will not start, vanishes) on the same zip'
     needs: [assemble]
-    if: ${{ always() && needs.assemble.result == 'success' }}
+    if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
     timeout-minutes: 90   # M30: the limits of the ASIO job stay
     defaults:
@@ -383,7 +383,7 @@ jobs:
   release:
     name: Publish the zip to GitHub Releases
     needs: [assemble, package, package-asio, report]
-    if: ${{ always() && !inputs.candidate_lock && github.ref == 'refs/heads/linux-port' && needs.assemble.result == 'success' && needs.package.result == 'success' && needs.package-asio.result == 'success' && needs.report.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.candidate_lock && github.ref == 'refs/heads/linux-port' && needs.assemble.result == 'success' && needs.package.result == 'success' && needs.package-asio.result == 'success' && needs.report.result == 'success' && needs.report.outputs.green == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -407,6 +407,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZIP_DIR: release-zip
           STATUS_DIR: release-report/status
+          RUN_GREEN: ${{ needs.report.outputs.green }}
         run: windows/ci/publish-release.sh
 
   report:

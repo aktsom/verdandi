@@ -50,6 +50,31 @@ if [ -n "${STATUS_DIR:-}" ] && ls "$STATUS_DIR"/*.status > /dev/null 2>&1; then
         esac
     done
 fi
+# M54: windows-latest moves only for a run that is green AND not older than the build it names now. three more reasons to leave it as it was (the per-commit release is still made):
+#   - the report of the run says it is not green (RUN_GREEN, the output "green" of the report job, when the workflow gives it; anything but "true" holds it back)
+#   - the status files are missing or too few (a whole run has more than MIN_STATUS_FILES, default 100: a job that did not run its checks must not look green)
+#   - the commit of this run is not ahead of (or the same as) the commit the tag windows-latest names now (an older run that finishes late must not put an older build back), or that cannot be found out
+hold=""
+if [ -n "${RUN_GREEN-}" ] && [ "$RUN_GREEN" != "true" ]; then hold="the report of the run says it is not green (green=$RUN_GREEN)"; fi
+nstatus=0
+if [ -n "${STATUS_DIR:-}" ]; then nstatus="$(ls "$STATUS_DIR"/*.status 2> /dev/null | wc -l)"; fi
+if [ "$nstatus" -lt "${MIN_STATUS_FILES:-100}" ]; then hold="${hold:+$hold; }only $nstatus status files (a whole run has at least ${MIN_STATUS_FILES:-100}): the checks of this run are not all known"; fi
+if "$GH" release view windows-latest --repo "$REPO" > /dev/null 2>&1; then
+    cur="$("$GH" api "repos/$REPO/git/ref/tags/windows-latest" --jq .object.sha 2> /dev/null || true)"
+    if [ -z "$cur" ]; then
+        hold="${hold:+$hold; }the commit that windows-latest names now cannot be read, so it cannot be told whether this run is newer"
+    elif [ "$cur" != "$SHA" ]; then
+        rel="$("$GH" api "repos/$REPO/compare/$cur...$SHA" --jq .status 2> /dev/null || true)"
+        case "$rel" in
+            ahead | identical) ;;
+            *) hold="${hold:+$hold; }this commit is not newer than the build windows-latest names now (${cur:0:7}: compare says '${rel:-unknown}')" ;;
+        esac
+    fi
+fi
+if [ -n "$hold" ]; then
+    echo "windows-latest is held back: $hold"
+    failed=1
+fi
 VERSION="$VERSION" SHORT="$SHORT" SHA="$SHA" RUN_URL="$RUN_URL" STATUS_DIR="${STATUS_DIR:-}" REPO="$REPO" "$HERE/release-notes.sh" > "$WORK/notes.md"
 TITLE="Verdandi for Windows $VERSION ($SHORT)"
 
