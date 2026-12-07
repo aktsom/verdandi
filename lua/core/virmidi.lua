@@ -7,6 +7,7 @@ local M = {}
 
 M.COMMAND = "sudo modprobe snd-virmidi midi_devs=1" -- what to type in a terminal
 M.STATUS = "/home/we/.virmidi-load"                  -- written when the load is started (its time)
+M.ROUTE = "/home/we/.virmidi-route"                   -- the route the owner has been told about (alsa_midi_out_to= and the ports it matched): the "enable this in Reaper" note shows once per route
 M.DONE = "/home/we/.virmidi-done"                    -- written by the background command: its exit code
 M.PATIENCE = 150                                      -- seconds a load may take (the password dialog is a person)
 M.TIMEOUT = 120                                       -- the background command is killed after this many seconds (exit code 124)
@@ -101,14 +102,28 @@ function M.reaper_hw(client)
   return "hw:VirMIDI," .. dev
 end
 
---- the note on the window (one line, 78 characters at most), or nil: nothing to say. t = {to, count, names, loaded, since, now}
+--- the route as one string: the setting and the ports it matched. a new or changed route is news; the same route again is not
+function M.route_key(to, names) return (to or "") .. "|" .. (names or "") end
+--- the route that was shown before (nil: none yet), and remembering the route that is shown now (one small file; a failed write only means the note shows again next start)
+function M.known_route()
+  local t = M.read(M.ROUTE)
+  if not t then return nil end
+  return (t:gsub("[\r\n]+$", ""))
+end
+function M.remember_route(key) return M.write(M.ROUTE, key .. "\n") end
+
+--- the note on the window (one line, 78 characters at most), or nil: nothing to say. t = {to, count, names, loaded, since, now, known}
+--- the "enable this in Reaper" note (a working route) is shown for 20 seconds, and only when the route is NEW or CHANGED (t.known is the route that was shown before, M.route_key form): a working, unchanged
+--- route says nothing at the start (SYSTEM > DEVICES > VIRMIDI keeps the text). a missing or broken route (module not loaded, no port yet) is always said. the second result is the route key to remember
 function M.note(t)
   local to = t.to or ""
   if to == "" then return nil end
   if (t.count or 0) > 0 then
     if t.since and t.now and t.now - t.since <= 20 then
+      local key = M.route_key(to, t.names)
+      if t.known ~= nil and t.known == key then return nil end
       local first = (t.names or ""):match("^[^,]+") or to
-      return ("ALSA MIDI: VERDANDI OUT -> " .. first .. ". REAPER: ENABLE " .. M.reaper_entry(first)):sub(1, 78)
+      return ("ALSA MIDI: VERDANDI OUT -> " .. first .. ". REAPER: ENABLE " .. M.reaper_entry(first)):sub(1, 78), key
     end
     return nil
   end
@@ -117,6 +132,23 @@ function M.note(t)
     return ("ALSA MIDI: no port named " .. to:sub(1, 30) .. " yet (waiting)"):sub(1, 78)
   end
   return nil
+end
+
+--- the watcher of the window note: call it every few seconds (the menu does, at the start and in its poll), it returns the note to show (or nil). `link` gives count, names of the ports the route matched; now gives the time.
+--- it reads the remembered route once, and remembers the route the first time its note is shown, so the note of a working route comes once per route and not at every start (M55)
+function M.watch(link, now)
+  local seen, since = "", nil
+  local known, known_read = nil, false
+  return function()
+    if not M.configured() then return nil end
+    local count, names = link()
+    local t_now = now()
+    if names ~= seen then seen = names; since = names ~= "" and t_now or nil end
+    if not known_read then known = M.known_route(); known_read = true end
+    local note, key = M.note({to = M.to(), count = count, names = names, loaded = M.loaded(), since = since, now = t_now, known = known})
+    if key and M.known_route() ~= key then M.remember_route(key) end
+    return note
+  end
 end
 
 --- load the module without a terminal, in the background (the password dialog of the desktop must not hold norns): polkit's pkexec, or modprobe itself when norns runs as root. never sudo.

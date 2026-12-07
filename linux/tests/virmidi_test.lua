@@ -46,6 +46,63 @@ check(N({count = 1, names = "VirMIDI 3-0", loaded = true, since = 100, now = 130
 n = N({count = 1, names = "VirMIDI 3-0, VirMIDI 3-1", loaded = true, since = 100, now = 101})
 check(n and n:find("VirMIDI 3-0", 1, true), "several: the first is named")
 
+-- ---- M55: the note of a working route is news only once per route
+local key = "VirMIDI|VirMIDI 3-0" -- the route as the watcher writes it: the setting and the ports it matched
+check(V.route_key and V.route_key("VirMIDI", "VirMIDI 3-0") == key, "the route key is the setting and the ports it matched")
+check(N({count = 1, names = "VirMIDI 3-0", loaded = true, since = 100, now = 105, known = key}) == nil, "a working, unchanged route: no note at the start")
+n = N({count = 1, names = "VirMIDI 3-0", loaded = true, since = 100, now = 105, known = nil})
+check(n and n:find("REAPER", 1, true), "no route was told about yet: the note shows (first time)")
+local n2, k2 = N({count = 1, names = "VirMIDI 3-0", loaded = true, since = 100, now = 105, known = "VirMIDI|VirMIDI 5-0"})
+check(n2 and n2:find("REAPER", 1, true) and k2 == key, "the ports changed: the note shows again and gives the route to remember")
+n = N({to = "VirMIDI", count = 1, names = "VirMIDI 3-0", loaded = true, since = 100, now = 105, known = "Synth|VirMIDI 3-0"})
+check(n and n:find("REAPER", 1, true), "the setting changed (same port): the note shows again")
+check(N({count = 0, loaded = false, known = key}) and N({count = 0, loaded = false, known = key}):find("snd-virmidi", 1, true), "a known route that is now broken (module gone): the warning still shows")
+check(N({count = 0, loaded = true, known = key}) and N({count = 0, loaded = true, known = key}):find("waiting", 1, true), "a known route whose port is missing: the waiting warning still shows")
+-- remembering: one small file, the same text back
+local rfiles = {}
+local oread, owrite = V.read, V.write
+V.read = function(p) return rfiles[p] end
+V.write = function(p, text) rfiles[p] = text return true end
+check(V.known_route() == nil, "nothing remembered at first")
+V.remember_route(key)
+check(V.known_route() == key, "the route is remembered across starts (the file has it)")
+V.read, V.write = oread, owrite
+
+-- the watcher the menu runs at the start and every 3 seconds: a working, unchanged route says nothing at the next start; a changed or broken one does
+local function start(link_names, link_count, loaded, t0)
+  local clock = t0
+  V.exists = function(p) return (p == "/sys/module/snd_virmidi") and loaded end
+  local w = V.watch(function() return link_count, link_names end, function() return clock end)
+  return w, function(dt) clock = clock + dt end
+end
+rfiles = {}
+V.read = function(p) return rfiles[p] end
+V.write = function(p, text) rfiles[p] = text return true end
+env.NORNS_ALSA_MIDI_OUT_TO = "VirMIDI"
+local w, adv = start("VirMIDI 3-0", 1, true, 500)
+local first = w()
+check(first and first:find("REAPER", 1, true), "start 1, a route nobody was told about: the note shows")
+adv(3); check(w() == first, "it stays up for its 20 seconds while the route is the same")
+adv(30); check(w() == nil, "and goes after them")
+w = start("VirMIDI 3-0", 1, true, 900)
+check(w() == nil, "start 2, the same working route: NO note")
+adv = nil
+w = start("VirMIDI 5-0", 1, true, 1300)
+n = w()
+check(n and n:find("VirMIDI 5-0", 1, true), "start 3, the route changed (another port): the note shows again: " .. tostring(n))
+w = start("VirMIDI 5-0", 1, true, 1700)
+check(w() == nil, "start 4, the changed route is now the known one: no note")
+w = start("", 0, false, 2100)
+n = w()
+check(n and n:find("snd-virmidi", 1, true), "start 5, the module is gone: the warning shows (a known route does not silence it)")
+w = start("", 0, true, 2500)
+n = w()
+check(n and n:find("waiting", 1, true), "start 6, module loaded but the port is missing: the waiting warning shows")
+w = start("VirMIDI 5-0", 1, true, 2900)
+check(w() == nil, "start 7, the route is back as it was: nothing new to say")
+V.read, V.write = oread, owrite
+V.exists = function(p) return files[p] == true end
+
 -- ---- the Reaper entry
 check(V.reaper_entry("VirMIDI 3-0") == "VirMIDI 3-0" and V.reaper_hw("VirMIDI 3-0") == "hw:VirMIDI,0" and V.reaper_hw("VirMIDI 5-2") == "hw:VirMIDI,2" and V.reaper_hw("Synth") == nil, "the name to enable and its hw form")
 

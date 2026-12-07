@@ -1,3 +1,6 @@
+## M55 step B (Linux desktop only): the virmidi note on the home screen shows only for a new or changed route (a broken or missing route is still said every time)
+- `virmidi.lua`: `route_key`, the remembered route (`/home/we/.virmidi-route`), `M.watch`; `menu.lua` calls the watcher. Note and proof: `docs/port/phase-m55-virmidi-note.md`, `m55-virmidi-note-without.txt`. Not run here: a real start with a real route (laptop checklist).
+
 ## M54 (CI only): windows-latest can move only on a whole, green, not-older run (applied on the owner's yes; the commit carries [skip ci] so it starts no run and does not replace windows-latest)
 - Cause of the 0fe6f24 publish: `always()` in the gating jobs ignores a cancel (all 133 checks of that run were green). Fix: `!cancelled()`, `release` needs `green == 'true'`, `publish-release.sh` checks RUN_GREEN, the status-file count and that the commit is not older than the one windows-latest names. Tests and proof: `docs/port/m54-release-gate.md`.
 

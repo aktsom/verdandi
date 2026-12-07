@@ -544,17 +544,12 @@ if _norns.grid_conflict_text and _norns.set_warning then
     end
   end
   -- the ALSA raw MIDI route for Reaper (alsa_midi_out_to= is set): snd-virmidi not loaded, no port yet, the Reaper entry to enable for a few seconds after the connection (lua/core/virmidi.lua)
-  local alsa_seen, alsa_since = "", nil
+  local alsa_watch = nil
   local function alsa_note_update()
     if not _norns.alsa_midi_link then return end
     local V = require 'core/virmidi'
-    local t = nil
-    if V.configured() then
-      local count, names = _norns.alsa_midi_link()
-      local now = util.time()
-      if names ~= alsa_seen then alsa_seen = names; alsa_since = names ~= "" and now or nil end
-      t = V.note({to = V.to(), count = count, names = names, loaded = V.loaded(), since = alsa_since, now = now})
-    end
+    if not alsa_watch then alsa_watch = V.watch(_norns.alsa_midi_link, util.time) end
+    local t = alsa_watch()
     if t ~= _menu.alsa_note then
       _menu.alsa_note = t
       _menu.show_note()

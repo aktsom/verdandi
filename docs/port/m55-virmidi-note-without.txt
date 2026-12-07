@@ -1,0 +1,7 @@
+FAIL the route key is the setting and the ports it matched
+FAIL a working, unchanged route: no note at the start
+FAIL the ports changed: the note shows again and gives the route to remember
+lua5.3: linux/tests/virmidi_test.lua:66: attempt to call a nil value (field 'known_route')
+stack traceback:
+	linux/tests/virmidi_test.lua:66: in main chunk
+	[C]: in ?

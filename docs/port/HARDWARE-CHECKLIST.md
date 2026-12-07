@@ -1010,3 +1010,7 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## M54: windows-latest gate (CI)
 - [ ] The first Windows run after this change that is cancelled by a newer push must show `release` as skipped and leave windows-latest as it was; the first whole green run must still publish it. (GitHub's own handling of `!cancelled()` cannot be tried in the container.)
+
+## M55 step B: virmidi note (Linux laptop)
+- [ ] First start of the new build: the note "ALSA MIDI: VERDANDI OUT -> ..." shows once. Restart: no note. SYSTEM > DEVICES > VIRMIDI still shows the Reaper entry.
+- [ ] Change the route (another alsa_midi_out_to= or another port): the note shows again once. Unload snd-virmidi with the setting on: the "not loaded" warning shows at every start.
