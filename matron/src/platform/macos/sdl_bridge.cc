@@ -119,6 +119,7 @@
 #include "varc_skin.h"
 #include "platform/linux/arc_input.h"
 #ifdef NORNS_LINUX_DESKTOP
+#include "platform/linux/arc_trail.h" // M58: the trailing wheel (ARC TRAIL)
 #include "platform/common/pin_state.h" // PIN (always on top): Windows since 0.10.7, Linux since M25: the KEYS button's slot
 #endif
 #ifdef NORNS_WINDOWS
@@ -2183,6 +2184,7 @@ static volatile int arc_drag_updown = 0;
 static double arc_last_y = 0;
 static bool arc_captured = false; // the drag asked for the mouse to be captured (CI reads it)
 static void arc_drag_end(void);
+static void arc_trail_stop_all(void); // M58 (platform/linux/arc_trail.h; nothing on the Mac)
 #ifdef NORNS_LINUX_DESKTOP
 // the redraw of the arc window while rings are turned fast (Windows 0.10.5, docs/port/phase-m14.md): the same as the knobs of the norns window (platform/common/redraw_throttle.h, phase-m11.md 3).
 // the drawn knob turns at once (arc_turns), the window is drawn at most every RT_GAP_MS from the end of the last draw, the last turn always gets its draw. "0": the old way, a full draw for every turn (to measure it)
@@ -2318,9 +2320,11 @@ static void toggle_arc(void) {
             osc_front_set_share(OSC_FRONT_ARC, 0); // closing the window ends the share
             share_end(OSC_FRONT_ARC, false);
             vgrid_close(varc);
+            arc_trail_stop_all();
         } else
 #endif
         unplug(varc);
+        arc_trail_stop_all();
 #ifdef VGRID_SHARE
         share_open[OSC_FRONT_ARC] = 0;
 #endif
@@ -2402,6 +2406,124 @@ static void arc_turn(int n, double ticks) {
     }
 }
 
+#ifdef NORNS_LINUX_DESKTOP
+// M58: ARC TRAIL (docs/port/phase-m58.md, platform/linux/arc_trail.h). a wheel that is let go while it moves keeps turning and fades. the trail comes out through arc_turn, the same path as the drag. the setting (0 off ...
+// 4 longest) comes from Lua (sdl_bridge_arc_trail_config); the fixed 200 Hz clock is an SDL timer that pushes event 31 while any wheel trails
+static arc_trail_t arc_trails[ARC_RINGS];
+static int arc_trail_step = 0;
+static bool arc_trail_inited = false;
+static SDL_TimerID arc_trail_timer = 0;
+static int arc_trail_pending = 0;
+static Uint64 arc_trail_last = 0;
+
+static double arc_seconds(void) {
+    return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency();
+}
+
+static void arc_trail_setup(void) {
+    if (!arc_trail_inited) {
+        for (int i = 0; i < ARC_RINGS; i++) {
+            arc_trail_init(&arc_trails[i]);
+        }
+        arc_trail_inited = true;
+    }
+}
+
+static Uint32 arc_trail_cb(Uint32 interval, void *param) {
+    (void)param;
+    if (!__atomic_exchange_n(&arc_trail_pending, 1, __ATOMIC_ACQ_REL)) {
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = toast_event_type;
+        ev.user.code = 31;
+        SDL_PushEvent(&ev);
+    }
+    return interval;
+}
+
+static void arc_trail_timer_stop(void) {
+    if (arc_trail_timer != 0) {
+        SDL_RemoveTimer(arc_trail_timer);
+        arc_trail_timer = 0;
+    }
+    __atomic_store_n(&arc_trail_pending, 0, __ATOMIC_RELEASE);
+}
+
+// the wheel n stops at once (a press, a window closed, a share switched ...)
+static void arc_trail_stop_ring(int n) {
+    arc_trail_setup();
+    if (n >= 0 && n < ARC_RINGS) {
+        arc_trail_stop(&arc_trails[n]);
+    }
+}
+
+static void arc_trail_stop_all(void) {
+    arc_trail_setup();
+    for (int i = 0; i < ARC_RINGS; i++) {
+        arc_trail_stop(&arc_trails[i]);
+    }
+    arc_trail_timer_stop();
+}
+
+// a motion of a drag of wheel n (ticks as sent): the history of the release speed
+static void arc_trail_note(int n, double ticks) {
+    if (arc_trail_step <= 0 || n < 0 || n >= ARC_RINGS) {
+        return;
+    }
+    arc_trail_setup();
+    arc_trail_sample(&arc_trails[n], arc_seconds(), ticks);
+}
+
+// the left button is let go (or lost) on wheel n: the trail starts if it moves
+static void arc_trail_let_go(int n) {
+    if (n < 0 || n >= ARC_RINGS) {
+        return;
+    }
+    arc_trail_setup();
+    if (arc_trail_step > 0 && arc_trail_release(&arc_trails[n], arc_seconds(), arc_trail_step) && arc_trail_timer == 0) {
+        arc_trail_last = SDL_GetPerformanceCounter();
+        arc_trail_timer = SDL_AddTimer(5, arc_trail_cb, NULL);
+    }
+}
+
+// event 31: the clock ticked. the real time since the last tick (at most 0.1 s: after a stall the trail does not jump) is run in fixed steps
+static void arc_trail_tick(void) {
+    __atomic_store_n(&arc_trail_pending, 0, __ATOMIC_RELEASE);
+    Uint64 now = SDL_GetPerformanceCounter();
+    double elapsed = (double)(now - arc_trail_last) / (double)SDL_GetPerformanceFrequency();
+    arc_trail_last = now;
+    if (elapsed > 0.1) {
+        elapsed = 0.1;
+    }
+    bool any = false;
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (!arc_trails[n].active) {
+            continue;
+        }
+        double k = varc != NULL ? arc_trail_advance(&arc_trails[n], elapsed, arc_trail_step) : 0;
+        if (varc == NULL) {
+            arc_trail_stop(&arc_trails[n]);
+        }
+        if (k != 0) {
+            arc_turn(n, k);
+        }
+        any = any || arc_trails[n].active;
+    }
+    if (!any) {
+        arc_trail_timer_stop();
+    }
+}
+
+void sdl_bridge_arc_trail_config(int step) {
+    __atomic_store_n(&arc_trail_step, step < 0 ? 0 : (step >= ARC_TRAIL_STEPS ? ARC_TRAIL_STEPS - 1 : step), __ATOMIC_RELEASE);
+}
+#else
+static void arc_trail_stop_ring(int) {}
+static void arc_trail_stop_all(void) {}
+static void arc_trail_note(int, double) {}
+static void arc_trail_let_go(int) {}
+#endif
+
 static double arc_angle_at(int n, int x, int y, double *dist) {
     double px, py, cx, cy;
     pane_pixels(&arc_pane, x, y, &px, &py);
@@ -2468,6 +2590,7 @@ static void share_begin(int kind, bool plugged) {
             ON_DEVICE_THREAD(dev_list_remove(DEV_TYPE_MONOME, path));
         }
         arc_pushed = 0;
+        arc_trail_stop_all(); // M58: a share starts: no wheel trails on into the other program
         if (arc_drag >= 0) {
             arc_drag_end();
         }
@@ -2522,6 +2645,7 @@ static void share_end(int kind, bool replug) {
             }
         }
         arc_pushed = 0;
+        arc_trail_stop_all(); // M58: the share ends: no wheel trails on into norns
         if (arc_drag >= 0) {
             arc_drag_end();
         }
@@ -2599,6 +2723,7 @@ static void arc_button(const SDL_MouseButtonEvent *b) {
     if (b->button == SDL_BUTTON_LEFT && !ctrl) {
         if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && arc_drag < 0) {
             double d;
+            arc_trail_stop_ring(n); // M58: a press on a trailing wheel stops it at once
             arc_drag = n;
             arc_last = arc_angle_at(n, b->x, b->y, &d); // round the ring
             arc_last_y = py;                            // up and down
@@ -2606,12 +2731,15 @@ static void arc_button(const SDL_MouseButtonEvent *b) {
             arc_captured = true;
             SDL_CaptureMouse(SDL_TRUE);
         } else if (b->type == SDL_MOUSEBUTTONUP && arc_drag >= 0) {
+            int was = arc_drag;
             arc_drag_end();
+            arc_trail_let_go(was); // M58: the wheel keeps turning if it was moving
         }
         return;
     }
     // right button (or ctrl-click): the push button, held while the mouse button is
     if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && !(arc_pushed & (1 << n))) {
+        arc_trail_stop_ring(n); // M58: the push button is a press on the wheel too
         arc_pushed |= 1 << n;
         vgrid_enc_key(varc, n, 1);
         arc_redraw();
@@ -2632,14 +2760,18 @@ static void arc_motion(const SDL_MouseMotionEvent *m) {
     }
     // a release that never came (the system took the mouse away): the drag ends with the first motion without the left button
     if (!(m->state & SDL_BUTTON_LMASK)) {
+        int was = arc_drag;
         arc_drag_end();
+        arc_trail_let_go(was);
         return;
     }
     if (arc_drag_updown) {
         // up is clockwise: the distance moved (in units of the window, so a bigger window is not touchier) decides how far. only y counts; the pointer may be anywhere, also outside the window
         double px, py;
         pane_pixels(&arc_pane, m->x, m->y, &px, &py);
-        arc_turn(arc_drag, arc_input_ud_ticks(&arc_last_y, py, arc_geom.s, turn_factor()));
+        double k = arc_input_ud_ticks(&arc_last_y, py, arc_geom.s, turn_factor());
+        arc_trail_note(arc_drag, k);
+        arc_turn(arc_drag, k);
         return;
     }
     // round the knob: clockwise is up. near the centre the angle jumps, so it waits there
@@ -2649,7 +2781,9 @@ static void arc_motion(const SDL_MouseMotionEvent *m) {
     }
     double da = arc_input_angle_step(a, arc_last);
     arc_last = a;
-    arc_turn(arc_drag, arc_input_drag_ticks(da, turn_factor()));
+    double k = arc_input_drag_ticks(da, turn_factor());
+    arc_trail_note(arc_drag, k);
+    arc_turn(arc_drag, k);
 }
 
 // the wheel at window point mx,my: over a ring it turns that ring
@@ -2660,6 +2794,8 @@ static void arc_wheel_at(int mx, int my, double dy, bool flipped) {
     if (n < 0) {
         return;
     }
+    // M58: a wheel notch starts no trail (a notch has no release) but it is a hand on the wheel: it stops a trail that runs
+    arc_trail_stop_ring(n);
     arc_turn(n, arc_input_wheel_ticks(dy, flipped, turn_factor()));
 }
 
@@ -4906,6 +5042,10 @@ void sdl_bridge_run(void) {
                     redraw(false);
                     screen_refresh();
                 }
+#ifdef NORNS_LINUX_DESKTOP
+            } else if (ev.user.code == 31) {
+                arc_trail_tick(); // M58: the clock of the trailing wheel
+#endif
 #ifdef VGRID_SHARE
             } else if (ev.user.code == 30) {
                 share_apply(); // M57

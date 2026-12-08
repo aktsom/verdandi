@@ -89,7 +89,7 @@ fresh()
 page.redraw()
 eq(texts()[1], "MIDI MAP", "the title")
 local ro = page.rows()
-eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,MIDI ACTIONS,SAVE AS", "the rows of the page")
+eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,ARC TRAIL,MIDI ACTIONS,SAVE AS", "the rows of the page")
 check(drawn("PRESET") and drawn("LEARN") and drawn("E1") and drawn("E2"), "the first rows are drawn")
 check(drawn("-----"), "an unmapped control shows -----")
 eq(page.pos, 3, "the selection starts on PRESET (row 3: DEVICE and CHANNEL, M32, are above it)")
@@ -228,15 +228,15 @@ pmap.clear()
 -- ---- SAVE AS and DELETE
 fresh()
 S.select_preset("PUSH 2"); S.set("e1", "num", 20); mm.changed()
-page.pos = 21; check(page.rows()[21] == "SAVE AS", "SAVE AS"); press(3); check(entry ~= nil, "K3 opens the name entry")
+page.pos = 22; check(page.rows()[22] == "SAVE AS", "SAVE AS"); press(3); check(entry ~= nil, "K3 opens the name entry")
 entry.cb("My Push"); eq(S.state.preset, "My Push", "the preset is saved and in use"); check(S.preset_by_name("My Push") ~= nil, "it is in the list")
-check(page.rows()[22] == "DELETE", "DELETE appears for one of his own presets")
-page.pos = 22; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
-press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == 21, "and DELETE is gone")
+check(page.rows()[23] == "DELETE", "DELETE appears for one of his own presets")
+page.pos = 23; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
+press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == 22, "and DELETE is gone")
 -- the same name asks first
-S.save_preset("My Push"); page.pos = 21; press(3); entry.cb("my push"); eq(page.mode, "confirm", "an existing name asks before overwriting"); press(3); eq(page.mode, "rows", "and K3 overwrites")
+S.save_preset("My Push"); page.pos = 22; press(3); entry.cb("my push"); eq(page.mode, "confirm", "an existing name asks before overwriting"); press(3); eq(page.mode, "rows", "and K3 overwrites")
 -- a bad name
-page.pos = 21; press(3); entry.cb("a/b"); check(#page.rows() >= 21, "a bad name is refused"); check(page.msg ~= nil, "with a message")
+page.pos = 22; press(3); entry.cb("a/b"); check(#page.rows() >= 22, "a bad name is refused"); check(page.msg ~= nil, "with a message")
 
 -- ---- an error in a handler leaves the page whole
 fresh()
@@ -259,7 +259,7 @@ eq(page.mode, "detail", "K3 on A1 opens its view"); eq(page.ctl, "a1", "it is A1
 eq(table.concat(page.drows(), ","), "LEARN,NUMBER,DEVICE,CHANNEL,MODE,GAIN,ACCEL,ONE TURN,CLEAR", "the rows of an arc encoder: GAIN and ACCEL, no SENS")
 page.dpos = 2; turn(3, 1); eq(S.state.ctl.a1.num, 0, "NUMBER sets CC 0 first"); turn(3, 76); eq(S.state.ctl.a1.num, 76, "E3 steps the number"); eq(S.state.ctl.a1.type, "cc", "a CC")
 page.dpos = 5; turn(3, 1); turn(3, 1); eq(S.state.ctl.a1.mode, "relsm", "MODE steps"); turn(3, 1); eq(S.state.ctl.a1.mode, "relob", "to REL OFS"); check(drawn("REL OFS"), "shown")
-page.dpos = 6; page.redraw(); check(drawn("GAIN") and drawn("8"), "GAIN shows its default"); turn(3, 4); eq(S.state.ctl.a1.gain, 12, "E3 steps the gain"); turn(3, 200); eq(S.state.ctl.a1.gain, 64, "to 64 at most"); turn(3, -200); eq(S.state.ctl.a1.gain, 1, "and 1 at least")
+page.dpos = 6; page.redraw(); check(drawn("GAIN") and drawn("16"), "GAIN shows its default (16, the old 1)"); turn(3, 4); eq(S.state.ctl.a1.gain, 20, "E3 steps the gain"); turn(3, 200); eq(S.state.ctl.a1.gain, 64, "to 64 at most"); turn(3, -200); eq(S.state.ctl.a1.gain, 1, "and 1 at least")
 turn(3, 7); eq(S.state.ctl.a1.gain, 8, "back to 8")
 page.dpos = 7; page.redraw(); check(drawn("ACCEL") and drawn("OFF"), "ACCEL is off by default"); turn(3, 1); eq(S.state.ctl.a1.accel, "low", "ACCEL low"); turn(3, 1); eq(S.state.ctl.a1.accel, "high", "high"); turn(3, 5); eq(S.state.ctl.a1.accel, "high", "stops at high"); turn(3, -9); eq(S.state.ctl.a1.accel, "off", "and at off")
 press(2); page.pos = 11; page.redraw(); check(drawn("CC76 REL OFS"), "the row shows the arc encoder's mapping")
@@ -272,14 +272,14 @@ eq(page.mode, "turn", "K3 on ONE TURN opens the counting view"); eq(mm.calib_tar
 for _ = 1, 16 do _norns.midi.event(2, {0xB0, 76, 72}) end -- offset binary: 72 = +8 each
 check(drawn("128"), "the view shows the units counted (16 x 8 = 128)")
 reset_sent = nil
-press(3); eq(S.state.ctl.a1.gain, 8, "K3 stores the gain: 1024 / 128 = 8"); eq(page.mode, "detail", "and goes back to the view"); check(page.msg ~= nil and page.msg:find("8", 1, true), "and says it")
-page.dpos = 8; press(3); for _ = 1, 4 do _norns.midi.event(2, {0xB0, 76, 72}) end; press(2); eq(mm.calib_target(), nil, "K2 cancels the calibration"); eq(S.state.ctl.a1.gain, 8, "and keeps the gain")
-page.dpos = 8; press(3); press(3); check(page.msg ~= nil, "K3 with nothing counted says so"); eq(S.state.ctl.a1.gain, 8, "and keeps the gain")
+press(3); eq(S.state.ctl.a1.gain, 40, "K3 stores the gain: 1024 / 128 = 8 ticks a unit = 40"); eq(page.mode, "detail", "and goes back to the view"); check(page.msg ~= nil and page.msg:find("40", 1, true), "and says it")
+page.dpos = 8; press(3); for _ = 1, 4 do _norns.midi.event(2, {0xB0, 76, 72}) end; press(2); eq(mm.calib_target(), nil, "K2 cancels the calibration"); eq(S.state.ctl.a1.gain, 40, "and keeps the gain")
+page.dpos = 8; press(3); press(3); check(page.msg ~= nil, "K3 with nothing counted says so"); eq(S.state.ctl.a1.gain, 40, "and keeps the gain")
 page.mode = "detail"
 -- every control in the turn view ends with a redraw: E2, E3 do nothing there
 page.dpos = 8; press(3); turn(2, 1); turn(3, 1); eq(page.mode, "turn", "E2 and E3 leave the counting view alone"); press(2)
 -- CLEAR
-page.dpos = 9; press(3); eq(S.state.ctl.a1.type, "none", "CLEAR clears an arc encoder"); eq(S.state.ctl.a1.gain, 8, "and its gain")
+page.dpos = 9; press(3); eq(S.state.ctl.a1.type, "none", "CLEAR clears an arc encoder"); eq(S.state.ctl.a1.gain, 16, "and its gain")
 press(2)
 -- device list for an arc encoder is the same list
 page.pos = 12; press(3); page.dpos = 3; check(#page.device_choices() >= 2, "the device list is the same for an arc encoder"); press(2)
@@ -294,6 +294,13 @@ check(page.rows()[19] == "ARC DRAG", "row 19 is ARC DRAG"); eq(S.state.arc_drag,
 page.pos = 19; page.redraw(); check(drawn("ARC DRAG") and drawn("UP/DOWN"), "UP/DOWN shown")
 turn(3, -1); eq(S.state.arc_drag, "circle", "E3 down is round the ring"); check(drawn("CIRCLE"), "shown"); turn(3, 1); eq(S.state.arc_drag, "updown", "E3 up is up and down")
 press(3); eq(S.state.arc_drag, "circle", "K3 toggles"); press(3); eq(S.state.arc_drag, "updown", "and back")
+-- ARC TRAIL (M58): the trailing wheel of the arc window: OFF by default, K3 goes round the steps, E3 up is longer, it is saved and sent to the window
+fresh()
+check(page.rows()[20] == "ARC TRAIL", "row 20 is ARC TRAIL"); eq(S.state.arc_trail, "off", "off by default")
+page.pos = 20; page.redraw(); check(drawn("ARC TRAIL") and drawn("OFF"), "OFF shown")
+turn(3, 1); eq(S.state.arc_trail, "short", "E3 up: short"); check(drawn("SHORT"), "shown"); for _ = 1, 6 do turn(3, 1) end; eq(S.state.arc_trail, "longest", "E3 up: the longest step is the end"); turn(3, -1); eq(S.state.arc_trail, "long", "E3 down: shorter")
+for _ = 1, 6 do turn(3, -1) end; eq(S.state.arc_trail, "off", "E3 down: off at the end")
+press(3); eq(S.state.arc_trail, "short", "K3 goes to the next step"); press(3); press(3); press(3); eq(S.state.arc_trail, "longest", "K3 on through the steps"); press(3); eq(S.state.arc_trail, "off", "and round to OFF")
 -- a typed CC that another control uses: the question
 fresh()
 S.set("e2", "num", 71)
@@ -469,10 +476,10 @@ local function afresh() fresh(); S.clear_all_actions(); S.set_actions_on(true); 
 
 afresh()
 local ar = page.rows()
-eq(ar[15], "ACTIONS", "row 15 is ACTIONS"); eq(ar[20], "MIDI ACTIONS", "row 20 is the master switch"); eq(ar[21], "SAVE AS", "SAVE AS follows")
+eq(ar[15], "ACTIONS", "row 15 is ACTIONS"); eq(ar[21], "MIDI ACTIONS", "row 21 is the master switch"); eq(ar[22], "SAVE AS", "SAVE AS follows")
 page.pos = 15; page.redraw(); check(drawn("ACTIONS") and drawn("0 OF 14"), "the ACTIONS row says none is set")
 S.assign_action("mix", "note", 36); page.redraw(); check(drawn("1 OF 14"), "and counts the ones set")
-page.pos = 20; page.redraw(); check(drawn("MIDI ACTIONS") and drawn("ON"), "the master row shows ON")
+page.pos = 21; page.redraw(); check(drawn("MIDI ACTIONS") and drawn("ON"), "the master row shows ON")
 -- the master row: K3 toggles, E3 right is ON, left is OFF, release and delta 0 do nothing
 press(3); eq(S.state.actions_on, false, "K3 on the master row turns it off"); check(drawn("OFF"), "and it shows OFF"); eq(menu_pushed[#menu_pushed], false, "the window menu is told")
 local n0 = #menu_pushed; page.key(3, 0); eq(S.state.actions_on, false, "a key release never acts"); turn(3, 0); eq(S.state.actions_on, false, "delta 0 never acts")
@@ -558,7 +565,7 @@ press(2)
 -- an error in a handler is visible
 local real = mm.set_actions
 mm.set_actions = function() error("boom") end
-page.mode = "rows"; page.pos = 20; press(3); check(drawn("ERROR"), "an error in a handler shows on the screen"); eq(page.mode, "rows", "and the page is whole")
+page.mode = "rows"; page.pos = 21; press(3); check(drawn("ERROR"), "an error in a handler shows on the screen"); eq(page.mode, "rows", "and the page is whole")
 mm.set_actions = real
 -- the page joins the menu back
 page.deinit(); eq(mm.walk_index(), nil, "leaving ends a walk"); page.init()

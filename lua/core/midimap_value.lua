@@ -242,10 +242,47 @@ V.ARC_TICKS_PER_TURN = 1024 -- as the hardware (monome docs)
 V.ARC_KEY_TICKS = 16        -- one press of an arc key: 1/64 of a turn, one LED of the ring
 V.ARC_KEY_SHIFT_TICKS = 4
 
+-- ---------------------------------------------------------------- the GAIN scale of A1 to A4 (M58, docs/port/phase-m58.md)
+-- GAIN is still 1 to 64, but a number is now a POSITION on a finer scale: the ticks one unit of the controller is worth are FACTOR(g). 16 is exactly the old 1 (1 tick per unit) and 64 exactly the old 64; 17 to 63 are
+-- spread evenly (geometrically) between them, 64^((g - 16) / 48); 1 to 15 are new and finer than the old 1, each step 0.8 times the step above (1 is 0.8^15 = 0.035, about 1/28 of the old 1). a file with no gain_scale
+-- line is on the OLD scale (ticks per unit as the number): its numbers are converted once (gain_from_old)
+V.GAIN_SCALE = 2
+V.GAIN_DEFAULT = 16 -- a new arc encoder: the old 1
+V.GAIN_MIN, V.GAIN_MAX = 1, 64
+V.GAIN_OLD_DEFAULT = 8 -- the default of the old scale (a row with no gain line in an old file had it)
+V.GAIN_FACTOR = {}
+for g = 1, 64 do
+  V.GAIN_FACTOR[g] = g >= 16 and 64 ^ ((g - 16) / 48) or 0.8 ^ (16 - g)
+end
+V.GAIN_FACTOR[16], V.GAIN_FACTOR[64] = 1, 64 -- exactly (no rounding of the powers)
+
+--- ticks per unit of a gain number (held at 1 to 64)
+function V.gain_factor(g)
+  g = math.max(1, math.min(64, math.floor((tonumber(g) or V.GAIN_DEFAULT) + 0.5)))
+  return V.GAIN_FACTOR[g]
+end
+
+--- the number on the new scale whose factor is nearest (by ratio) to `tpu` ticks per unit
+function V.gain_nearest(tpu)
+  if type(tpu) ~= "number" or tpu ~= tpu or tpu <= 0 then return V.GAIN_DEFAULT end
+  local best, bd = 1, math.huge
+  for g = 1, 64 do
+    local d = math.abs(math.log(V.GAIN_FACTOR[g] / tpu))
+    if d < bd - 1e-12 then best, bd = g, d end
+  end
+  return best
+end
+
+--- an old number (ticks per unit, 1 to 64) on the new scale: the nearest step to 16 + 48 ln(n) / ln(64). old 1 is 16, old 8 is 40, old 64 is 64
+function V.gain_from_old(n)
+  n = math.max(1, math.min(64, math.floor((tonumber(n) or V.GAIN_OLD_DEFAULT) + 0.5)))
+  return math.max(1, math.min(64, math.floor(16 + 48 * math.log(n) / math.log(64) + 0.5)))
+end
+
 function V.arc_new() return {acc = 0, t = nil} end
 function V.arc_reset(st) st.acc, st.t = 0, nil end
 
---- one message worth `units` (a relative amount, or the change of an absolute value) at `gain` ticks per unit: the whole ticks to turn the arc by (the fraction is carried). accel "off" (linear, like an arc), "low" or "high":
+--- one message worth `units` (a relative amount, or the change of an absolute value) at `gain` (a number of the GAIN scale, V.gain_factor ticks per unit): the whole ticks to turn the arc by (the fraction is carried). accel "off" (linear, like an arc), "low" or "high":
 --- the ticks are multiplied by 1 + a (|units| - 1), a = 0.25 or 0.5, and by 2, 3 or 4 when the last message came less than 20, 10 or 5 ms ago (the thresholds of norns's own encoder acceleration). a delta of 0 is nothing
 function V.arc_step(st, units, gain, accel, now)
   if units == 0 then return 0 end
@@ -258,7 +295,7 @@ function V.arc_step(st, units, gain, accel, now)
     end
   end
   st.t = now
-  st.acc = st.acc + units * gain * mult
+  st.acc = st.acc + units * V.gain_factor(gain) * mult
   local n = trunc(st.acc)
   st.acc = st.acc - n
   return n
@@ -272,11 +309,10 @@ function V.abs_delta(st, v, now)
   return v - last
 end
 
---- ONE TURN: the units counted while the knob was turned once round -> ticks per unit (1024 / units, whole, 1 to 64), nil without units
+--- ONE TURN: the units counted while the knob was turned once round -> the gain number (1 to 64) whose ticks per unit are nearest to 1024 / units, nil without units
 function V.gain_from_turn(units)
   if type(units) ~= "number" or units <= 0 then return nil end
-  local g = math.floor(V.ARC_TICKS_PER_TURN / units + 0.5)
-  return math.max(1, math.min(64, g))
+  return V.gain_nearest(V.ARC_TICKS_PER_TURN / units)
 end
 
 --- the ticks of an arc key event: value 1 press, 2 repeat (0 release and anything else is nothing: a release never steps); shift is finer; the optional ramp doubles after 10 repeats and again after 25

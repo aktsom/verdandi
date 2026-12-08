@@ -242,32 +242,34 @@ local function arc_run(units, gain, accel, t0, dt)
   end
   return total, out, st
 end
-eq(select(1, arc_run({1}, 8)), 8, "arc: one unit at gain 8 = 8 ticks")
-eq(select(1, arc_run({-1}, 8)), -8, "arc: minus one unit = -8 ticks")
-eq(select(1, arc_run({1}, 1)), 1, "arc: gain 1, one unit = 1 tick (a nudge is +-1)")
-eq(select(1, arc_run({3}, 64)), 192, "arc: gain 64, 3 units")
-eq(select(1, arc_run({0}, 8)), 0, "arc: a delta of 0 gives no ticks (the release lesson)")
-eq(select(1, arc_run({0, 0, 0}, 64, "high", 0, 0.001)), 0, "arc: zeros stay zero with acceleration too")
+-- GAIN is on the M58 scale: G(n) is the number of the old gain n (ticks per unit n), so these lines still say what they always said
+local G = V.gain_from_old
+eq(select(1, arc_run({1}, G(8))), 8, "arc: one unit at gain 8 = 8 ticks")
+eq(select(1, arc_run({-1}, G(8))), -8, "arc: minus one unit = -8 ticks")
+eq(select(1, arc_run({1}, G(1))), 1, "arc: gain 1, one unit = 1 tick (a nudge is +-1)")
+eq(select(1, arc_run({3}, G(64))), 192, "arc: gain 64, 3 units")
+eq(select(1, arc_run({0}, G(8))), 0, "arc: a delta of 0 gives no ticks (the release lesson)")
+eq(select(1, arc_run({0, 0, 0}, G(64), "high", 0, 0.001)), 0, "arc: zeros stay zero with acceleration too")
 local many = {}
 for i = 1, 20 do many[i] = 1 end
-eq(select(1, arc_run(many, 8)), select(1, arc_run({20}, 8)), "arc: twenty single units give the same ticks as one step of twenty (linear)")
-eq(select(1, arc_run({127}, 8)), 1016, "arc: an absolute sweep of 127 values at gain 8 is 1016 ticks, about one turn")
+eq(select(1, arc_run(many, G(8))), select(1, arc_run({20}, G(8))), "arc: twenty single units give the same ticks as one step of twenty (linear)")
+eq(select(1, arc_run({127}, G(8))), 1016, "arc: an absolute sweep of 127 values at gain 8 is 1016 ticks, about one turn")
 -- the carry: fractions of a tick are kept (a gain below one does not exist, but acceleration and the key ramp make fractions)
-local _, parts = arc_run({1, 1, 1}, 8, "low", 0, 1)
+local _, parts = arc_run({1, 1, 1}, G(8), "low", 0, 1)
 check(parts[1] == 8 and parts[2] == 8 and parts[3] == 8, "arc: low acceleration is exactly linear for single units at a slow pace")
 -- acceleration: the factor 1 + a (|u| - 1), a = 0.25 (low), 0.5 (high), and 2 / 3 / 4 when the last message was under 20 / 10 / 5 ms ago
-eq(select(1, arc_run({5}, 8, "low")), 8 * 5 * (1 + 0.25 * 4), "arc low: five units = 5 x 8 x 2 = 80")
-eq(select(1, arc_run({5}, 8, "high")), 8 * 5 * (1 + 0.5 * 4), "arc high: five units = 5 x 8 x 3 = 120")
-eq(select(1, arc_run({-5}, 8, "high")), -120, "arc high: symmetric")
-eq(select(1, arc_run({5}, 8, "off")), 40, "arc off: exactly linear")
+eq(select(1, arc_run({5}, G(8), "low")), 8 * 5 * (1 + 0.25 * 4), "arc low: five units = 5 x 8 x 2 = 80")
+eq(select(1, arc_run({5}, G(8), "high")), 8 * 5 * (1 + 0.5 * 4), "arc high: five units = 5 x 8 x 3 = 120")
+eq(select(1, arc_run({-5}, G(8), "high")), -120, "arc high: symmetric")
+eq(select(1, arc_run({5}, G(8), "off")), 40, "arc off: exactly linear")
 do
   local st = V.arc_new()
-  V.arc_step(st, 1, 8, "low", 0)
-  eq(V.arc_step(st, 1, 8, "low", 0.015), 16, "arc low: a message 15 ms after the last is doubled")
-  eq(V.arc_step(st, 1, 8, "low", 0.015 + 0.008), 24, "arc low: 8 ms after = tripled")
-  eq(V.arc_step(st, 1, 8, "low", 0.015 + 0.008 + 0.003), 32, "arc low: 3 ms after = four times")
-  eq(V.arc_step(st, 1, 8, "low", 5), 8, "arc low: after a long pause no multiplier")
-  eq(V.arc_step(st, 1, 8, "off", 5.001), 8, "arc off: fast messages are not multiplied")
+  V.arc_step(st, 1, G(8), "low", 0)
+  eq(V.arc_step(st, 1, G(8), "low", 0.015), 16, "arc low: a message 15 ms after the last is doubled")
+  eq(V.arc_step(st, 1, G(8), "low", 0.015 + 0.008), 24, "arc low: 8 ms after = tripled")
+  eq(V.arc_step(st, 1, G(8), "low", 0.015 + 0.008 + 0.003), 32, "arc low: 3 ms after = four times")
+  eq(V.arc_step(st, 1, G(8), "low", 5), 8, "arc low: after a long pause no multiplier")
+  eq(V.arc_step(st, 1, G(8), "off", 5.001), 8, "arc off: fast messages are not multiplied")
 end
 -- the absolute baseline and jumps (units from the change of value)
 do
@@ -280,10 +282,10 @@ do
   eq(V.abs_delta(st, 124, 5.1), 3, "abs delta: and then counts again")
 end
 -- the calibration: units counted in one turn -> gain (1024 / units, a whole number, 1 to 64)
-eq(V.gain_from_turn(128), 8, "calibration: 128 units a turn = gain 8")
+eq(V.gain_from_turn(128), 40, "calibration: 128 units a turn = 8 ticks a unit = gain 40")
 eq(V.gain_from_turn(4), 64, "calibration: 4 units a turn = 256, clamped to 64")
-eq(V.gain_from_turn(2000), 1, "calibration: 2000 units a turn = 0.5, clamped to 1")
-eq(V.gain_from_turn(100), 10, "calibration: 100 units = 10.24, rounded to 10")
+eq(V.gain_from_turn(2000), 13, "calibration: 2000 units a turn = 0.512 ticks a unit, now a step of its own (13), not clamped")
+eq(V.gain_from_turn(100), 43, "calibration: 100 units = 10.24 ticks a unit = gain 43")
 eq(V.gain_from_turn(0), nil, "calibration: no units, no gain")
 eq(V.gain_from_turn(-5), nil, "calibration: negative, no gain")
 -- the keyboard step: 16 ticks (one LED), Shift 4, a repeat repeats, a release is nothing, no ramp by default

@@ -1,0 +1,4 @@
+lua5.3: arc_gain_test.lua:30: attempt to call a nil value (field 'gain_factor')
+stack traceback:
+	arc_gain_test.lua:30: in main chunk
+	[C]: in ?

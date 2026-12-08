@@ -396,20 +396,20 @@ local function arcs() local r = {} for _, o in ipairs(out) do if o:match("^arc:"
 ARC_OPEN = true
 setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "relob"); S.set("a1", "dev", "mio") end)
 cc(2, 1, 76, 65); cc(2, 1, 76, 63); cc(2, 1, 76, 66)
-eq(arcs(), "arc:1:8 arc:1:-8 arc:1:16", "an offset-binary CC turns the arc: 8 ticks a unit")
+eq(arcs(), "arc:1:1 arc:1:-1 arc:1:2", "an offset-binary CC turns the arc: the default gain 16 is 1 tick a unit")
 reset_out(); cc(2, 1, 76, 64); eq(arcs(), "", "a relative value of 0 (64) gives no ticks")
 reset_out(); cc(5, 1, 76, 65); eq(arcs(), "", "another device does not")
-setup(function() S.set("a2", "num", 30); S.set("a2", "mode", "rel2c"); S.set("a2", "gain", 1) end)
+setup(function() S.set("a2", "num", 30); S.set("a2", "mode", "rel2c"); S.set("a2", "gain", 16) end)
 cc(2, 1, 30, 1); cc(2, 1, 30, 127); cc(2, 1, 30, 0); cc(2, 1, 30, 64)
 eq(arcs(), "arc:2:1 arc:2:-1", "gain 1: a nudge is one tick; 0 and 64 are nothing (a release never steps)")
-setup(function() S.set("a3", "num", 31); S.set("a3", "mode", "abs"); S.set("a3", "gain", 8) end)
+setup(function() S.set("a3", "num", 31); S.set("a3", "mode", "abs"); S.set("a3", "gain", 40) end)
 cc(2, 1, 31, 50); eq(arcs(), "", "an absolute arc encoder: the first message is a baseline")
 cc(2, 1, 31, 53); cc(2, 1, 31, 53); cc(2, 1, 31, 52)
 eq(arcs(), "arc:3:24 arc:3:-8", "absolute: +3 values = 24 ticks, the same value again nothing, -1 = -8")
 reset_out(); cc(2, 1, 31, 120); eq(arcs(), "", "absolute: a jump of more than 40 is no turn")
 reset_out(); cc(5, 1, 31, 10); cc(5, 1, 31, 12); eq(arcs(), "arc:3:16", "absolute: another source starts a baseline (+2 = 16)")
 -- acceleration
-setup(function() S.set("a4", "num", 32); S.set("a4", "mode", "rel2c"); S.set("a4", "gain", 8); S.set("a4", "accel", "high") end)
+setup(function() S.set("a4", "num", 32); S.set("a4", "mode", "rel2c"); S.set("a4", "gain", 40); S.set("a4", "accel", "high") end)
 cc(2, 1, 32, 5); eq(arcs(), "arc:4:120", "accel high: five units at gain 8 = 120")
 -- the window is closed: nothing happens and it is said once
 setup(function() S.set("a1", "num", 40); S.set("a1", "mode", "rel2c") end)
@@ -418,7 +418,7 @@ cc(2, 1, 40, 1); cc(2, 1, 40, 1); cc(2, 1, 40, 127)
 local told = 0
 for _, o in ipairs(out) do if o:match("^toast:.*ARC") then told = told + 1 end end
 eq(told, 1, "the arc window is closed: one toast, however many messages")
-ARC_OPEN = true; reset_out(); cc(2, 1, 40, 1); eq(arcs(), "arc:1:8", "the window opened: the next message turns it")
+ARC_OPEN = true; reset_out(); cc(2, 1, 40, 1); eq(arcs(), "arc:1:1", "the window opened: the next message turns it")
 ARC_OPEN = false; reset_out(); cc(2, 1, 40, 1)
 told = 0
 for _, o in ipairs(out) do if o:match("^toast:.*ARC") then told = told + 1 end end
@@ -432,7 +432,7 @@ _norns.arc_turn = real_arc_turn
 setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "relob"); S.set("a1", "dev", "mio") end)
 pm("cutoff", port_of_mio, 1, 76); reset_out(); cc(2, 1, 76, 65); eq(arcs(), "", "a CC in the params MAP: the arc stands back")
 local cl = mm.clashes(); eq(#cl, 1, "the clash check covers the arc encoders"); eq(cl[1].id, "a1", "A1")
-S.set_clash("both"); reset_out(); cc(2, 1, 76, 65); eq(arcs(), "arc:1:8", "with both, the arc turns too"); S.set_clash("params"); pmap.clear()
+S.set_clash("both"); reset_out(); cc(2, 1, 76, 65); eq(arcs(), "arc:1:1", "with both, the arc turns too"); S.set_clash("params"); pmap.clear()
 -- the iii grid never turns an arc encoder with ANY
 setup(function() S.set("a1", "num", 12); S.set("a1", "mode", "rel2c") end)
 cc(3, 1, 12, 1); eq(arcs(), "", "ANY skips the iii grid for an arc encoder")
@@ -508,7 +508,7 @@ mm.watch_stop(); reset_out(); cc(2, 1, 71, 1); eq(acts(), "enc:2:1", "after WATC
 mm.watch_start(); eq(mm.watch_view().cc, nil, "watch: a new start is empty")
 cc(2, 1, 5, 1); mm.watch_stop(); cc(2, 1, 6, 1); mm.watch_start(); eq(mm.watch_view().cc, nil, "watch: nothing is recorded while it is closed"); mm.watch_stop()
 -- ONE TURN: the calibration
-setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "rel2c"); S.set("a1", "gain", 8) end)
+setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "rel2c"); S.set("a1", "gain", 40) end)
 mm.calib_start("a1")
 reset_out(); for _ = 1, 16 do cc(2, 1, 76, 4) end
 eq(arcs(), "", "while calibrating the arc does not turn"); eq(mm.calib_units(), 64, "the units are counted (16 x 4)")
@@ -516,22 +516,22 @@ for _ = 1, 16 do cc(2, 1, 76, 124) end
 eq(mm.calib_units(), 0, "and go both ways")
 for _ = 1, 32 do cc(2, 1, 76, 127 - 0) end
 eq(mm.calib_units(), -32, "a turn the other way counts down")
-mm.calib_cancel(); eq(S.state.ctl.a1.gain, 8, "cancel leaves the gain")
+mm.calib_cancel(); eq(S.state.ctl.a1.gain, 40, "cancel leaves the gain")
 mm.calib_start("a1"); for _ = 1, 64 do cc(2, 1, 76, 2) end
-local g = mm.calib_finish(); eq(g, 8, "128 units a turn: gain 8"); eq(S.state.ctl.a1.gain, 8, "stored")
+local g = mm.calib_finish(); eq(g, 40, "128 units a turn: 8 ticks a unit is gain 40"); eq(S.state.ctl.a1.gain, 40, "stored")
 mm.calib_start("a1"); for _ = 1, 100 do cc(2, 1, 76, 127) end
-g = mm.calib_finish(); eq(g, 10, "100 units the other way: gain 10 (the size of the turn, not its direction)"); eq(S.state.ctl.a1.gain, 10, "stored")
-mm.calib_start("a1"); g = mm.calib_finish(); eq(g, nil, "no units: no gain"); eq(S.state.ctl.a1.gain, 10, "unchanged")
+g = mm.calib_finish(); eq(g, 43, "100 units the other way: 10.24 ticks a unit is gain 43 (the size of the turn, not its direction)"); eq(S.state.ctl.a1.gain, 43, "stored")
+mm.calib_start("a1"); g = mm.calib_finish(); eq(g, nil, "no units: no gain"); eq(S.state.ctl.a1.gain, 43, "unchanged")
 mm.calib_start("a1"); mm.leave(); eq(mm.calib_units(), nil, "leaving the page ends the calibration")
 setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "abs") end)
 mm.calib_start("a1"); for v = 10, 74, 1 do cc(2, 1, 76, v) end
-g = mm.calib_finish(); eq(g, 16, "an absolute knob swept 64 values: gain 16")
+g = mm.calib_finish(); eq(g, 48, "an absolute knob swept 64 values: 16 ticks a unit is gain 48")
 -- a mapping change or a device removal while calibrating ends it
 setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "rel2c") end)
 mm.calib_start("a1"); mm.device_removed(midi.devices[2]); eq(mm.calib_units(), nil, "a device that goes ends the calibration")
 -- the arc encoders reset their states when the mapping changes (nothing held, but the carry)
 setup(function() S.set("a1", "num", 76); S.set("a1", "mode", "rel2c"); S.set("a1", "accel", "high") end)
-cc(2, 1, 76, 5); S.set("a1", "gain", 2); mm.changed(); reset_out(); cc(2, 1, 76, 2); eq(arcs(), "arc:1:6", "a changed mapping: 2 units at gain 2 with the high factor = 6")
+cc(2, 1, 76, 5); S.set("a1", "gain", 24); mm.changed(); reset_out(); cc(2, 1, 76, 2); eq(arcs(), "arc:1:6", "a changed mapping: 2 units at gain 2 with the high factor = 6")
 ARC_OPEN = true
 -- the layer is inert without the platform switch
 check(mm.enabled == true, "enabled on the desktop build")

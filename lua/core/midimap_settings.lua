@@ -8,6 +8,9 @@
 --   e1.type=cc e1.num=71 e1.dev=ANY e1.ch=0 e1.mode=abs e1.sens=5     one control: e1 e2 e3 (encoders) and k1 k2 k3 (keys; type cc or note, k1.threshold=63 instead of mode and sens)
 --   a1.type=cc a1.num=76 a1.dev=ANY a1.ch=0 a1.mode=relob a1.gain=8 a1.accel=off     the four encoders of the virtual arc (a1 to a4: a CC only; gain 1 to 64 ticks per unit; accel off, low, high; docs/port/arc-plan.md)
 --   arc_keys=1 arc_keys_accel=0     the keys 5/6 T/Y G/H B/N in the norns window, and the ramp of a held arc key
+--   gain_scale=2         which scale the numbers of a1.gain to a4.gain are on (M58, core/midimap_value.lua: 16 is the old 1, 64 the old 64). a file without this line is on the OLD scale: its numbers are converted once
+--                        (n becomes 16 + 48 ln(n) / ln(64), nearest step; a row with no gain line had the old default 8, now 40) and the file is written again with the line. the same in a preset file
+--   arc_trail=off        the trailing wheel of the virtual arc window (M58): off, short, medium, long or longest. missing: off
 --   arc_drag=updown                 how a left-button drag turns a ring of the arc window: updown (up is clockwise) or circle (round the ring). missing: updown on Windows, circle elsewhere
 --      dev: ANY or a device name (core/midimap_value.lua name_matches: `mio` is every port of the mio, `mio 2` that port); ch: 0 = any, 1 to 16
 --   global.dev=ANY global.ch=0       (M32) the top DEVICE and CHANNEL rows of the page: for every mapping with no device (dev ANY) or channel (ch 0) of its own. a mapping can say dev=* / ch=* to mean any device /
@@ -40,6 +43,13 @@ M.ACTION_KINDS = {"none", "note", "ccbutton", "step"}
 M.REL_MODES = {"rel2c", "relsm", "relob"}
 M.MODES = {"abs", "rel2c", "relsm", "relob"}
 M.CLASH = {"params", "both"}
+-- the gain a row of a file on the OLD gain scale had: its number if it is a whole number from 1 to 64, else the old default (8: a row with no gain line, or a damaged one)
+local function old_gain(f)
+  local n = f ~= nil and tonumber(f.gain) or nil
+  if n ~= nil and n == math.floor(n) and n >= 1 and n <= 64 then return n end
+  return V.GAIN_OLD_DEFAULT
+end
+M.TRAILS = {"off", "short", "medium", "long", "longest"} -- the steps of ARC TRAIL (M58); what each one means (the time constants) is in matron/src/platform/linux/arc_trail.h
 M.MAX_PRESETS = 64 -- of his own
 M.MAX_NAME = 18
 M.MAX_DEV = 80
@@ -61,12 +71,12 @@ local function new_action() return {type = "none", dev = "ANY", ch = 0, mode = "
 
 local function new_ctl(id)
   if is_enc(id) then return {type = "none", dev = "ANY", ch = 0, mode = "abs", sens = V.SENS_DEFAULT} end
-  if is_arc(id) then return {type = "none", dev = "ANY", ch = 0, mode = "abs", gain = 8, accel = "off"} end
+  if is_arc(id) then return {type = "none", dev = "ANY", ch = 0, mode = "abs", gain = V.GAIN_DEFAULT, accel = "off"} end
   return {type = "none", dev = "ANY", ch = 0, threshold = 63}
 end
 
 local function defaults()
-  local st = {preset = "NONE", on_clash = "params", arc_keys = true, arc_keys_accel = false, arc_drag = M.arc_drag_default(), actions_on = true, global = {dev = "ANY", ch = 0}, ctl = {}, actions = {}, extra = {}}
+  local st = {preset = "NONE", on_clash = "params", arc_keys = true, arc_keys_accel = false, arc_drag = M.arc_drag_default(), arc_trail = "off", actions_on = true, global = {dev = "ANY", ch = 0}, ctl = {}, actions = {}, extra = {}}
   for _, id in ipairs(M.ALL_IDS) do st.ctl[id] = new_ctl(id) end
   for _, id in ipairs(M.ACTION_IDS) do st.actions[id] = new_action() end
   return st
@@ -312,10 +322,10 @@ e3.type=cc e3.num=72 e3.mode=rel2c e3.sens=5
 k1.type=cc k1.num=9 k1.threshold=63
 k2.type=cc k2.num=102 k2.threshold=63
 k3.type=cc k3.num=103 k3.threshold=63
-a1.type=cc a1.num=75 a1.mode=rel2c a1.gain=3 a1.accel=off
-a2.type=cc a2.num=76 a2.mode=rel2c a2.gain=3 a2.accel=off
-a3.type=cc a3.num=77 a3.mode=rel2c a3.gain=3 a3.accel=off
-a4.type=cc a4.num=78 a4.mode=rel2c a4.gain=3 a4.accel=off
+a1.type=cc a1.num=75 a1.mode=rel2c a1.gain=29 a1.accel=off
+a2.type=cc a2.num=76 a2.mode=rel2c a2.gain=29 a2.accel=off
+a3.type=cc a3.num=77 a3.mode=rel2c a3.gain=29 a3.accel=off
+a4.type=cc a4.num=78 a4.mode=rel2c a4.gain=29 a4.accel=off
 act.mix.type=step act.mix.num=20 act.mix.mode=rel2c act.mix.dir=down
 act.tape.type=step act.tape.num=21 act.tape.mode=rel2c act.tape.dir=down
 act.home.type=step act.home.num=22 act.home.mode=rel2c act.home.dir=down
@@ -376,6 +386,7 @@ function M.load()
   elseif ver ~= "1" then M.log("version " .. ver .. " is newer than this one knows (read as far as understood)") end
   local fields, afields = {}, {}
   local file_scale = 1 -- the scale of the sens numbers in the file: 1 (old) until a sens_scale line says another
+  local gain_scale = 1 -- the scale of the gain numbers of the arc encoders (M58): the same
   local dropped_keys = false
   st.arc_drag = M.arc_drag_legacy() -- a file with no arc_drag line keeps the old meaning (M25); only new settings get the new default
   each_line(text, function(k, v, line)
@@ -384,6 +395,12 @@ function M.load()
       local n = tonumber(v)
       if n == nil or n < 1 then M.log("sens_scale=" .. v:sub(1, 20) .. " is not a number, read as 1 (the old scale)")
       else file_scale = math.min(n, V.SENS_SCALE) end
+      return
+    end
+    if k == "gain_scale" then
+      local n = tonumber(v)
+      if n == nil or n < 1 then M.log("gain_scale=" .. v:sub(1, 20) .. " is not a number, read as 1 (the old scale)")
+      else gain_scale = math.min(n, V.GAIN_SCALE) end
       return
     end
     local id, field = k:match("^([eka]%d)%.(%w+)$")
@@ -409,6 +426,9 @@ function M.load()
     elseif k == "arc_drag" then
       if v == "updown" or v == "circle" then st.arc_drag = v
       else M.log(string.format("arc_drag=%s is not updown or circle, using %s", v:sub(1, 40), M.arc_drag_legacy())) end
+    elseif k == "arc_trail" then
+      if in_list(M.TRAILS, v) then st.arc_trail = v
+      else M.log(string.format("arc_trail=%s is not off, short, medium, long or longest, using off", v:sub(1, 40))) end
     elseif k == "global.dev" then
       local d = clean_dev(v)
       if d ~= nil and d ~= "*" then st.global.dev = d
@@ -441,6 +461,15 @@ function M.load()
       end
     end
   end
+  -- the same for the gain of A1 to A4 (M58): a file on the old scale keeps its feel; a row with no gain line had the old default
+  if gain_scale < V.GAIN_SCALE then
+    for _, id in ipairs(M.ARC_IDS) do
+      if fields[id] ~= nil then -- only a row the file has (a row that is not in it is new: the new default, 16)
+        st.ctl[id].gain = V.gain_from_old(old_gain(fields[id]))
+        converted = true
+      end
+    end
+  end
   for _, id in ipairs(M.ACTION_IDS) do finish_action(id, afields[id] or {}, st.actions[id], "") end
   M.last_rel = nil
   for i = #M.ALL_IDS, 1, -1 do
@@ -454,7 +483,8 @@ function M.load()
   if converted then
     local line = {}
     for _, id in ipairs(M.IDS) do if is_enc(id) then line[#line + 1] = id .. "=" .. st.ctl[id].sens end end
-    M.log("the sensitivity numbers were on the old scale: converted once to the new scale (" .. table.concat(line, " ") .. "), the file is written again")
+    for _, id in ipairs(M.ARC_IDS) do line[#line + 1] = id .. ".gain=" .. st.ctl[id].gain end
+    M.log("the sensitivity and gain numbers were on the old scale: converted once to the new scale (" .. table.concat(line, " ") .. "), the file is written again")
     M.save()
   end
   return st
@@ -510,11 +540,13 @@ function M.save()
   local st = M.state
   f:write("verdandi-midimap=1\n")
   f:write("sens_scale=" .. V.SENS_SCALE .. "\n")
+  f:write("gain_scale=" .. V.GAIN_SCALE .. "\n")
   f:write("preset=" .. st.preset .. "\n")
   f:write("on_clash=" .. st.on_clash .. "\n")
   f:write("arc_keys=" .. (st.arc_keys and "1" or "0") .. "\n")
   f:write("arc_keys_accel=" .. (st.arc_keys_accel and "1" or "0") .. "\n")
   f:write("arc_drag=" .. st.arc_drag .. "\n")
+  f:write("arc_trail=" .. st.arc_trail .. "\n")
   f:write("actions=" .. (st.actions_on and "1" or "0") .. "\n")
   f:write("global.dev=" .. st.global.dev .. "\n")
   f:write("global.ch=" .. st.global.ch .. "\n")
@@ -653,6 +685,13 @@ function M.set_arc_keys_accel(v)
   return true
 end
 
+function M.set_arc_trail(v)
+  if not in_list(M.TRAILS, v) then return false, "off, short, medium, long or longest" end
+  M.state.arc_trail = v
+  M.save()
+  return true
+end
+
 function M.set_arc_drag(v)
   if v ~= "updown" and v ~= "circle" then return false, "updown or circle" end
   M.state.arc_drag = v
@@ -703,8 +742,10 @@ local function read_preset_file(path, file)
   local p = {builtin = false, ctl = {}}
   local fields, afields = {}, {}
   local file_scale = 1
+  local gain_scale = 1
   each_line(text, function(k, v)
     if k == "sens_scale" then file_scale = math.min(tonumber(v) or 1, V.SENS_SCALE) return end
+    if k == "gain_scale" then gain_scale = math.min(tonumber(v) or 1, V.GAIN_SCALE) return end
     local id, field = k:match("^([eka]%d)%.(%w+)$")
     if id and not in_list(M.ALL_IDS, id) then id = nil end
     local aid, afield = k:match("^act%.(%l+)%.(%l+)$")
@@ -738,6 +779,9 @@ local function read_preset_file(path, file)
       p.arcs = p.arcs or {}
       p.arcs[id] = new_ctl(id)
       finish_ctl(id, fields[id], p.arcs[id], "preset " .. file .. ": ")
+      if gain_scale < V.GAIN_SCALE then -- a preset saved on the old scale (M58): the same feel on the new one (no gain line: the old default)
+        p.arcs[id].gain = V.gain_from_old(old_gain(fields[id]))
+      end
     end
   end
   -- the actions only if the file has any of their keys (a preset from before them leaves them alone)
@@ -839,7 +883,7 @@ function M.save_preset(name, overwrite)
   local tmp = file .. ".tmp"
   local f = io.open(tmp, "w")
   if f == nil then return false, "cannot write " .. file end
-  f:write("verdandi-midimap-preset=1\n", "sens_scale=" .. V.SENS_SCALE .. "\n", "name=" .. n .. "\n")
+  f:write("verdandi-midimap-preset=1\n", "sens_scale=" .. V.SENS_SCALE .. "\n", "gain_scale=" .. V.GAIN_SCALE .. "\n", "name=" .. n .. "\n")
   for _, id in ipairs(M.ALL_IDS) do write_ctl(f, id, M.state.ctl[id], false) end
   for _, id in ipairs(M.ACTION_IDS) do write_action(f, id, M.state.actions[id], false) end
   f:close()

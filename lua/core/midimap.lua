@@ -101,6 +101,11 @@ end
 local function push_arc_config()
   if _norns.arc_keys_config then _norns.arc_keys_config(S.state.arc_keys_accel and 1 or 0) end
   if _norns.arc_drag_config then _norns.arc_drag_config(S.state.arc_drag == "updown" and 1 or 0) end
+  if _norns.arc_trail_config then -- M58: the step of the trailing wheel: 0 off, 1 short ... 4 longest (arc_trail.h)
+    local step = 0
+    for i, v in ipairs(S.TRAILS) do if v == S.state.arc_trail then step = i - 1 end end
+    _norns.arc_trail_config(step)
+  end
 end
 
 local function push_menu()

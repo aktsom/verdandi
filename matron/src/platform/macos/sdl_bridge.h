@@ -122,6 +122,8 @@ extern int sdl_bridge_window_test(int op);
 extern void sdl_bridge_arc_keys_ramp(int ramp);
 // how a left-button drag turns a ring of the arc window: ARC_DRAG_UPDOWN (1) or ARC_DRAG_CIRCLE (0), platform/linux/arc_input.h (Linux and Windows)
 extern void sdl_bridge_arc_drag_config(int updown);
+// any thread: the step of ARC TRAIL, 0 (off) to 4 (longest), platform/linux/arc_trail.h (Linux and Windows)
+extern void sdl_bridge_arc_trail_config(int step);
 // any thread: a text entry is open (1) or not (0): the arc window takes no key while it is
 extern void sdl_bridge_arc_keys_block(int blocked);
 // any thread, does not block: a MIDI action (MIDI MAP, docs/port/midi-actions-plan.md): the name is one of the 14 of window_actions.h; 1 if it was handed to the window, 0 for any other name

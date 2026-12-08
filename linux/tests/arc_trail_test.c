@@ -1,0 +1,151 @@
+/*
+ * arc_trail_test.c (M58, docs/port/phase-m58.md): the trailing wheel of the virtual arc (matron/src/platform/linux/arc_trail.h), time-stepped: the release speed comes from the last 70 ms of the drag, the trail decays
+ * smoothly, never overshoots (the distance is at most v0 * tau and the speed never changes sign), ends, runs on the fixed clock whatever the frame rate, is longer for a faster flick and for a higher step, stops
+ * at once when the wheel is pressed, each wheel is independent, OFF is nothing, and the whole ticks that go out (the window's accumulator) add up exactly.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "arc_input.h"
+#include "arc_trail.h"
+
+static int fails = 0;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL " __VA_ARGS__); printf("\n"); } } while (0)
+
+// a drag at `speed` ticks/s for `dur` seconds, motion events every `dt` s, then the release; returns the trail run in frames of `frame` seconds: total ticks, duration, whether the sign ever flipped
+static void run(double speed, double dur, double dt, int step, double frame, double *total, double *seconds, int *flipped, double *peak_v) {
+    arc_trail_t tr;
+    arc_trail_init(&tr);
+    double t = 0;
+    for (; t < dur; t += dt) {
+        arc_trail_sample(&tr, t, speed * dt);
+    }
+    int started = arc_trail_release(&tr, t, step);
+    *total = 0; *seconds = 0; *flipped = 0;
+    *peak_v = tr.v;
+    if (!started) {
+        return;
+    }
+    double sign = speed > 0 ? 1 : -1;
+    for (int i = 0; i < 100000 && tr.active; i++) {
+        double k = arc_trail_advance(&tr, frame, step);
+        *total += k;
+        *seconds += frame;
+        if (k * sign < 0) {
+            *flipped = 1;
+        }
+    }
+}
+
+int main(void) {
+    double total, secs, pv;
+    int flipped;
+
+    // release speed: the last 70 ms of the drag (a steady 2000 ticks/s)
+    run(2000, 0.5, 0.01, 2, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(fabs(pv - 2000) < 60, "the release speed is the speed of the last 70 ms: %.1f", pv);
+    // a drag that sped up at the end: only the last 70 ms count
+    {
+        arc_trail_t tr; arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 5.0);          // 500 ticks/s slow part
+        for (double t = 0.3; t < 0.4; t += 0.01) arc_trail_sample(&tr, t, 30.0);       // 3000 ticks/s at the end
+        arc_trail_release(&tr, 0.4, 2);
+        CHECK(tr.v > 2000, "a drag that speeds up leaves the speed of its end: %.0f", tr.v);
+    }
+    // a hand that stopped before it let go leaves nothing
+    {
+        arc_trail_t tr; arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
+        CHECK(arc_trail_release(&tr, 0.6, 2) == 0 && !tr.active, "a pause of 300 ms before the release: no trail");
+    }
+    // the cap
+    run(50000, 0.2, 0.005, 2, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(fabs(pv) <= ARC_TRAIL_CAP + 1e-9, "the release speed is capped: %.0f", pv);
+
+    // the lengths of the steps: a 3000 ticks/s flick (the reference) stops after about the documented time, longer for each step, and never overshoots
+    double want[5] = {0, 0.22, 0.56, 1.2, 2.5}, prev = 0;
+    for (int step = 1; step <= 4; step++) {
+        run(3000, 0.3, 0.005, step, 0.005, &total, &secs, &flipped, &pv);
+        CHECK(secs > want[step] * 0.8 && secs < want[step] * 1.25, "step %d: the trail of a flick lasts %.2f s (about %.2f)", step, secs, want[step]);
+        CHECK(secs > prev, "step %d is longer than the one below", step);
+        CHECK(!flipped, "step %d: the trail never turns back", step);
+        CHECK(total > 0 && total <= pv * ARC_TRAIL_TAU[step] * 1.0001, "step %d: the trail covers %.1f ticks, at most v0 * tau = %.1f (no overshoot)", step, total, pv * ARC_TRAIL_TAU[step]);
+        CHECK(total > (pv - ARC_TRAIL_STOP) * ARC_TRAIL_TAU[step] * 0.99, "step %d: and nearly all of it: %.1f of %.1f", step, total, pv * ARC_TRAIL_TAU[step]);
+        prev = secs;
+    }
+    // the ends of the range, as asked: the lowest step about 0.2 s, the highest 2 to 3 s
+    run(3000, 0.3, 0.005, 1, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(secs > 0.15 && secs < 0.3, "the lowest step trails about 0.2 s: %.2f", secs);
+    run(3000, 0.3, 0.005, 4, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(secs > 2.0 && secs < 3.0, "the highest step trails 2 to 3 s: %.2f", secs);
+    // a gentle turn trails shorter than a fast flick and covers less
+    double t_fast, s_fast, t_slow, s_slow;
+    run(3000, 0.3, 0.005, 3, 0.005, &t_fast, &s_fast, &flipped, &pv);
+    run(300, 0.3, 0.005, 3, 0.005, &t_slow, &s_slow, &flipped, &pv);
+    CHECK(s_slow < s_fast && t_slow < t_fast, "a gentle release trails shorter (%.2f s, %.0f ticks) than a flick (%.2f s, %.0f ticks)", s_slow, t_slow, s_fast, t_fast);
+    // a counter-clockwise flick is the mirror
+    double t_neg;
+    run(-3000, 0.3, 0.005, 3, 0.005, &t_neg, &secs, &flipped, &pv);
+    CHECK(fabs(t_neg + t_fast) < 1e-6 && !flipped, "the other direction is the mirror: %.2f vs %.2f", t_neg, t_fast);
+
+    // the fixed clock: the same trail whatever the frame rate (200 Hz fixed steps; 1 ms, 16.7 ms and 40 ms frames)
+    double ref;
+    run(3000, 0.3, 0.005, 3, 0.005, &ref, &secs, &flipped, &pv);
+    double frames[3] = {0.001, 1.0 / 60, 0.04};
+    for (int i = 0; i < 3; i++) {
+        run(3000, 0.3, 0.005, 3, frames[i], &total, &secs, &flipped, &pv);
+        CHECK(fabs(total - ref) < ref * 0.01, "frame %.1f ms: the same distance %.1f vs %.1f", frames[i] * 1000, total, ref);
+    }
+
+    // OFF: no trail
+    run(3000, 0.3, 0.005, 0, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(total == 0 && secs == 0, "OFF: nothing");
+    // too slow a release: none
+    run(3, 0.3, 0.005, 3, 0.005, &total, &secs, &flipped, &pv);
+    CHECK(total == 0, "a crawl under the stop speed starts no trail");
+
+    // the ticks that reach the script: the window's accumulator carries the fractions, whole ticks, and the sum is exact to a tick at the end
+    {
+        arc_trail_t tr; arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.005) arc_trail_sample(&tr, t, 1500 * 0.005);
+        arc_trail_release(&tr, 0.3, 3);
+        double acc = 0, exact = 0; long sent = 0; int bad = 0;
+        while (tr.active) {
+            double k = arc_trail_advance(&tr, 1.0 / 60, 3);
+            exact += k;
+            int w = arc_input_take(&acc, k);
+            sent += w;
+            if (w < 0) bad = 1;
+        }
+        CHECK(!bad && fabs(sent - exact) < 1.0, "whole ticks add up: sent %ld of %.2f", sent, exact);
+        CHECK(sent > 250, "a flick of 1500 ticks/s at LONG covers %ld ticks", sent);
+    }
+
+    // stop-on-press: a press stops the wheel at once and nothing more comes out; another wheel is not touched
+    {
+        arc_trail_t a, b; arc_trail_init(&a); arc_trail_init(&b);
+        for (double t = 0; t < 0.3; t += 0.005) { arc_trail_sample(&a, t, 10); arc_trail_sample(&b, t, -10); }
+        arc_trail_release(&a, 0.3, 4); arc_trail_release(&b, 0.3, 4);
+        double got_a = 0, got_b = 0;
+        for (int i = 0; i < 40; i++) { got_a += arc_trail_advance(&a, 0.005, 4); got_b += arc_trail_advance(&b, 0.005, 4); }
+        arc_trail_stop(&a);
+        double after_a = arc_trail_advance(&a, 1.0, 4), after_b = arc_trail_advance(&b, 0.5, 4);
+        CHECK(got_a > 0 && got_b < 0, "both trail, in their own directions");
+        CHECK(after_a == 0 && !a.active, "a press stops its wheel at once: nothing more comes out");
+        CHECK(after_b < 0 && b.active, "the other wheel goes on (%.1f)", after_b);
+        // a new drag takes over from a trail
+        arc_trail_sample(&b, 0.5, 3);
+        CHECK(!b.active && arc_trail_advance(&b, 0.5, 4) == 0, "a new drag takes over from the trail");
+    }
+    // a changed step while a trail runs: OFF ends it
+    {
+        arc_trail_t a; arc_trail_init(&a);
+        for (double t = 0; t < 0.3; t += 0.005) arc_trail_sample(&a, t, 10);
+        arc_trail_release(&a, 0.3, 4);
+        CHECK(arc_trail_advance(&a, 0.1, 0) == 0 && !a.active, "setting the trail to OFF ends a running trail");
+    }
+
+    printf(fails == 0 ? "arc_trail_test: all passed\n" : "arc_trail_test: %d failed\n", fails);
+    return fails != 0;
+}

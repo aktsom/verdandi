@@ -443,6 +443,7 @@ static int _test_quit(lua_State *l);
 #endif
 static int _arc_keys_config(lua_State *l);
 static int _arc_drag_config(lua_State *l);
+static int _arc_trail_config(lua_State *l);
 static int _arc_keys_block(lua_State *l);
 static int _midimap_show(lua_State *l);
 static int _window_action(lua_State *l);
@@ -890,6 +891,7 @@ void w_init(void) {
 #endif
     lua_register_norns("arc_keys_config", &_arc_keys_config);
     lua_register_norns("arc_drag_config", &_arc_drag_config);
+    lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
     lua_register_norns("arc_keys_block", &_arc_keys_block);
     lua_register_norns("midimap_show", &_midimap_show);
     lua_register_norns("window_action", &_window_action);
@@ -4714,6 +4716,16 @@ int _test_quit(lua_State *l) {
  */
 int _arc_keys_config(lua_State *l) {
     sdl_bridge_arc_keys_ramp((int)luaL_checkinteger(l, 1));
+    return 0;
+}
+
+/***
+ * Linux and Windows desktop (M58): the trailing wheel of the arc window (MIDI MAP > ARC TRAIL)
+ * @function arc_trail_config
+ * @tparam integer step 0 off, 1 short, 2 medium, 3 long, 4 longest
+ */
+int _arc_trail_config(lua_State *l) {
+    sdl_bridge_arc_trail_config((int)luaL_checkinteger(l, 1));
     return 0;
 }
 

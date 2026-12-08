@@ -1050,3 +1050,10 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Close the window with SHARE on: the switch goes `off` (my choice, see DECISIONS.md).
 - [ ] Start the real serialosc (or another program holding UDP 12002), press K3 on a SHARE row: it stays off and reads `blocked: <program>` with the right name. Close that program, K3 again: `on`.
 - [ ] Both switches off: nothing listens on port 12002 any more.
+
+## M58: arc gain and TRAIL (owner, by hand)
+- [ ] GAIN 16 on an A1 row: feels as the old 1 did.
+- [ ] GAIN 1 and a slow turn: ticks add up slowly, nothing sticks, both directions.
+- [ ] ARC TRAIL SHORT / MEDIUM / LONG / LONGEST by feel (are the times right?).
+- [ ] A press on the wheel stops a trail at once; a new drag takes over; closing the arc window stops it.
+- [ ] The same through SHARE ARC with a Max device.

@@ -46,7 +46,7 @@ _norns = nil
 -- ---- files
 local function fresh() os.execute("rm -rf '" .. tmp .. "'/midimap.conf '" .. tmp .. "'/midimap.conf.tmp '" .. tmp .. "'/midimap-presets") end
 fresh()
-local OLD = "verdandi-midimap=1\nsens_scale=2\npreset=CUSTOM\ne1.type=cc\ne1.num=71\ne1.dev=ANY\ne1.ch=0\ne1.mode=rel2c\ne1.sens=5\ne2.type=cc\ne2.num=72\ne2.dev=Push 2\ne2.ch=3\ne2.mode=abs\ne2.sens=6\nk1.type=note\nk1.num=36\nk1.dev=ANY\nk1.ch=0\nk1.threshold=63\n"
+local OLD = "verdandi-midimap=1\nsens_scale=2\ngain_scale=2\npreset=CUSTOM\ne1.type=cc\ne1.num=71\ne1.dev=ANY\ne1.ch=0\ne1.mode=rel2c\ne1.sens=5\ne2.type=cc\ne2.num=72\ne2.dev=Push 2\ne2.ch=3\ne2.mode=abs\ne2.sens=6\nk1.type=note\nk1.num=36\nk1.dev=ANY\nk1.ch=0\nk1.threshold=63\n"
 put("/home/we/midimap.conf", OLD)
 local st = S.load()
 eq(st.ctl.e1.dev, "ANY", "an existing control on ANY stays ANY"); eq(st.ctl.e2.dev, "Push 2", "an existing named control keeps its name"); eq(st.ctl.e2.ch, 3, "and its channel")

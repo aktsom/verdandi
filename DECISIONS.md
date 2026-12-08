@@ -113,3 +113,7 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **Type strings:** "monome <n> (virtual)" and "monome arc 4 (virtual)" so a program lists them as virtual. Ids m0000001 and m0000002 as on norns.
 - **Blocked:** exclusive bind of 127.0.0.1:12002 decides; the program name is the file name of the process that holds the port ("another program" if Windows will not tell).
 - **Port 12002 and a real serialosc:** if the owner runs the real serialosc (it uses 12002 too) the switch reads blocked and names it; nothing is stopped for you.
+
+## M58: virtual arc GAIN scale and TRAIL (decided by the owner's task; details chosen by me)
+- Conversion of saved GAIN: old n -> nearest step to 16 + 48 ln(n)/ln(64). A mapped arc row with no gain line counts as old 8 (-> 40); a row absent from the file gets 16. Reversible: edit the numbers in midimap.conf (`gain_scale=2`).
+- TRAIL steps: OFF, SHORT, MEDIUM, LONG, LONGEST (tau 0.035, 0.09, 0.20, 0.40 s) in `ARC_TRAIL_TAU`. A wheel notch starts no trail but stops one. 1024 ticks per revolution is an assumption (sources disagree: 256 in a 2011 interview).

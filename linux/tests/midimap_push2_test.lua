@@ -44,7 +44,7 @@ local function compare(where)
   end
   for id, num in pairs(ARC) do
     local c = S.state.ctl[id]
-    eq(c.type, "cc", where .. " " .. id .. " type"); eq(c.num, num, where .. " " .. id .. " number"); eq(c.mode, "rel2c", where .. " " .. id .. " mode"); eq(c.gain, 3, where .. " " .. id .. " gain"); eq(c.accel, "off", where .. " " .. id .. " accel"); eq(c.dev, "ANY", where .. " " .. id .. " device"); eq(c.ch, 0, where .. " " .. id .. " channel")
+    eq(c.type, "cc", where .. " " .. id .. " type"); eq(c.num, num, where .. " " .. id .. " number"); eq(c.mode, "rel2c", where .. " " .. id .. " mode"); eq(c.gain, 29, where .. " " .. id .. " gain"); eq(c.accel, "off", where .. " " .. id .. " accel"); eq(c.dev, "ANY", where .. " " .. id .. " device"); eq(c.ch, 0, where .. " " .. id .. " channel")
   end
   for name, num in pairs(ACT) do
     local id = name == "pin" and PINID or name
@@ -98,8 +98,8 @@ check(not logged("no such preset"), "no complaint about the preset")
 
 -- ---- the owner's own files are not touched by the update (loading, listing and reloading write nothing)
 fresh()
-local conf = "verdandi-midimap=1\nsens_scale=2\npreset=CUSTOM\ne1.type=cc\ne1.num=44\ne1.mode=rel2c\ne1.sens=3\n"
-local pre = "verdandi-midimap-preset=1\nname=Studio\nsens_scale=2\ne1.type=cc\ne1.num=45\ne1.mode=rel2c\ne1.sens=4\nact.mix.type=note\nact.mix.num=60\n"
+local conf = "verdandi-midimap=1\nsens_scale=2\ngain_scale=2\npreset=CUSTOM\ne1.type=cc\ne1.num=44\ne1.mode=rel2c\ne1.sens=3\n"
+local pre = "verdandi-midimap-preset=1\nname=Studio\nsens_scale=2\ngain_scale=2\ne1.type=cc\ne1.num=45\ne1.mode=rel2c\ne1.sens=4\nact.mix.type=note\nact.mix.num=60\n"
 put("/home/we/midimap.conf", conf); put("/home/we/midimap-presets/studio.midimap", pre)
 S.load(); S.reload_presets(); S.preset_list()
 eq(slurp("/home/we/midimap.conf"), conf, "midimap.conf is byte for byte the same after loading")
