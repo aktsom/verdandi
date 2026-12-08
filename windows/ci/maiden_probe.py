@@ -564,6 +564,9 @@ if os.environ.get("VERDANDI_PROBE") == "share":
             result("share-arc-key", [2, 1] in ekeys and [2, 0] in ekeys, "a ring press arrives as /monome/enc/key: %r" % ekeys)
         # off: the devices go back; the program that asked to be told is told
         drain(c, 0.2)
+        # (/serialosc/notify is single shot, as in serialosc: the arc coming on used the first one up; ask again)
+        c.sendto(osc("/serialosc/notify", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+        time.sleep(0.5)
         lua("_norns.share_set(0, 0)", "VT_OFF")
         told = [x for x in drain(c, 2.0) if x[0] == "/serialosc/remove"]
         result("share-remove", bool(told), "/serialosc/remove arrives when the switch goes off: %r" % told)
