@@ -117,3 +117,11 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 ## M58: virtual arc GAIN scale and TRAIL (decided by the owner's task; details chosen by me)
 - Conversion of saved GAIN: old n -> nearest step to 16 + 48 ln(n)/ln(64). A mapped arc row with no gain line counts as old 8 (-> 40); a row absent from the file gets 16. Reversible: edit the numbers in midimap.conf (`gain_scale=2`).
 - TRAIL steps: OFF, SHORT, MEDIUM, LONG, LONGEST (tau 0.035, 0.09, 0.20, 0.40 s) in `ARC_TRAIL_TAU`. A wheel notch starts no trail but stops one. 1024 ticks per revolution is an assumption (sources disagree: 256 in a 2011 interview).
+
+## M59: the arc window redesign (decided by the owner's task; details chosen by me)
+- The flat look is a new file (`varc_flat.c`, Linux and Windows only); the Mac keeps `varc_skin.c`. Reversible: the old skin is still in the tree.
+- The key button is the arc key 1 (the same message as ring 1's own push); through SHARE ARC it is `/enc/key 0 z`. ASSUMPTION (monome.org could not be fetched here): the real 2025 arc's message is not verified. The button's momentary use (friction/braking while held) is the owner's assumption, not found in a page I could read.
+- MIDI MAP maps only the turns of arc encoders: no press mapping exists, so no UI was added for the button.
+- ARC LEDS and ARC BOX are rows of the SCREEN section of LOOK, right under COLOUR (not in THEME, which saves box.conf), saved in ui.conf, not part of a SAVEd screen preset.
+- ROT cycles 0, 90, 180, 270 with one button (as the grid's), its own file `.varc-rotation`. The key button stays in the box's bottom left corner on the screen at every rotation.
+- Found while testing: M58 left the Mac build without a definition of `sdl_bridge_arc_trail_config` (the Lua binding is registered in every build); fixed with stubs.

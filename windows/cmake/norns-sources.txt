@@ -69,6 +69,7 @@ matron/src/platform/linux/screen_window_conf.c
 matron/src/platform/linux/screen_window_geom.c
 matron/src/platform/linux/extras_layout.c
 matron/src/platform/linux/arc_keys.c
+matron/src/platform/linux/varc_flat.c
 matron/src/platform/linux/window_actions.c
 matron/src/platform/linux/menu_skin.c
 matron/src/platform/linux/hid_virtual.cc

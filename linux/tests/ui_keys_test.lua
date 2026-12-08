@@ -55,8 +55,10 @@ function _menu.keychar(c) if _menu.keyboardchar then _menu.keyboardchar(c) end e
 local function code(name) for k, v in pairs(keyboard.codes) do if v == name then return k end end error("no code " .. name) end
 local function send(name, value) keyboard.process(1, code(name), value) end
 local ROWS = {"PRESET", "COLOUR", "BRIGHTNESS", "CONTRAST", "SAVE"}
-if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then ROWS = {"PRESET", "COLOUR", "BRIGHTNESS", "CONTRAST", "SCREENSAVER", "SAVE"} end -- M34: the row of Windows and Linux
+if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then ROWS = {"PRESET", "COLOUR", "ARC LEDS", "ARC BOX", "BRIGHTNESS", "CONTRAST", "SCREENSAVER", "SAVE"} end -- M34: the row of Windows and Linux
 local SAVE_ROW = #ROWS
+local R = {} -- the row numbers by name (M59: the arc rows moved BRIGHTNESS and CONTRAST down on Windows and Linux)
+for i, n in ipairs(ROWS) do R[n] = i end
 local function snapshot() local s = ui.state; return string.format("row %s  brightness %s  colour %s  contrast %s", ROWS[page.pos], ui.format_brightness(s.brightness), s.preset, ui.format_contrast(s.contrast)) end
 local function reset(row)
   if te_kbd.code then send("ESC", 1); send("ESC", 0) end -- an entry left open by the previous case
@@ -97,16 +99,16 @@ for row = 1, #ROWS do
     line[#line + 1] = "up: " .. snapshot()
     tablelines[#tablelines + 1] = table.concat(line, "  |  ")
     local want = step_of(row, name)
-    local valued = row == 1 or row == 3 or row == 4
+    local valued = row == R.PRESET or row == R.BRIGHTNESS or row == R.CONTRAST
     if valued and want ~= 0 then
       local tag = ROWS[row] .. " " .. name
       -- one step in the right direction on the press; the value moved, and by exactly one step
       check(not same(before, after_down), tag .. ": the press changes the value")
       -- the release changes nothing
       check(same(after_rep, after_up), tag .. ": releasing changes nothing (" .. tostring(after_rep[1]) .. "/" .. tostring(after_rep[2]) .. "/" .. tostring(after_rep[3]) .. " -> " .. tostring(after_up[1]) .. "/" .. tostring(after_up[2]) .. "/" .. tostring(after_up[3]) .. ")")
-      if row == 3 then
+      if row == R.BRIGHTNESS then
         check(after_down[1] == (want > 0 and 0.6 or 0.4), tag .. ": brightness 0.5 goes one step to " .. tostring(want > 0 and 0.6 or 0.4) .. ", is " .. tostring(after_down[1]))
-      elseif row == 1 then
+      elseif row == R.PRESET then
         check(after_down[2] == (want > 0 and "PINKFF80B8" or "WHITEFFFFFF"), tag .. ": preset YELLOW goes one step, is " .. tostring(after_down[2]))
       else
         check(after_down[3] == (want > 0 and 0.8 or 0.6), tag .. ": contrast 0.7 goes one step to " .. tostring(want > 0 and 0.8 or 0.6) .. ", is " .. tostring(after_down[3]))
@@ -161,7 +163,7 @@ check(pushed[#pushed] == "UI", "the picker gives the page back")
 page = ui_page
 _menu.key, _menu.penc, _menu.keyboardcode, _menu.keyboardchar = page.key, page.enc, page.keycode, nil
 -- a release applies and writes nothing at all (delta 0), a press does
-page.pos = 3
+page.pos = R.BRIGHTNESS
 local n0 = #looks
 local conf0 = io.open("/home/we/ui.conf"):read("a")
 send("EQUAL", 0)

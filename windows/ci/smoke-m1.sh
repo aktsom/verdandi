@@ -765,9 +765,9 @@ run_arc_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 220 "$APP/Verdandi$EXE" --headless --exit-after=100 --home="$(native "$H")"
+        timeout -k 10 330 "$APP/Verdandi$EXE" --headless --exit-after=200 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=100 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=200 --home="$(native "$H")"
     fi
     unset VERDANDI_TEST_HOOKS
     wait "$probe_pid" 2> /dev/null
@@ -779,7 +779,7 @@ run_arc_probe() {
 chk_arc() {
     local bad=0 out="$M0_OUT/arc" f p
     cat "$out/probe.txt" 2> /dev/null
-    for p in arc-up arc-open arc-device arc-shot-dark arc-script arc-input-sent arc-wheel arc-drag arc-press arc-mapped arc-ud-sent arc-ud-up arc-ud-down arc-ud-shift arc-ud-ctrl arc-shot-lit arc-close arc-reopen; do
+    for p in arc-up arc-open arc-device arc-shot-dark arc-script arc-input-sent arc-wheel arc-drag arc-press arc-mapped arc-ud-sent arc-ud-up arc-ud-down arc-ud-shift arc-ud-ctrl arc-trail-runs arc-trail-fades arc-trail-stops arc-trail-stop-left arc-trail-stop-right arc-trail-button-goes-on arc-trail-stop-close arc-key-left arc-key-latch arc-rot-same-events arc-rot-turns arc-shot-lit arc-close arc-reopen; do
         has "$out/probe.txt" "PROBE $p ok" "the arc check '$p'" || bad=1
     done
     for f in arc_window_0 arc_window_1; do
@@ -803,6 +803,8 @@ run_share_probe() {
     local H="$WORK/user home share" out="$M0_OUT/share"
     rm -rf "$H" "$out"; mkdir -p "$out"
     seed_home "$H"
+    mkdir -p "$H/dust/code/arcprobe"
+    cp "$HERE/arcprobe.lua" "$H/dust/code/arcprobe/arcprobe.lua" # M59: counts what norns gets when SHARE ARC goes off in the middle of a trail
     VERDANDI_PROBE=share "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
@@ -820,7 +822,7 @@ run_share_probe() {
 chk_share() {
     local bad=0 out="$M0_OUT/share" p
     cat "$out/probe.txt" 2> /dev/null
-    for p in share-up share-off-at-start share-blocked share-on share-hidden share-list share-info share-leds share-key share-arc-on share-arc-hidden share-arc-list share-arc-delta share-arc-key share-remove share-back share-list-after share-close share-port-free; do
+    for p in share-up share-off-at-start share-blocked share-on share-hidden share-list share-info share-leds share-key share-arc-on share-arc-hidden share-arc-list share-arc-delta share-arc-key share-arc-button share-arc-button-latch share-arc-rot share-arc-trail share-arc-trail-stop-press share-arc-trail-button share-arc-script share-arc-trail-stop-off share-arc-trail-stop-on share-remove share-back share-list-after share-close share-port-free; do
         has "$out/probe.txt" "PROBE $p ok" "the share check '$p'" || bad=1
     done
     return "$bad"

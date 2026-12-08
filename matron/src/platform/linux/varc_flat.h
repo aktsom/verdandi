@@ -1,0 +1,77 @@
+/*
+ * varc_flat.h: the virtual arc window of Linux and Windows (M59, docs/port/phase-m59.md): a flat Verdandi look, not the silver plate of varc_skin.c (the Mac keeps that one: this file is
+ * not built there). four rings in one tight box, 64 slim radial leds round a flat knob, the key button of the newer arc in the box's bottom left corner, and a ROT button under the box,
+ * as the virtual grid's. every size is in "units" of a ring cell of VF_CELL units: the window is scaled as a whole.
+ *
+ * the picture can be turned in the window by rot x 90 degrees clockwise (visual only: the rings keep their numbers and turn directions for the program; only where they are drawn and which
+ * ring a click is on change). the key button stays in the bottom left corner of the box on the screen.
+ */
+
+#pragma once
+
+#include <cairo.h>
+#include <stdint.h>
+
+#include "../macos/vgrid_proto.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// one ring cell, and the rest as the owner's proportions (relative to a cell of 160 units)
+#define VF_CELL 160.0
+#define VF_LED_R0 54.0   // the led band: from this radius ...
+#define VF_LED_R1 68.0   // ... to this one (each led 14 long and VF_LED_W wide)
+#define VF_LED_W 4.2
+#define VF_KNOB_R 50.0   // the knob, diameter 100
+#define VF_RIM_R 72.0    // the ring's edge, diameter 144 (a hairline)
+#define VF_PAD 14.0      // the box's margin round the cells
+#define VF_CORNER 10.0   // the box's corner radius
+#define VF_OUT 10.0      // the window's margin round the box
+#define VF_BTN_R 15.0    // the key button, about 30 across
+#define VF_BTN_INSET 30.0 // its centre's distance from the box's left and bottom edge
+#define VF_ROT_W 88.0    // the ROT button (as the grid's: 88 x 26)
+#define VF_ROT_H 26.0
+#define VF_ROT_GAP 6.0   // between the box and the ROT button
+#define VF_UNLIT 0.09    // the strength of a led that is off
+#define VF_GLOW_FROM 9   // leds above this level get a small glow
+
+typedef struct {
+    int rings;
+    int rot;       // 0-3 (x 90 degrees clockwise)
+    double s;      // device pixels per unit
+    double ox, oy; // origin in device pixels
+} varc_flat_geom_t;
+
+// the colours (0-255 each): the lit colour of the leds and the colour of the box. the knob and the button are derived from the box colour
+extern void varc_flat_set_colours(int led_r, int led_g, int led_b, int box_r, int box_g, int box_b);
+// the colour the knob gets from a box colour (a lighter tone), for the tests and the menu
+extern void varc_flat_knob_colour(int box_r, int box_g, int box_b, int *r, int *g, int *b);
+// MIDI MAP learn: the ring to mark (0 to 3), -1 none
+extern void varc_flat_set_lit(int ring);
+
+// the window's size in units for rings turned rot x 90 degrees
+extern void varc_flat_units(int rings, int rot, int *w, int *h);
+extern void varc_flat_geom(int w, int h, int rings, int rot, varc_flat_geom_t *g);
+
+// the ring under device pixel x/y, -1 if none
+extern int varc_flat_hit(const varc_flat_geom_t *g, double x, double y);
+// 1 when the key button is under x/y
+extern int varc_flat_hit_button(const varc_flat_geom_t *g, double x, double y);
+// 1 when the ROT button is under x/y
+extern int varc_flat_hit_rot(const varc_flat_geom_t *g, double x, double y);
+// centre of ring n in device pixels, for turning a knob by dragging round it
+extern void varc_flat_center(const varc_flat_geom_t *g, int n, double *x, double *y);
+// centre of the key button in device pixels
+extern void varc_flat_button_center(const varc_flat_geom_t *g, double *x, double *y);
+extern void varc_flat_rot_center(const varc_flat_geom_t *g, double *x, double *y);
+// where led i of a ring is, as an angle in radians (0 = right, clockwise) on the screen: led 0 at the top of an unturned window
+extern double varc_flat_led_angle(const varc_flat_geom_t *g, int i);
+
+// angle[n]: how far knob n has turned, in turns (the dot on the knob); pressed: bit n = the ring's push held; key_down: the key button is down (held or latched)
+extern void varc_flat_draw(cairo_t *cr, const varc_flat_geom_t *g, int w, int h, const uint8_t ring[VARC_RINGS][VARC_LEDS], int intensity, const double angle[VARC_RINGS], int pressed,
+                           int key_down);
+
+#ifdef __cplusplus
+}
+#endif

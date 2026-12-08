@@ -15,6 +15,17 @@ local m = {pos = 1, top = 1, msg = nil, mode = "rows", lpos = 1, confirm = nil}
 local VISIBLE = 5 -- the strip of the 16 grey levels is below them
 local platform = os.getenv("NORNS_PLATFORM")
 local has_screensaver = platform == "windows" or platform == "linux" -- macOS keeps its screensaver always on: no row there
+local has_arc = has_screensaver -- M59: the arc window's two colours (ARC LEDS, ARC BOX) exist on Windows and Linux only (the Mac keeps its silver arc)
+
+-- the colour rows: what each one shows, reads, sets and previews. COLOUR is the screen's; the two arc rows are M59's (min: the lowest lightness the nudge may reach, 1 = never pure black)
+local COLOURS = {
+  COLOUR = {label = "SCREEN COLOUR", get = function() return ui.state.tint end, set = function(hex) return (ui.set_custom(hex)) end, min = 1,
+            preview = function(hex) ui.preview_custom(hex) end},
+  ["ARC LEDS"] = {label = "ARC LEDS", get = function() return ui.state.arc_leds end, set = function(hex) return (ui.set_arc("leds", hex)) end, min = 1,
+                  preview = function(hex) ui.preview_arc("leds", hex) end},
+  ["ARC BOX"] = {label = "ARC BOX", get = function() return ui.state.arc_box end, set = function(hex) return (ui.set_arc("box", hex)) end, min = 0,
+                 preview = function(hex) ui.preview_arc("box", hex) end},
+}
 
 local function in_use_preset()
   local p = ui.preset_by_name(ui.state.preset)
@@ -24,7 +35,9 @@ end
 
 --- the rows of the page, in order (DELETE only for one of his own presets)
 function m.rows()
-  local r = {"PRESET", "COLOUR", "BRIGHTNESS", "CONTRAST"}
+  local r = {"PRESET", "COLOUR"}
+  if has_arc then r[#r + 1] = "ARC LEDS"; r[#r + 1] = "ARC BOX" end -- (M59: right under COLOUR, the colour rows together)
+  r[#r + 1] = "BRIGHTNESS"; r[#r + 1] = "CONTRAST"
   if has_screensaver then r[#r + 1] = "SCREENSAVER" end
   r[#r + 1] = "SAVE"
   local p = in_use_preset()
@@ -52,7 +65,7 @@ end
 local function value_text(row)
   local st = ui.state
   if row == "PRESET" then return preset_text()
-  elseif row == "COLOUR" then return "#" .. st.tint
+  elseif COLOURS[row] then return "#" .. COLOURS[row].get()
   elseif row == "BRIGHTNESS" then return ui.format_brightness(st.brightness)
   elseif row == "CONTRAST" then return ui.format_contrast(st.contrast)
   elseif row == "SCREENSAVER" then return st.screensaver and "ON" or "OFF"
@@ -93,7 +106,7 @@ end
 
 -- ---- the colour nudge (M53 C5, only while the LOOK page runs this page: the old page SCREEN, started by its own id, has none; core/menu/nudge.lua)
 local function nudge_on() return m.owner ~= nil and m.owner.nudge_colours == true end
-local function on_colour_row() return nudge_on() and m.mode == "rows" and m.rows()[m.pos] == "COLOUR" end
+local function on_colour_row() return nudge_on() and m.mode == "rows" and COLOURS[m.rows()[m.pos]] ~= nil end
 
 -- CTRL + E3 (or CTRL + - / =): the step of the nudge (fine, normal, wide), saved at once
 local function nudge_step(dir)
@@ -105,7 +118,7 @@ end
 
 --- what LOOK shows under the rows for the selected row (nil: its own line)
 function m.hint(row)
-  if row ~= "COLOUR" or not nudge_on() then return nil end
+  if COLOURS[row] == nil or not nudge_on() then return nil end
   return "E3 BRIGHTNESS  K3 PICKER"
 end
 
@@ -184,14 +197,15 @@ local function name_done(text)
 end
 
 -- K3 on COLOUR: the colour picker, live on the screen until K3 (keep and save) or K2 (give the old colour back)
-function m.open_picker()
+function m.open_picker(row)
+  local c = COLOURS[row or "COLOUR"]
   require('core/menu/picker').open({
-    label = "SCREEN COLOUR",
-    value = ui.state.tint,
-    preview = function(hex) ui.preview_custom(hex) end,
+    label = c.label,
+    value = c.get(),
+    preview = c.preview,
     restore = function() ui.apply() end,
     ok = function(hex)
-      local ok, why = ui.set_custom(hex)
+      local ok, why = c.set(hex)
       m.msg = (not ok) and ("bad hex: " .. tostring(why)) or ("saved #" .. hex)
     end,
     note = function(text) m.msg = text end,
@@ -252,8 +266,8 @@ local function key_raw(n, z)
   m.msg = nil
   if row == "PRESET" then
     open_list()
-  elseif row == "COLOUR" then
-    m.open_picker()
+  elseif COLOURS[row] then
+    m.open_picker(row)
   elseif row == "SAVE" then
     require('textentry').enter(name_done, "", "NAME FOR THIS COLOUR:", name_hint, {accept = name_accept})
   elseif row == "DELETE" then
@@ -282,7 +296,11 @@ local function enc_raw(n, delta)
     -- M55 A: E3 makes the colour lighter or darker, applied and saved at once (a release arrives as 0 and does nothing); CTRL + E3 changes the step. the SCREEN colour never reaches pure black (min 1)
     if delta ~= 0 then
       if keyboard.ctrl() then nudge_step(delta)
-      else nudge.turn(m, "COLOUR", ui.state.tint, ui.state.nudge_step, delta, function(hex) return (ui.set_custom(hex)) end, 1) end
+      else
+        local row = m.rows()[m.pos]
+        local c = COLOURS[row]
+        nudge.turn(m, row, c.get(), ui.state.nudge_step, delta, c.set, c.min)
+      end
     end
   elseif n == 3 then
     -- delta steps, like every other page: a release of the - and = keys arrives as 0 and changes nothing, a repeat as 2 is two steps
@@ -409,17 +427,18 @@ local function keycode_raw(c, value)
     if value ~= 0 then nudge_step(c == "EQUAL" and 1 or -1) end
     return true
   end
-  if not (keyboard.ctrl() and (c == "C" or c == "V")) or m.mode ~= "rows" or m.rows()[m.pos] ~= "COLOUR" then return false end
+  if not (keyboard.ctrl() and (c == "C" or c == "V")) or m.mode ~= "rows" or COLOURS[m.rows()[m.pos]] == nil then return false end
   if value ~= 1 then return true end
+  local crow = COLOURS[m.rows()[m.pos]]
   if c == "C" then
-    local text = "#" .. ui.state.tint
+    local text = "#" .. crow.get()
     m.msg = clipboard.copy(text) and ("copied " .. text) or "no clipboard"
   else
     m.msg = "pasting.."
     clipboard.paste_colour(function(hex, why)
       if _menu.page ~= (m.owner and m.owner.id or "UI") or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
       if hex then
-        local ok, w = ui.set_custom(hex)
+        local ok, w = crow.set(hex)
         m.msg = ok and ("pasted #" .. hex) or ("bad hex: " .. tostring(w))
       else
         m.msg = why

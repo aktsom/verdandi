@@ -389,6 +389,97 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
             result("arc-ud-ctrl", abs(u[3] - 960) <= 12, "ring 4: 20 points up with Ctrl arrived as %d (960 expected, four times)" % u[3])
         else:
             result("arc-ud-up", False, "no result line: " + repr(tail))
+        # M59 (docs/port/phase-m59.md): the trail, the key button and ROT, end to end. the window is driven through the functions its mouse events call. LONGEST is the trail (tau 0.4 s), so that it is still running when a press comes
+        def sums():
+            ok, tail = run("print('VT_SUMS ' .. table.concat(ARCP.sum, ',') .. ' [' .. table.concat(ARCP.keys, ' ') .. ']')\n", "VT_SUMS", 10)
+            m = re.search(r"VT_SUMS (-?\d+),(-?\d+),(-?\d+),(-?\d+) \[([^\]]*)\]", tail)
+            return ([int(m.group(i)) for i in range(1, 5)], m.group(5)) if m else (None, "")
+        def flick(ring=1, deg=90):
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} _norns.arc_trail_config(4) _norns.arc_test(11, %d, %d) print('VT_FL sent')\n" % (ring, deg), "VT_FL sent", 10)
+        time.sleep(3)
+        # a fast flick and the release: the wheel goes on, fades and stops. 90 degrees round the ring are 64 ticks; the rest is the trail
+        flick()
+        samples = []
+        for _ in range(12):
+            time.sleep(0.3)
+            sm, _k = sums()
+            samples.append(sm[0] if sm else -1)
+        diffs = [samples[i + 1] - samples[i] for i in range(len(samples) - 1)]
+        control = samples[-1]
+        result("arc-trail-runs", control > 64 + 20 and samples[1] < control - 10, "after the release the wheel goes on: %r (64 ticks of drag, the rest is the trail)" % samples)
+        result("arc-trail-fades", all(diffs[i + 1] <= diffs[i] + 10 for i in range(len(diffs) - 1)) and all(d >= 0 for d in diffs), "the turns fade, none goes back: steps %r" % diffs)
+        result("arc-trail-stops", len(diffs) >= 3 and diffs[-1] == 0 and diffs[-2] == 0, "and it stops by itself: the last two steps are %r" % diffs[-2:])
+        # a press on the wheel mid-trail stops it at once: the left button (a click on the ring) and the right button (the ring's push)
+        def stop_case(name, press, what):
+            time.sleep(1.5)
+            flick()
+            time.sleep(0.45)
+            before, _k = sums()
+            run(press + " print('VT_PR sent')\n", "VT_PR sent", 10)
+            time.sleep(0.4)
+            a, _k = sums()
+            time.sleep(1.5)
+            b, _k = sums()
+            ok = before is not None and a is not None and b is not None
+            result(name, ok and b[0] == a[0] and control - before[0] >= 15, "%s: still moving at the press (%s of about %s), %s after it (%s then %s)" % (what, before and before[0], control, "no more turns" if ok and b[0] == a[0] else "TURNS WENT ON", a and a[0], b and b[0]))
+        stop_case("arc-trail-stop-left", "_norns.arc_test(12, 1, 0)", "a left click on the ring")
+        stop_case("arc-trail-stop-right", "_norns.arc_test(3, 1, 1) _norns.arc_test(3, 1, 0)", "a right click on the ring")
+        # a press on the key button is not a press on a wheel: the trail goes on
+        time.sleep(1.5)
+        flick()
+        time.sleep(0.45)
+        before, _k = sums()
+        run("_norns.arc_test(8, 1, 1) _norns.arc_test(8, 1, 0) print('VT_PR sent')\n", "VT_PR sent", 10)
+        time.sleep(0.4)
+        a, _k = sums()
+        time.sleep(2.5)
+        b, kk = sums()
+        result("arc-trail-button-goes-on", a is not None and b is not None and b[0] > a[0] and "1:1 1:0" in kk, "a press on the key button leaves the trail alone: %s then %s ticks, keys [%s]" % (a and a[0], b and b[0], kk))
+        # closing the arc window mid-trail stops it (and it stays stopped when the window is opened again: the script is on the same port)
+        time.sleep(1.5)
+        flick()
+        time.sleep(0.45)
+        before, _k = sums()
+        run("_norns.window_action('arc') print('VT_CL sent')\n", "VT_CL sent", 10)
+        time.sleep(0.8)
+        a, _k = sums()
+        run("_norns.window_action('arc') print('VT_OP sent')\n", "VT_OP sent", 10)
+        time.sleep(2.5)
+        b, _k = sums()
+        result("arc-trail-stop-close", before is not None and a is not None and b is not None and a[0] == b[0] and control - before[0] >= 15, "closing the window mid-trail (%s of about %s) stops it: %s then, after opening it again, %s" % (before and before[0], control, a and a[0], b and b[0]))
+        back = False
+        for _ in range(15):
+            ok, tail = run("local n = 0 local port for _, d in pairs(arc.devices) do n = n + 1 port = d.port end print('VT_BACK2 ' .. n .. ' port ' .. tostring(port))\n", "VT_BACK2", 8)
+            if ok and "VT_BACK2 1 port 1" in tail:
+                back = True; break
+            time.sleep(1)
+        # the key button through the norns path: the left button is momentary, the right one latches
+        run("ARCP.keys = {} _norns.arc_test(8, 1, 1) _norns.arc_test(8, 1, 0) print('VT_K sent')\n", "VT_K sent", 10)
+        time.sleep(1.5)
+        _s, kk = sums()
+        result("arc-key-left", back and kk == "1:1 1:0", "a left click on the key button: key 1 down, key 1 up [%s]" % kk)
+        run("ARCP.keys = {} _norns.arc_test(9, 1, 0) print('VT_K sent')\n", "VT_K sent", 10)
+        time.sleep(1.5)
+        _s, k1 = sums()
+        run("_norns.arc_test(9, 1, 0) print('VT_K sent')\n", "VT_K sent", 10)
+        time.sleep(1.5)
+        _s, k2 = sums()
+        result("arc-key-latch", k1 == "1:1" and k2 == "1:1 1:0", "a right click latches the key (down, and nothing else) and the next lets it go: [%s] then [%s]" % (k1, k2))
+        # ROT four times: the program sees the same ring numbers, the same turn directions, the same keys at every turn of the window
+        per = []
+        for r in range(4):
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} _norns.arc_test(1, 1, 100) _norns.arc_test(2, 2, 90) _norns.arc_test(3, 3, 1) _norns.arc_test(3, 3, 0) _norns.arc_test(8, 1, 1) _norns.arc_test(8, 1, 0) print('VT_R sent')\n", "VT_R sent", 10)
+            time.sleep(2.0)
+            per.append(sums())
+            run("_norns.arc_test(4, 1, %d) _norns.arc_test(10, 1, 0) _norns.arc_test(13, 1, 0) print('VT_ROT sent')\n" % (10 + r), "VT_ROT sent", 10)
+            time.sleep(1.0)
+        same = all(x[0] is not None and x[0][0] == 2 and 60 <= x[0][1] <= 68 and x[0][2] == 0 and x[0][3] == 0 and x[1] == "3:1 3:0 1:1 1:0" for x in per)
+        result("arc-rot-same-events", same, "at 0, 90, 180 and 270 degrees the program got the same: %r" % [(x[0], x[1]) for x in per])
+        try:
+            rots = re.findall(r"arc test: state rot (\d)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
+        except Exception:
+            rots = []
+        result("arc-rot-turns", rots[-4:] == ["1", "2", "3", "0"], "each ROT click turns the window by 90 degrees and four are a full turn: %r" % rots[-4:])
         # the picture with the LEDs the script drew
         ok, tail = run("print('VT_SHOT1 ' .. tostring(_norns.arc_test(4, 1, 1)))\n", "VT_SHOT1", 10)
         result("arc-shot-lit", ok and "VT_SHOT1 true" in tail, "the arc window was saved with the script's LEDs (arc_window_1.png)")
@@ -562,6 +653,85 @@ if os.environ.get("VERDANDI_PROBE") == "share":
             ekeys = [x[1] for x in got if x[0].endswith("/enc/key")]
             result("share-arc-delta", delta == 40, "a turn of 40 arrives as /monome/enc/delta (%d)" % delta)
             result("share-arc-key", [2, 1] in ekeys and [2, 0] in ekeys, "a ring press arrives as /monome/enc/key: %r" % ekeys)
+            # M59 (docs/port/phase-m59.md): the key button, ROT and the trail through SHARE ARC. the newer arc's one button is reported as the key of encoder 0 (/monome/enc/key 0 z): an ASSUMPTION, monome's pages that were
+            # readable name the key (norns: key 1) but not the OSC message; the same message as a ring's press, so that a program that reads /enc/key sees it
+            def enc_keys(got): return [x[1] for x in got if x[0].endswith("/enc/key")]
+            def enc_delta(got, ring): return sum(x[1][1] for x in got if x[0].endswith("/enc/delta") and x[1][0] == ring)
+            drain(c, 0.3)
+            lua("_norns.arc_test(8, 1, 1)", "VT_B1"); lua("_norns.arc_test(8, 1, 0)", "VT_B0")
+            ek = enc_keys(drain(c, 1.5))
+            result("share-arc-button", ek == [[0, 1], [0, 0]], "the key button, left click: /monome/enc/key 0 1 then 0 0: %r" % ek)
+            lua("_norns.arc_test(9, 1, 0)", "VT_R1"); e1 = enc_keys(drain(c, 1.0))
+            lua("_norns.arc_test(9, 1, 0)", "VT_R2"); e2 = enc_keys(drain(c, 1.0))
+            result("share-arc-button-latch", e1 == [[0, 1]] and e2 == [[0, 0]], "the key button, right click: the first holds it (0 1), the next lets it go (0 0): %r then %r" % (e1, e2))
+            per = []
+            for r in range(4):
+                drain(c, 0.2)
+                lua("_norns.arc_turn(2, 40)", "VT_T"); lua("_norns.arc_test(3, 3, 1)", "VT_P1"); lua("_norns.arc_test(3, 3, 0)", "VT_P0")
+                lua("_norns.arc_test(8, 1, 1)", "VT_B1"); lua("_norns.arc_test(8, 1, 0)", "VT_B0")
+                got = drain(c, 1.5)
+                per.append((enc_delta(got, 1), enc_keys(got)))
+                lua("_norns.arc_test(10, 1, 0)", "VT_RT"); drain(c, 0.4)
+            result("share-arc-rot", all(x == (40, [[2, 1], [2, 0], [0, 1], [0, 0]]) for x in per), "ROT at 0, 90, 180, 270 degrees: the other program gets the same deltas and keys: %r" % per)
+            # the trail. a flick on ring 2 (index 1) with LONGEST; the control runs to its end, a press stops another one, SHARE ARC off or on stops the others
+            lua("_norns.arc_trail_config(4)", "VT_TC")
+            drain(c, 0.3)
+            lua("_norns.arc_test(11, 2, 90)", "VT_F")
+            control = enc_delta(drain(c, 4.0), 1)
+            result("share-arc-trail", control > 64 + 20, "a flick and the release: the trail goes on through SHARE ARC (%d ticks, 64 of them the drag)" % control)
+            lua("_norns.arc_test(11, 2, 90)", "VT_F")
+            first = enc_delta(drain(c, 0.5), 1)
+            lua("_norns.arc_test(12, 2, 0)", "VT_P")
+            drain(c, 0.3)
+            after = enc_delta(drain(c, 2.5), 1)
+            result("share-arc-trail-stop-press", control - first >= 15 and after == 0, "a press on the wheel mid-trail (%d of about %d) stops it: %d turns after it" % (first, control, after))
+            lua("_norns.arc_test(11, 2, 90)", "VT_F")
+            first = enc_delta(drain(c, 0.5), 1)
+            lua("_norns.arc_test(8, 1, 1)", "VT_B1"); lua("_norns.arc_test(8, 1, 0)", "VT_B0")
+            more = enc_delta(drain(c, 3.0), 1)
+            result("share-arc-trail-button", more >= 10, "a press on the key button leaves the trail alone (%d more ticks)" % more)
+            # SHARE ARC off mid-trail: the trail does not go on into norns (a script counts what norns gets)
+            ok, tail = run("norns.script.load('/home/we/dust/code/arcprobe/arcprobe.lua') print('VT_LD sent')\n", "VT_LD sent", 20)
+            time.sleep(3)
+            ok, tail = run("print('VT_RDY ' .. tostring(ARCP and ARCP.ready))\n", "VT_RDY", 10)
+            result("share-arc-script", "VT_RDY true" in tail, "a script is running to count what norns gets: %s" % tail.strip()[-20:])
+            drain(c, 3.0)
+            lua("_norns.arc_test(11, 2, 90)", "VT_F")
+            first = enc_delta(drain(c, 0.5), 1)
+            lua("_norns.share_set(1, 0)", "VT_AOFF")
+            for _ in range(20):
+                st = status()
+                if st.get("arc") == "off":
+                    break
+                time.sleep(0.5)
+            back = False
+            for _ in range(20):
+                ok, tail = run("local n = 0 for _ in pairs(arc.devices) do n = n + 1 end print('VT_NA2 ' .. n)\n", "VT_NA2", 8)
+                if ok and "VT_NA2 1" in tail:
+                    back = True; break
+                time.sleep(0.5)
+            run("ARCP.sum = {0, 0, 0, 0} print('VT_Z sent')\n", "VT_Z sent", 10)
+            time.sleep(3.5)
+            ok, tail = run("print('VT_SUMS2 ' .. table.concat(ARCP.sum, ','))\n", "VT_SUMS2", 10)
+            result("share-arc-trail-stop-off", back and control - first >= 15 and "VT_SUMS2 0,0,0,0" in tail, "SHARE ARC off mid-trail (%d of about %d): norns gets no turn afterwards (%s)" % (first, control, tail.strip()[-20:]))
+            # SHARE ARC on mid-trail: the window was turning for norns (the script), the switch goes on: the other program gets none of it
+            time.sleep(2.0)
+            lua("_norns.arc_test(11, 2, 90)", "VT_F")
+            time.sleep(0.5)
+            lua("_norns.share_set(1, 1)", "VT_AON")
+            for _ in range(20):
+                st = status()
+                if st.get("arc") == "on" and st.get("arc_open") == "1":
+                    break
+                time.sleep(0.5)
+            dev2 = devices(c)
+            a2 = dev2.get("m0000002")
+            if a2:
+                ap2 = ("127.0.0.1", a2[1])
+                c.sendto(osc("/sys/port", c.getsockname()[1]), ap2)
+                c.sendto(osc("/sys/host", "127.0.0.1"), ap2)
+            late = enc_delta(drain(c, 3.0), 1)
+            result("share-arc-trail-stop-on", a2 is not None and late == 0, "SHARE ARC on mid-trail: the other program gets no turn from it (%d)" % late)
         # off: the devices go back; the program that asked to be told is told
         drain(c, 0.2)
         # (/serialosc/notify is single shot, as in serialosc: the arc coming on used the first one up; ask again)

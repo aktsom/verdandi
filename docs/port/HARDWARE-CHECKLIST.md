@@ -1057,3 +1057,11 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] ARC TRAIL SHORT / MEDIUM / LONG / LONGEST by feel (are the times right?).
 - [ ] A press on the wheel stops a trail at once; a new drag takes over; closing the arc window stops it.
 - [ ] The same through SHARE ARC with a Max device.
+
+## M59: the arc window redesign (owner, by hand)
+- [ ] The look: four rings in one tight box, 64 slim LEDs round a flat knob, a hairline rim, unlit LEDs faintly visible, no dark band; the knob's dot turns with the wheel. Sharp at your scale and DPI (Windows and Linux).
+- [ ] SYSTEM > LOOK > ARC LEDS and ARC BOX: E3 / the wheel / the keys nudge, K3 opens the picker, Ctrl steps, the arc window follows at once, the colours are there after a restart.
+- [ ] The key button (bottom left of the box): left click is momentary, right click latches, looks pressed; try it with a script that uses the arc key (a held key as braking or friction). A press on it does not stop a trail.
+- [ ] ROT: 0, 90, 180, 270; the window turns and resizes, the button stays in the box's bottom left corner, a script and the turn directions are the same at every angle; the angle is still there after a restart.
+- [ ] The trail: flick a wheel, release, it goes on and fades; a press on the wheel stops it at once (left and right button); closing the window stops it; SHARE ARC on or off stops it. If langl still goes on after a press, the script keeps its own speed (tell me what you see).
+- [ ] SHARE ARC with a real Max device: does the button arrive as /enc/key 0 z as the real 2025 arc sends it? (This is my assumption.) Does a real 2025 arc's button report the same way?

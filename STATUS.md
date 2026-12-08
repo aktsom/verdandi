@@ -860,3 +860,6 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 
 ## M58: virtual arc GAIN scale (16 default, 1 to 64) and ARC TRAIL
 - Built and tested here (`phase-m58.md`): new gain scale with conversion of saved values, fraction carry, TRAIL (off by default). Not shown: feel with a real hand/arc/Max (HARDWARE-CHECKLIST). Stage 2 (real grids) not started; nothing tagged.
+
+## M59: the arc window redesign, colour rows, key button, ROT, end-to-end trail test
+- Built and tested here (`phase-m59.md`): `varc_flat.c` (flat look, 4 rotations), ARC LEDS / ARC BOX rows, key button (left momentary, right latch, key 1), ROT with its own saved file, test hooks and CI probes for the trail (stop on press, close, SHARE ARC on and off), the button and ROT (norns path and SHARE ARC), a Linux Xvfb probe. Not shown: real screens, a real arc's button message, the Mac build (unchanged paths). Nothing tagged; stage 2 not started.

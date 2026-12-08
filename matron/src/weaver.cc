@@ -444,6 +444,7 @@ static int _test_quit(lua_State *l);
 static int _arc_keys_config(lua_State *l);
 static int _arc_drag_config(lua_State *l);
 static int _arc_trail_config(lua_State *l);
+static int _arc_look(lua_State *l);
 static int _arc_keys_block(lua_State *l);
 static int _midimap_show(lua_State *l);
 static int _window_action(lua_State *l);
@@ -892,6 +893,7 @@ void w_init(void) {
     lua_register_norns("arc_keys_config", &_arc_keys_config);
     lua_register_norns("arc_drag_config", &_arc_drag_config);
     lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
+    lua_register_norns("arc_look", &_arc_look); // M59: ARC LEDS and ARC BOX
     lua_register_norns("arc_keys_block", &_arc_keys_block);
     lua_register_norns("midimap_show", &_midimap_show);
     lua_register_norns("window_action", &_window_action);
@@ -4716,6 +4718,18 @@ int _test_quit(lua_State *l) {
  */
 int _arc_keys_config(lua_State *l) {
     sdl_bridge_arc_keys_ramp((int)luaL_checkinteger(l, 1));
+    return 0;
+}
+
+/***
+ * Linux and Windows desktop (M59): the colours of the arc window (SYSTEM > LOOK: ARC LEDS, ARC BOX)
+ * @function arc_look
+ * @tparam integer led_r, led_g, led_b the lit colour of the leds, 0-255
+ * @tparam integer box_r, box_g, box_b the colour of the box
+ */
+int _arc_look(lua_State *l) {
+    sdl_bridge_arc_look((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), (int)luaL_checkinteger(l, 4), (int)luaL_checkinteger(l, 5),
+                        (int)luaL_checkinteger(l, 6));
     return 0;
 }
 

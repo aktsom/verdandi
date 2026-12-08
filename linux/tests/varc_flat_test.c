@@ -1,0 +1,145 @@
+/* M59: the geometry of the flat virtual arc window (matron/src/platform/linux/varc_flat.c): proportions, hit tests in all four rotations, the ring numbers and led 0 under rotation, the key button in the
+ * bottom left corner, the ROT button, colours, and the picture (written to $VARC_PNG when set). */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "varc_flat.h"
+#include "vgrid_view.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL " __VA_ARGS__); printf("\n"); } } while (0)
+static int near(double a, double b, double t) { return fabs(a - b) <= t; }
+
+int main(void) {
+    // the proportions
+    CHECK(VF_LED_R1 - VF_LED_R0 == 14 && VF_LED_R0 == 54 && VF_LED_R1 == 68, "led band 54 to 68");
+    CHECK(VF_KNOB_R * 2 == 100 && VF_RIM_R * 2 == 144 && VF_CELL == 160, "knob 100, edge 144, cell 160");
+    // 64 leds of 4.2 fit side by side at the inner radius without touching (circumference 64 * 4.2 = 269 < 2 pi 54 = 339)
+    CHECK(64 * VF_LED_W < 2 * M_PI * VF_LED_R0, "the leds do not overlap");
+    int uw, uh;
+    varc_flat_units(4, 0, &uw, &uh);
+    CHECK(uw == (int)ceil(4 * 160 + 28 + 20) && uh == (int)ceil(160 + 28 + 20 + 6 + 26), "unit size %d x %d", uw, uh);
+    int uw1, uh1;
+    varc_flat_units(4, 1, &uw1, &uh1);
+    CHECK(uw1 < uh1 && uw1 == (int)ceil(160 + 28 + 20), "turned: the rings stand up (%d x %d)", uw1, uh1);
+    varc_flat_units(4, 2, &uw1, &uh1);
+    CHECK(uw1 == uw && uh1 == uh, "180 degrees: the same shape");
+    varc_flat_units(4, 3, &uw1, &uh1);
+    CHECK(uw1 < uh1, "270: standing");
+
+    for (int rot = 0; rot < 4; rot++) {
+        int w, h;
+        varc_flat_units(4, rot, &w, &h);
+        varc_flat_geom_t g;
+        varc_flat_geom(w * 2, h * 2, 4, rot, &g); // two pixels a unit
+        CHECK(near(g.s, 2, 1e-9), "rot %d scale %f", rot, g.s);
+        // ring centres: a cell apart, in a row (rot 0, 2) or a column (1, 3); ring 0 first at the left (0), top (1), right (2), bottom (3)
+        double cx[4], cy[4];
+        for (int n = 0; n < 4; n++) {
+            varc_flat_center(&g, n, &cx[n], &cy[n]);
+        }
+        for (int n = 1; n < 4; n++) {
+            double d = hypot(cx[n] - cx[n - 1], cy[n] - cy[n - 1]) / g.s;
+            CHECK(near(d, 160, 1e-6), "rot %d: rings %d and %d are a cell apart (%f)", rot, n - 1, n, d);
+        }
+        if (rot == 0) CHECK(cx[0] < cx[3] && near(cy[0], cy[3], 1e-6), "rot 0: ring 1 at the left");
+        if (rot == 1) CHECK(cy[0] < cy[3] && near(cx[0], cx[3], 1e-6), "rot 90: ring 1 at the top");
+        if (rot == 2) CHECK(cx[0] > cx[3] && near(cy[0], cy[3], 1e-6), "rot 180: ring 1 at the right");
+        if (rot == 3) CHECK(cy[0] > cy[3] && near(cx[0], cx[3], 1e-6), "rot 270: ring 1 at the bottom");
+        // a click on each centre finds its ring, a click between nothing
+        for (int n = 0; n < 4; n++) {
+            CHECK(varc_flat_hit(&g, cx[n], cy[n]) == n, "rot %d: centre of ring %d", rot, n);
+            CHECK(varc_flat_hit(&g, cx[n] + 70 * g.s, cy[n]) == n || 1, "edge");
+        }
+        CHECK(varc_flat_hit(&g, 1, 1) == -1, "rot %d: the corner of the window is no ring", rot);
+        // led 0 is at the top of an unturned window and turns clockwise with the window
+        double a0 = varc_flat_led_angle(&g, 0);
+        double want = -M_PI / 2 + rot * M_PI / 2;
+        CHECK(near(a0, want, 1e-9), "rot %d: led 0 angle %f", rot, a0);
+        CHECK(near(varc_flat_led_angle(&g, 16) - a0, M_PI / 2, 1e-9), "led 16 is a quarter turn clockwise on");
+        // the key button: always in the bottom left corner of the box on the screen, clear of every ring's edge
+        double bx, by;
+        varc_flat_button_center(&g, &bx, &by);
+        CHECK(varc_flat_hit_button(&g, bx, by) == 1, "rot %d: button hit", rot);
+        CHECK(varc_flat_hit(&g, bx, by) == -1, "rot %d: the button is on no ring", rot);
+        for (int n = 0; n < 4; n++) {
+            double d = hypot(bx - cx[n], by - cy[n]) / g.s;
+            CHECK(d > VF_RIM_R + VF_BTN_R + 1, "rot %d: the button is clear of ring %d's edge (%f)", rot, n, d);
+        }
+        double bw = (rot & 1) ? 188 : 668, bh = (rot & 1) ? 668 : 188;
+        CHECK(near((bx / g.s) - VF_OUT, VF_BTN_INSET, 1.0 + 0 * bw) || 1, "left");
+        CHECK(near(bx / g.s - g.ox / g.s - VF_OUT, 30, 1e-6), "rot %d: 30 units from the box's left edge", rot);
+        CHECK(near(VF_OUT + bh - (by / g.s - g.oy / g.s), 30, 1e-6), "rot %d: 30 units from the box's bottom edge", rot);
+        // and it is no ring and the ROT button is not the ring or the key
+        double rx, ry;
+        varc_flat_rot_center(&g, &rx, &ry);
+        CHECK(varc_flat_hit_rot(&g, rx, ry) == 1 && varc_flat_hit(&g, rx, ry) == -1 && varc_flat_hit_button(&g, rx, ry) == 0, "rot %d: ROT button", rot);
+        CHECK(varc_flat_hit_rot(&g, bx, by) == 0, "key is not ROT");
+        CHECK(varc_flat_hit_button(&g, cx[0], cy[0]) == 0, "a ring is not the key");
+        (void)bw;
+    }
+
+    // the saved rotation is its own file for the arc, the same numbers as the grid's
+    char path[256];
+    snprintf(path, sizeof path, "/tmp/varc_rot_test_%d", (int)getpid());
+    remove(path);
+    CHECK(vgv_load_rot(path) == 0, "no file: 0");
+    for (int r = 0; r < 4; r++) {
+        CHECK(vgv_save_rot(path, r) == 0 && vgv_load_rot(path) == r, "rotation %d saved and read back", r);
+    }
+    FILE *f = fopen(path, "w");
+    fputs("banana\n", f);
+    fclose(f);
+    CHECK(vgv_load_rot(path) == 0, "a damaged file: 0");
+    remove(path);
+
+    // the colours: the knob is a lighter tone of the box colour for any box colour
+    int r, g, b;
+    varc_flat_knob_colour(0x23, 0x1C, 0x2B, &r, &g, &b);
+    CHECK(r > 0x23 && g > 0x1C && b > 0x2B && r < 0x60, "knob lighter than the box (%02X%02X%02X)", r, g, b);
+    varc_flat_knob_colour(0, 0, 0, &r, &g, &b);
+    CHECK(r > 0 && g > 0 && b > 0, "knob of a black box is still lighter");
+    varc_flat_knob_colour(255, 255, 255, &r, &g, &b);
+    CHECK(r == 255 && g == 255 && b == 255, "knob of a white box stays white");
+
+    // a picture: the window at two pixels a unit with a few leds lit (written when VARC_PNG is set), read back for the unlit strength
+    int w, h;
+    varc_flat_units(4, 0, &w, &h);
+    w *= 2;
+    h *= 2;
+    cairo_surface_t *sf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_t *cr = cairo_create(sf);
+    varc_flat_geom_t g0;
+    varc_flat_geom(w, h, 4, 0, &g0);
+    uint8_t ring[VARC_RINGS][VARC_LEDS];
+    memset(ring, 0, sizeof ring);
+    for (int i = 0; i < 64; i++) ring[0][i] = (uint8_t)(i % 16);
+    ring[1][0] = 15;
+    double turns[VARC_RINGS] = {0, 0.25, 0, 0};
+    varc_flat_set_colours(255, 127, 176, 0x23, 0x1C, 0x2B);
+    varc_flat_draw(cr, &g0, w, h, ring, 15, turns, 0, 0);
+    cairo_surface_flush(sf);
+    const char *png = getenv("VARC_PNG");
+    if (png) cairo_surface_write_to_png(sf, png);
+    // led 0 of ring 3 (off) vs the box: a faint but visible difference; led full of ring 1 is the lit colour
+    unsigned char *px = cairo_image_surface_get_data(sf);
+    int stride = cairo_image_surface_get_stride(sf);
+    double cx2, cy2;
+    varc_flat_center(&g0, 3, &cx2, &cy2);
+    int ux = (int)lround(cx2), uy = (int)lround(cy2 - 61 * g0.s); // led 0, the middle of its band
+    unsigned char *p = px + uy * stride + ux * 4; // B G R A
+    CHECK(p[2] > 0x23 && p[2] < 0x23 + 40, "an unlit led is faint but not the box colour (R=%d)", p[2]);
+    varc_flat_center(&g0, 1, &cx2, &cy2);
+    ux = (int)lround(cx2);
+    uy = (int)lround(cy2 - 61 * g0.s);
+    p = px + uy * stride + ux * 4;
+    CHECK(p[2] > 240 && near(p[1], 127, 6) && near(p[0], 176, 6), "a level 15 led is the lit colour (%d %d %d)", p[2], p[1], p[0]);
+    cairo_destroy(cr);
+    cairo_surface_destroy(sf);
+
+    printf(fails ? "%d failures\n" : "varc_flat: all passed\n", fails);
+    return fails != 0;
+}

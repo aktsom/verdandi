@@ -1,0 +1,14 @@
+# the new arc_look_test.lua against the code before M59 (HEAD 19fee53): it fails, as it must
+FAIL ARC LEDS and ARC BOX sit right under COLOUR: [SCREEN],PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE
+FAIL defaults: the Verdandi pink and #231C2B
+FAIL the row shows its colour code
+FAIL ARC BOX shows its colour code
+lua5.3: linux/tests/arc_look_test.lua:119: attempt to concatenate a nil value (local 'after')
+stack traceback:
+	linux/tests/arc_look_test.lua:119: in main chunk
+	[C]: in ?
+(exit: 0)
+
+# varc_flat_test.c and arc_button_test.c have nothing to build against before M59: varc_flat.c, varc_flat.h and arc_button.h do not exist
+ls: cannot access '/tmp/head/matron/src/platform/linux/varc_flat.h': No such file or directory
+ls: cannot access '/tmp/head/matron/src/platform/linux/arc_button.h': No such file or directory

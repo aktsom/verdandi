@@ -9,6 +9,8 @@
 --   greys=0.7         the old key of that setting (a gamma, 0.4 to 1.0): still read, converted to the nearest contrast, never written
 --   colour=custom, custom=FF8800   the old keys of the colour (white, yellow, pink or custom plus its hex): still read when preset and tint are not there
 --                     (custom becomes the current colour, an unsaved look), never written
+--   arc_leds=FF7FB0   M59 (Windows and Linux): the lit colour of the four rings of the virtual arc window (SYSTEM > LOOK > ARC LEDS), 6 hex digits, default the Verdandi pink
+--   arc_box=231C2B    M59: the colour of the arc window's box (ARC BOX); its knob and button are a lighter tone of it. black is allowed
 -- unknown keys are ignored with a log line (and kept when the file is written again), missing keys take their defaults, a damaged value
 -- falls back to its own default with a log line. one call, _norns.ui_look(brightness, r, g, b, gamma), tells the window; it exists on the
 -- Linux desktop only, elsewhere nothing here applies or writes anything.
@@ -163,6 +165,29 @@ local SETTINGS = {
     range = "0 or 1",
   },
   {
+    -- M59: the colours of the virtual arc window. leds: pure black would hide the leds (as the screen colour); the box may be black
+    key = "arc_leds", default = "FF7FB0", desktop_only = true,
+    parse = function(text)
+      local r, g, b = M.parse_hex(text)
+      if r == nil then return nil end
+      return string.format("%02X%02X%02X", r, g, b)
+    end,
+    format = function(v) return v end,
+    range = "a hex colour",
+  },
+  {
+    key = "arc_box", default = "231C2B", desktop_only = true,
+    parse = function(text)
+      local t = tostring(text or ""):match("^%s*(.-)%s*$")
+      if t:sub(1, 1) == "#" then t = t:sub(2) end
+      if not (t:match("^%x%x%x$") or t:match("^%x%x%x%x%x%x$")) then return nil end
+      if #t == 3 then t = t:gsub(".", "%0%0") end
+      return t:upper()
+    end,
+    format = function(v) return v end,
+    range = "a hex colour",
+  },
+  {
     -- M55 A: the step of the brightness nudge on a colour row of LOOK: fine (0.5 %), normal (1 %) or wide (2 % of the lightness). M53 C5 saved a number 1..32 here (hex amounts): it is read as 1, 2 fine; 4, 8 normal; 16, 32 wide.
     -- a missing key is normal. Windows and Linux only
     key = "nudge_step", default = "normal", desktop_only = true,
@@ -299,9 +324,35 @@ local function apply_screensaver()
   if type(scr) == "table" and type(scr.set_auto_sleep) == "function" then scr.set_auto_sleep(M.state.screensaver == true) end
 end
 
+local function rgb_of(hex, fallback)
+  local n = tonumber(hex, 16)
+  if n == nil or #tostring(hex) ~= 6 then n = fallback end
+  return (n >> 16) & 255, (n >> 8) & 255, n & 255
+end
+
+--- M59: tell the arc window its two colours (leds, box); `leds` / `box` override one for the picker's live view
+function M.apply_arc(leds, box)
+  if _norns == nil or _norns.arc_look == nil then return end
+  local lr, lg, lb = rgb_of(leds or M.state.arc_leds, 0xFF7FB0)
+  local br, bg, bb = rgb_of(box or M.state.arc_box, 0x231C2B)
+  _norns.arc_look(lr, lg, lb, br, bg, bb)
+end
+
+--- the colour picker on ARC LEDS or ARC BOX: show one colour in the arc window without storing or saving it; restore with M.apply()
+function M.preview_arc(which, text)
+  if _norns == nil or _norns.arc_look == nil then return false end
+  local t = tostring(text or ""):match("^%s*(.-)%s*$")
+  if t:sub(1, 1) == "#" then t = t:sub(2) end
+  if not (t:match("^%x%x%x$") or t:match("^%x%x%x%x%x%x$")) then return false end
+  if #t == 3 then t = t:gsub(".", "%0%0") end
+  if which == "leds" then M.apply_arc(t, nil) else M.apply_arc(nil, t) end
+  return true
+end
+
 --- tell the window (Linux desktop only)
 function M.apply()
   apply_screensaver()
+  M.apply_arc()
   if _norns == nil or _norns.ui_look == nil then return end
   local r, g, b = M.tint()
   _norns.ui_look(M.state.brightness, r, g, b, M.gamma_of(M.state.contrast))
@@ -373,6 +424,17 @@ function M.set_custom(text)
   local r, g, b = M.parse_hex(text)
   if r == nil then return false, select(2, M.parse_hex(text)) end
   M.state.tint = string.format("%02X%02X%02X", r, g, b)
+  changed()
+  return true
+end
+
+--- ARC LEDS (which = "leds") or ARC BOX ("box") from the picker, the nudge or the clipboard: true, or false and why. applied and saved at once
+function M.set_arc(which, text)
+  local key = which == "leds" and "arc_leds" or "arc_box"
+  local v = BY_KEY[key].parse(text)
+  if v == nil then return false, select(2, M.parse_hex(text)) or "3 or 6 digits (0-9, a-f)" end
+  if which == "leds" and v == "000000" then return false, "black would hide the leds" end
+  M.state[key] = v
   changed()
   return true
 end

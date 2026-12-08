@@ -117,6 +117,10 @@
 #include "product.h"
 #include "sdl_bridge.h"
 #include "varc_skin.h"
+#ifdef NORNS_LINUX_DESKTOP
+#include "../linux/arc_button.h" // M59: the key button of the arc window
+#include "../linux/varc_flat.h" // M59: the flat arc window of Linux and Windows (the Mac keeps varc_skin.c)
+#endif
 #include "platform/linux/arc_input.h"
 #ifdef NORNS_LINUX_DESKTOP
 #include "platform/linux/arc_trail.h" // M58: the trailing wheel (ARC TRAIL)
@@ -2172,7 +2176,27 @@ int sdl_bridge_test_fake_grid_leds(char *out, size_t n) {
 // ticks per turn, the drag gear, the ticks of a wheel notch: platform/linux/arc_input.h (the numbers are tested there)
 
 static vgrid_device_t *varc = NULL;
+#ifdef NORNS_LINUX_DESKTOP
+// M59 (docs/port/phase-m59.md): the arc window of Linux and Windows is the flat one (varc_flat.c), turnable like the grid, with the key button of the newer arc. the Mac keeps varc_skin.c
+static varc_flat_geom_t arc_geom = {};
+static int arc_rot = 0; // 0-3 x 90 degrees clockwise, visual only (the program sees the same rings and directions)
+static bool arc_rot_loaded = false;
+static int arc_key_btn = 0;   // the key button: bit 0 the left mouse button holds it, bit 1 a right click latched it
+static volatile unsigned arc_look_leds = 0xFF7FB0, arc_look_box = 0x231C2B; // ARC LEDS and ARC BOX (sdl_bridge_arc_look)
+static int arc_rot_down = 0;   // the left button went down on ROT (it acts on the release over it)
+static int arc_key_mouse = 0; // the left button went down on the key button (its release is ours, wherever the pointer is)
+static int arc_ring_sent = 0; // bit n: the program was told that ring n's key is down
+#define ARC_UNITS(w, h) varc_flat_units(ARC_RINGS, arc_rot, w, h)
+#define ARC_GEOM(w, h, g) varc_flat_geom(w, h, ARC_RINGS, arc_rot, g)
+#define ARC_HIT(g, x, y) varc_flat_hit(g, x, y)
+#define ARC_CENTER(g, n, x, y) varc_flat_center(g, n, x, y)
+#else
 static varc_geom_t arc_geom = {};
+#define ARC_UNITS(w, h) varc_skin_units(ARC_RINGS, w, h)
+#define ARC_GEOM(w, h, g) varc_skin_geom(w, h, ARC_RINGS, g)
+#define ARC_HIT(g, x, y) varc_skin_hit(g, x, y)
+#define ARC_CENTER(g, n, x, y) varc_skin_center(g, n, x, y)
+#endif
 static double arc_turns[ARC_RINGS]; // how far each knob turned, for its knurl
 static int arc_pushed = 0;          // bit n: push button n held by the right button
 static int arc_drag = -1;           // knob turned by the left button
@@ -2288,8 +2312,16 @@ static void arc_redraw_now(void) {
     if (cr == NULL) {
         return;
     }
+#ifdef NORNS_LINUX_DESKTOP
+    {
+        unsigned l = __atomic_load_n(&arc_look_leds, __ATOMIC_ACQUIRE), bx = __atomic_load_n(&arc_look_box, __ATOMIC_ACQUIRE);
+        varc_flat_set_colours((l >> 16) & 255, (l >> 8) & 255, l & 255, (bx >> 16) & 255, (bx >> 8) & 255, bx & 255);
+    }
+    if (resized || arc_geom.rot != arc_rot || arc_geom.rings != ARC_RINGS) {
+#else
     if (resized) {
-        varc_skin_geom(arc_pane.w, arc_pane.h, ARC_RINGS, &arc_geom);
+#endif
+        ARC_GEOM(arc_pane.w, arc_pane.h, &arc_geom);
     }
     uint8_t ring[VARC_RINGS][VARC_LEDS];
     int intensity;
@@ -2297,24 +2329,142 @@ static void arc_redraw_now(void) {
 #ifdef NORNS_LINUX_DESKTOP
     // MIDI MAP learn: PICK lights the four rings in turn, LISTEN blinks the ring being learned (control 7 to 10)
     if (midimap_state == 1) {
-        varc_skin_set_lit((int)(midimap_phase % ARC_RINGS));
+        varc_flat_set_lit((int)(midimap_phase % ARC_RINGS));
     } else if (midimap_state == 2 && midimap_control > SKIN_E3 && (midimap_phase & 1) == 0) {
-        varc_skin_set_lit(midimap_control - SKIN_E3 - 1);
+        varc_flat_set_lit(midimap_control - SKIN_E3 - 1);
     } else {
-        varc_skin_set_lit(-1);
+        varc_flat_set_lit(-1);
     }
 #endif
+#ifdef NORNS_LINUX_DESKTOP
+    varc_flat_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_turns, arc_pushed, arc_key_btn != 0);
+#else
     varc_skin_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_turns, arc_pushed);
+#endif
     pane_end(&arc_pane, cr);
 }
 
-static void toggle_arc(void) {
+#ifdef NORNS_LINUX_DESKTOP
+// M59: the saved rotation of the arc window, its own file next to the grid's (norns.sh sets HOME): one number 0-3, a missing or bad file is 0
+static void arc_rot_path(char *buf, size_t n) {
+    const char *home = getenv("HOME");
+    snprintf(buf, n, "%s/.varc-rotation", home ? home : ".");
+}
+
+static void arc_load_rot(void) {
+    char path[1024];
+    arc_rot_path(path, sizeof path);
+    arc_rot = vgv_load_rot(path);
+    arc_rot_loaded = true;
+}
+
+static void arc_save_rot(void) {
+    char path[1024];
+    arc_rot_path(path, sizeof path);
+    if (vgv_save_rot(path, arc_rot) != 0) {
+        fprintf(stderr, "sdl_bridge: the virtual arc's rotation could not be saved (%s)\n", path);
+    }
+}
+
+// the key of ring n as the program sees it: down while the ring's push (right button or Ctrl-click) or, for ring 1, the key button of the newer arc holds it. one message for each change, never a second down or a
+// second up (the button and the ring's push together are one key)
+static void arc_key_sync(int n) {
+    int ch = arc_key_change(n, arc_pushed, arc_key_btn, (arc_ring_sent >> n) & 1);
+    if (ch < 0) {
+        return;
+    }
+    if (ch) {
+        arc_ring_sent |= 1 << n;
+    } else {
+        arc_ring_sent &= ~(1 << n);
+    }
     if (varc != NULL) {
-        for (int n = 0; n < ARC_RINGS; n++) {
-            if (arc_pushed & (1 << n)) {
-                vgrid_enc_key(varc, n, 0);
+        vgrid_enc_key(varc, n, ch);
+    }
+}
+
+// every key up (the window closes, a share starts or ends): send = false when the device is not plugged into norns (nothing to tell)
+static void arc_release_keys(bool send) {
+    arc_pushed = 0;
+    arc_key_btn = 0;
+    arc_rot_down = 0;
+    if (arc_key_mouse) {
+        arc_key_mouse = 0;
+        SDL_CaptureMouse(SDL_FALSE);
+    }
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (send) {
+            arc_key_sync(n);
+        } else {
+            arc_ring_sent &= ~(1 << n);
+        }
+    }
+}
+
+// ROT: the picture is turned 90 degrees clockwise in the window. nothing else changes (the program keeps its rings and its directions). the window changes shape (the rings stand up at 90 and 270),
+// keeps its place and its scale, and is moved back into the screen if it would leave it (as the grid's ROTATE)
+static void arc_rotate(void) {
+    arc_rot = (arc_rot + 1) & 3;
+    arc_save_rot();
+    if (arc_pane.window != NULL && varc != NULL) {
+        int uw, uh;
+        ARC_UNITS(&uw, &uh);
+        int ww = 1, wh = 1, wx = 0, wy = 0;
+        SDL_GetWindowSize(arc_pane.window, &ww, &wh);
+        SDL_GetWindowPosition(arc_pane.window, &wx, &wy);
+        double k = arc_pane.uw > 0 ? (double)ww / arc_pane.uw : 1.0;
+        if (arc_pane.uh > 0 && (double)wh / arc_pane.uh < k) {
+            k = (double)wh / arc_pane.uh;
+        }
+        SDL_Rect u;
+        if (usable_bounds(&u)) {
+            int room_h = u.h - title_height(arc_pane.window), room_w = u.w;
+            if (uh * k > room_h) {
+                k = (double)room_h / uh;
+            }
+            if (uw * k > room_w) {
+                k = (double)room_w / uw;
             }
         }
+        int nw = (int)(uw * k + 0.5), nh = (int)(uh * k + 0.5);
+        arc_pane.uw = uw;
+        arc_pane.uh = uh;
+        SDL_SetWindowMinimumSize(arc_pane.window, uw / 3, uh / 3);
+        SDL_SetWindowSize(arc_pane.window, nw, nh);
+        if (usable_bounds(&u)) {
+            int top = title_height(arc_pane.window);
+            if (wx + nw > u.x + u.w) {
+                wx = u.x + u.w - nw;
+            }
+            if (wy + nh > u.y + u.h) {
+                wy = u.y + u.h - nh;
+            }
+            if (wx < u.x) {
+                wx = u.x;
+            }
+            if (wy < u.y + top) {
+                wy = u.y + top;
+            }
+            SDL_SetWindowPosition(arc_pane.window, wx, wy);
+        }
+    }
+    arc_redraw();
+}
+#else
+// the Mac: the old loop (ring pushes only)
+static void arc_release_keys(bool send) {
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (send && varc != NULL && (arc_pushed & (1 << n))) {
+            vgrid_enc_key(varc, n, 0);
+        }
+    }
+    arc_pushed = 0;
+}
+#endif
+
+static void toggle_arc(void) {
+    if (varc != NULL) {
+        arc_release_keys(true);
 #ifdef VGRID_SHARE
         if (arc_shared) {
             osc_front_set_share(OSC_FRONT_ARC, 0); // closing the window ends the share
@@ -2353,7 +2503,12 @@ static void toggle_arc(void) {
         return;
     }
     int uw, uh;
-    varc_skin_units(ARC_RINGS, &uw, &uh);
+#ifdef NORNS_LINUX_DESKTOP
+    if (!arc_rot_loaded) {
+        arc_load_rot();
+    }
+#endif
+    ARC_UNITS(&uw, &uh);
     if (pane_open(&arc_pane, "arc", uw, uh) != NULL) {
         arrange_windows();
     }
@@ -2441,6 +2596,15 @@ static Uint32 arc_trail_cb(Uint32 interval, void *param) {
     return interval;
 }
 
+// M59 (CI hook): does any wheel trail now
+static int arc_trail_running(void) {
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (arc_trails[n].active) {
+            return 1;
+        }
+    }
+    return 0;
+}
 static void arc_trail_timer_stop(void) {
     if (arc_trail_timer != 0) {
         SDL_RemoveTimer(arc_trail_timer);
@@ -2514,10 +2678,19 @@ static void arc_trail_tick(void) {
     }
 }
 
+// M59: ARC LEDS and ARC BOX (SYSTEM > LOOK), any thread: packed 0xRRGGBB; the SDL thread takes them when it draws
+void sdl_bridge_arc_look(int lr, int lg, int lb, int br, int bg, int bb) {
+    __atomic_store_n(&arc_look_leds, ((unsigned)(lr & 255) << 16) | ((unsigned)(lg & 255) << 8) | (unsigned)(lb & 255), __ATOMIC_RELEASE);
+    __atomic_store_n(&arc_look_box, ((unsigned)(br & 255) << 16) | ((unsigned)(bg & 255) << 8) | (unsigned)(bb & 255), __ATOMIC_RELEASE);
+    arc_changed(NULL); // a redraw
+}
 void sdl_bridge_arc_trail_config(int step) {
     __atomic_store_n(&arc_trail_step, step < 0 ? 0 : (step >= ARC_TRAIL_STEPS ? ARC_TRAIL_STEPS - 1 : step), __ATOMIC_RELEASE);
 }
 #else
+// the Mac has no trail and no arc look: the Lua calls exist (weaver.cc registers them everywhere) and do nothing
+void sdl_bridge_arc_trail_config(int) {}
+void sdl_bridge_arc_look(int, int, int, int, int, int) {}
 static void arc_trail_stop_ring(int) {}
 static void arc_trail_stop_all(void) {}
 static void arc_trail_note(int, double) {}
@@ -2527,7 +2700,7 @@ static void arc_trail_let_go(int) {}
 static double arc_angle_at(int n, int x, int y, double *dist) {
     double px, py, cx, cy;
     pane_pixels(&arc_pane, x, y, &px, &py);
-    varc_skin_center(&arc_geom, n, &cx, &cy);
+    ARC_CENTER(&arc_geom, n, &cx, &cy);
     *dist = hypot(px - cx, py - cy) / (arc_geom.s > 0 ? arc_geom.s : 1);
     return atan2(py - cy, px - cx);
 }
@@ -2580,12 +2753,8 @@ static void share_begin(int kind, bool plugged) {
         if (varc == NULL) {
             return;
         }
+        arc_release_keys(plugged);
         if (plugged) {
-            for (int n = 0; n < ARC_RINGS; n++) {
-                if (arc_pushed & (1 << n)) {
-                    vgrid_enc_key(varc, n, 0);
-                }
-            }
             const char *path = vgrid_path(varc);
             ON_DEVICE_THREAD(dev_list_remove(DEV_TYPE_MONOME, path));
         }
@@ -2639,11 +2808,7 @@ static void share_end(int kind, bool replug) {
         if (!arc_shared) {
             return;
         }
-        for (int n = 0; n < ARC_RINGS; n++) {
-            if (varc != NULL && (arc_pushed & (1 << n))) {
-                vgrid_enc_key(varc, n, 0);
-            }
-        }
+        arc_release_keys(varc != NULL);
         arc_pushed = 0;
         arc_trail_stop_all(); // M58: the share ends: no wheel trails on into norns
         if (arc_drag >= 0) {
@@ -2705,7 +2870,7 @@ int sdl_bridge_share_open(int kind) {
 static void arc_button(const SDL_MouseButtonEvent *b) {
     double px, py;
     pane_pixels(&arc_pane, b->x, b->y, &px, &py);
-    int n = varc_skin_hit(&arc_geom, px, py);
+    int n = ARC_HIT(&arc_geom, px, py);
 #ifdef NORNS_LINUX_DESKTOP
     if (midimap_armed) {
         // MIDI MAP learn: a click on a ring picks it (nothing turns or is pushed); a click elsewhere in the window ends a pick
@@ -2720,6 +2885,47 @@ static void arc_button(const SDL_MouseButtonEvent *b) {
     }
 #endif
     bool ctrl = (SDL_GetModState() & KMOD_CTRL) != 0;
+#ifdef NORNS_LINUX_DESKTOP
+    // M59: ROT acts when the left button is let go over it (as the grid's), the key button of the newer arc is momentary with the left button and latches with the right one. neither is a press on a
+    // wheel: a trail goes on
+    if (b->button == SDL_BUTTON_LEFT && b->type == SDL_MOUSEBUTTONUP && arc_rot_down) {
+        arc_rot_down = 0;
+        if (varc_flat_hit_rot(&arc_geom, px, py)) {
+            arc_rotate();
+        }
+        return;
+    }
+    if (b->button == SDL_BUTTON_LEFT && b->type == SDL_MOUSEBUTTONUP && arc_key_mouse) {
+        arc_key_mouse = 0;
+        arc_key_btn = arc_btn_left(arc_key_btn, 0);
+        SDL_CaptureMouse(SDL_FALSE);
+        arc_key_sync(0);
+        arc_redraw();
+        return;
+    }
+    if (b->type == SDL_MOUSEBUTTONDOWN && arc_drag < 0) {
+        if (b->button == SDL_BUTTON_LEFT && varc_flat_hit_rot(&arc_geom, px, py)) {
+            arc_rot_down = 1;
+            return;
+        }
+        if (varc_flat_hit_button(&arc_geom, px, py)) {
+            if (b->button == SDL_BUTTON_LEFT) {
+                if (!arc_key_mouse) {
+                    arc_key_mouse = 1;
+                    arc_key_btn = arc_btn_left(arc_key_btn, 1);
+                    SDL_CaptureMouse(SDL_TRUE);
+                }
+            } else if (b->button == SDL_BUTTON_RIGHT) {
+                arc_key_btn = arc_btn_right(arc_key_btn); // the right click: the first holds the key down, the next lets it go
+            } else {
+                return;
+            }
+            arc_key_sync(0);
+            arc_redraw();
+            return;
+        }
+    }
+#endif
     if (b->button == SDL_BUTTON_LEFT && !ctrl) {
         if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && arc_drag < 0) {
             double d;
@@ -2741,20 +2947,41 @@ static void arc_button(const SDL_MouseButtonEvent *b) {
     if (b->type == SDL_MOUSEBUTTONDOWN && n >= 0 && !(arc_pushed & (1 << n))) {
         arc_trail_stop_ring(n); // M58: the push button is a press on the wheel too
         arc_pushed |= 1 << n;
+#ifdef NORNS_LINUX_DESKTOP
+        arc_key_sync(n);
+#else
         vgrid_enc_key(varc, n, 1);
+#endif
         arc_redraw();
     } else if (b->type == SDL_MOUSEBUTTONUP && arc_pushed) {
+#ifdef NORNS_LINUX_DESKTOP
+        arc_pushed = 0;
+        for (int i = 0; i < ARC_RINGS; i++) {
+            arc_key_sync(i);
+        }
+#else
         for (int i = 0; i < ARC_RINGS; i++) {
             if (arc_pushed & (1 << i)) {
                 vgrid_enc_key(varc, i, 0);
             }
         }
         arc_pushed = 0;
+#endif
         arc_redraw();
     }
 }
 
 static void arc_motion(const SDL_MouseMotionEvent *m) {
+#ifdef NORNS_LINUX_DESKTOP
+    // a release of the key button that never came (the system took the mouse away): the key goes up with the first motion without the left button
+    if (arc_key_mouse && !(m->state & SDL_BUTTON_LMASK)) {
+        arc_key_mouse = 0;
+        arc_key_btn = arc_btn_left(arc_key_btn, 0);
+        SDL_CaptureMouse(SDL_FALSE);
+        arc_key_sync(0);
+        arc_redraw();
+    }
+#endif
     if (arc_drag < 0) {
         return;
     }
@@ -2790,7 +3017,7 @@ static void arc_motion(const SDL_MouseMotionEvent *m) {
 static void arc_wheel_at(int mx, int my, double dy, bool flipped) {
     double px, py;
     pane_pixels(&arc_pane, mx, my, &px, &py);
-    int n = varc_skin_hit(&arc_geom, px, py);
+    int n = ARC_HIT(&arc_geom, px, py);
     if (n < 0) {
         return;
     }
@@ -2818,7 +3045,7 @@ static void arc_test_point(int n, double angle, double dist, int *x, int *y) {
     int ww = 1, wh = 1;
     SDL_GetWindowSize(arc_pane.window, &ww, &wh);
     double k = arc_pane.w > 0 && ww > 0 ? (double)arc_pane.w / ww : 1, cx, cy;
-    varc_skin_center(&arc_geom, n, &cx, &cy);
+    ARC_CENTER(&arc_geom, n, &cx, &cy);
     *x = (int)lround((cx + cos(angle) * dist * arc_geom.s) / k);
     *y = (int)lround((cy + sin(angle) * dist * arc_geom.s) / k);
 }
@@ -2900,6 +3127,81 @@ static int arc_test(int what, int n, int value) {
         arc_drag_updown = was;
         return 1;
     }
+    case 8:   // M59: the key button, the left button: value 1 down, 0 up (momentary)
+    case 9: { // the same with the right button: one click (down and up); the first latches the key, the next lets it go
+        double bx, by;
+        varc_flat_button_center(&arc_geom, &bx, &by);
+        int ww = 1;
+        SDL_GetWindowSize(arc_pane.window, &ww, &y);
+        double k = arc_pane.w > 0 && ww > 0 ? (double)arc_pane.w / ww : 1;
+        b.x = (int)lround(bx / k);
+        b.y = (int)lround(by / k);
+        if (what == 8) {
+            b.type = value ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
+            b.button = SDL_BUTTON_LEFT;
+            arc_button(&b);
+        } else {
+            b.button = SDL_BUTTON_RIGHT;
+            b.type = SDL_MOUSEBUTTONDOWN;
+            arc_button(&b);
+            b.type = SDL_MOUSEBUTTONUP;
+            arc_button(&b);
+        }
+        return 1;
+    }
+    case 10: { // the ROT button clicked (press and release)
+        double rx, ry;
+        varc_flat_rot_center(&arc_geom, &rx, &ry);
+        int ww = 1, wh = 1;
+        SDL_GetWindowSize(arc_pane.window, &ww, &wh);
+        double k = arc_pane.w > 0 && ww > 0 ? (double)arc_pane.w / ww : 1;
+        b.x = (int)lround(rx / k);
+        b.y = (int)lround(ry / k);
+        b.button = SDL_BUTTON_LEFT;
+        b.type = SDL_MOUSEBUTTONDOWN;
+        arc_button(&b);
+        b.type = SDL_MOUSEBUTTONUP;
+        arc_button(&b);
+        return 1;
+    }
+    case 11: { // a flick: value degrees clockwise round ring n in steps of 6 degrees six milliseconds apart (a real pointer's time), then the release. a trail (ARC TRAIL) goes on by itself after it
+        double start = -M_PI / 2, step = (value < 0 ? -6.0 : 6.0) * M_PI / 180;
+        int was_ud = arc_drag_updown;
+        arc_drag_updown = 0;
+        arc_test_point(n, start, 40, &x, &y);
+        b.type = SDL_MOUSEBUTTONDOWN;
+        b.button = SDL_BUTTON_LEFT;
+        b.x = x;
+        b.y = y;
+        arc_button(&b);
+        int steps = abs(value) / 6;
+        for (int i = 1; i <= steps; i++) {
+            SDL_MouseMotionEvent m;
+            SDL_zero(m);
+            m.state = SDL_BUTTON_LMASK;
+            arc_test_point(n, start + i * step, 40, &m.x, &m.y);
+            arc_motion(&m);
+            SDL_Delay(6);
+        }
+        b.type = SDL_MOUSEBUTTONUP;
+        arc_button(&b);
+        arc_drag_updown = was_ud;
+        return 1;
+    }
+    case 12: // a press on the wheel with the left button (down and up, no motion): it stops a trail
+        arc_test_point(n, 0, 40, &x, &y);
+        b.button = SDL_BUTTON_LEFT;
+        b.x = x;
+        b.y = y;
+        b.type = SDL_MOUSEBUTTONDOWN;
+        arc_button(&b);
+        b.type = SDL_MOUSEBUTTONUP;
+        arc_button(&b);
+        return 1;
+    case 13: // what the window holds, in the log: the turn of the picture, the key button, the keys told to the program, whether a trail runs
+        fprintf(stderr, "arc test: state rot %d key_btn %d keys_sent %d trailing %d\n", arc_rot, arc_key_btn, arc_ring_sent, arc_trail_running());
+        fflush(stderr);
+        return 1;
     case 4: { // the window's picture, <home>/arc_window_<value>.png (HOME is the norns home of the run)
         const char *home = getenv("HOME");
         if (home == NULL || arc_pane.canvas == NULL) {

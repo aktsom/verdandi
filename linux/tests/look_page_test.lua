@@ -96,7 +96,7 @@ end
 
 -- ---- the rows: both pages, nothing lost ----
 fresh()
-check(names() == "[SCREEN],PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "the lines: " .. names())
+check(names() == "[SCREEN],PRESET,COLOUR,ARC LEDS,ARC BOX,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "the lines: " .. names())
 check(sel() == "ui:PRESET", "the page opens on the first row of SCREEN: " .. sel())
 check(shown("- SCREEN -") and shown("PRESET") and shown("COLOUR"), "the heading SCREEN and its first rows are drawn")
 
@@ -107,7 +107,7 @@ for i = 1, 40 do
   look.enc(2, 1)
 end
 local order = table.concat(seen, " ")
-for _, want in ipairs({"ui:PRESET", "ui:COLOUR", "ui:BRIGHTNESS", "ui:CONTRAST", "ui:SCREENSAVER", "ui:SAVE", "box:STYLE", "box:PIXEL LOOK", "box:PRESET", "box:BOX", "box:KEYS", "box:ENCODERS", "box:BUTTONS", "box:FONT", "box:SAVE"}) do
+for _, want in ipairs({"ui:PRESET", "ui:COLOUR", "ui:ARC LEDS", "ui:ARC BOX", "ui:BRIGHTNESS", "ui:CONTRAST", "ui:SCREENSAVER", "ui:SAVE", "box:STYLE", "box:PIXEL LOOK", "box:PRESET", "box:BOX", "box:KEYS", "box:ENCODERS", "box:BUTTONS", "box:FONT", "box:SAVE"}) do
   check(order:find(want, 1, true) ~= nil, "E2 reaches " .. want)
 end
 check(sel() == "box:SAVE", "E2 stops at the last row (" .. sel() .. ")")
@@ -116,7 +116,7 @@ for i = 1, 40 do back[#back + 1] = sel(); look.enc(2, -1) end
 check(sel() == "ui:PRESET", "E2 up stops at the first row (" .. sel() .. ")")
 check(table.concat(back, " "):find("box:STYLE ui:SAVE", 1, true) ~= nil, "E2 up goes from the first row of THEME to the last of SCREEN")
 -- the heading of the section comes into view with its first row
-for i = 1, 5 do look.enc(2, 1) end -- ui:SAVE
+for i = 1, 7 do look.enc(2, 1) end -- ui:SAVE
 look.enc(2, 1) -- box:STYLE
 look.redraw()
 check(sel() == "box:STYLE" and shown("- THEME -") and shown("STYLE"), "on the first row of THEME its heading is drawn too")
