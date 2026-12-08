@@ -37,4 +37,6 @@ PY
 grep -q 'osc_front/osc_front.cc' windows/cmake/norns-sources.txt && grep -q 'osc_front/osc_front_win.cc' windows/cmake/norns-sources.txt && ok "the OSC front is in the sources of the Windows build" || fail "the OSC front is not in norns-sources.txt"
 grep -q 'define VGRID_SHARE' matron/src/platform/common/vgrid_features.h && grep -q 'NORNS_WINDOWS' matron/src/platform/common/vgrid_features.h && ok "VGRID_SHARE is a feature flag (Windows only)" || fail "no VGRID_SHARE flag"
 grep -q '"share_set"' matron/src/weaver.cc && grep -q '"share_status"' matron/src/weaver.cc && ok "_norns.share_set and share_status are registered" || fail "share_set / share_status are not registered"
+# 0 is a switch off: lua_toboolean(0) is true in Lua (the first CI run, docs/port/m57-share-probe-without.txt)
+sed -n '/^int _share_set/,/^}/p' matron/src/weaver.cc | grep -q 'LUA_TNUMBER' && ok "share_set reads a number as on only when it is not 0" || fail "share_set takes 0 for true (lua_toboolean)"
 exit $bad

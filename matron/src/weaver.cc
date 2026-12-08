@@ -4262,7 +4262,8 @@ int _serialosc_status(lua_State *l) {
  */
 int _share_set(lua_State *l) {
     int kind = (int)luaL_checkinteger(l, 1);
-    int on = lua_toboolean(l, 2) || (lua_isnumber(l, 2) && lua_tointeger(l, 2) != 0);
+    // (a number is on when it is not 0: lua_toboolean would take 0 for true. found by the CI probe of windows-m1 47941130403)
+    int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
     if (kind < 0 || kind >= OSC_FRONT_KINDS) {
         lua_pushinteger(l, 0);
         return 1;

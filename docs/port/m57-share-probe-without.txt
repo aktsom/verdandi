@@ -1,0 +1,22 @@
+# M57: windows-m1 47941130403 on 3a61037 (before the fix): the share probe found that _norns.share_set(kind, 0) turned the switch ON (Lua's 0 is true for lua_toboolean)
+2026-12-07T23:40:51.5962795Z PROBE share-remove FAIL /serialosc/remove arrives when the switch goes off: []
+2026-12-07T23:40:51.5963159Z PROBE share-back FAIL the virtual grid is back in norns' list after SHARE GRID goes off (0)
+2026-12-07T23:40:51.5963627Z PROBE share-list-after FAIL only the arc is announced now: {'m0000001': ('monome 128 (virtual)', 62143), 'm0000002': ('monome arc 4 (virtual)', 62145)}
+2026-12-07T23:40:51.5964365Z PROBE share-close ok closing the arc window ends SHARE ARC: {'grid': 'on', 'arc': 'off', 'grid_open': '1', 'arc_open': '0'}
+2026-12-07T23:40:51.5964969Z PROBE share-port-free FAIL with both switches off port 12002 is closed again (still held)
+2026-12-07T23:40:51.7464279Z NOT FOUND: the share check 'share-remove' (pattern 'PROBE share-remove ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-07T23:40:51.7562434Z NOT FOUND: the share check 'share-back' (pattern 'PROBE share-back ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-07T23:40:51.7661078Z NOT FOUND: the share check 'share-list-after' (pattern 'PROBE share-list-after ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-07T23:40:51.7862284Z NOT FOUND: the share check 'share-port-free' (pattern 'PROBE share-port-free ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-08T01:05:54.2587365Z PROBE share-remove FAIL /serialosc/remove arrives when the switch goes off: []
+2026-12-08T01:05:54.2587745Z PROBE share-back FAIL the virtual grid is back in norns' list after SHARE GRID goes off (0)
+2026-12-08T01:05:54.2588239Z PROBE share-list-after FAIL only the arc is announced now: {'m0000001': ('monome 128 (virtual)', 62143), 'm0000002': ('monome arc 4 (virtual)', 62145)}
+2026-12-08T01:05:54.2588803Z PROBE share-close ok closing the arc window ends SHARE ARC: {'grid': 'on', 'arc': 'off', 'grid_open': '1', 'arc_open': '0'}
+2026-12-08T01:05:54.2589248Z PROBE share-port-free FAIL with both switches off port 12002 is closed again (still held)
+2026-12-08T01:05:54.2596441Z NOT FOUND: the share check 'share-remove' (pattern 'PROBE share-remove ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-08T01:05:54.2597245Z NOT FOUND: the share check 'share-back' (pattern 'PROBE share-back ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-08T01:05:54.2597861Z NOT FOUND: the share check 'share-list-after' (pattern 'PROBE share-list-after ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-08T01:05:54.2599022Z NOT FOUND: the share check 'share-port-free' (pattern 'PROBE share-port-free ok' in /d/a/verdandi/verdandi/m0-out/share/probe.txt)
+2026-12-08T01:06:19.6802749Z not green: m57-check-share: FAIL exit 1
+# the guard test on the old weaver.cc:
+FAIL: share_set takes 0 for true (lua_toboolean)
