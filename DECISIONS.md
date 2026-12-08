@@ -99,7 +99,8 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **What exists now:** the build downloads the files from the MSYS2 archive and its mirror and checks the sha256 of every file; a removal makes the build stop with the name of the file. `PIN_URLS` in `msys2-pin.sh` can name a cache first (nothing else to change).
 - **Recommendation:** do not re-host now. If the archive ever drops a needed file, run the workflow windows-update-pins (it takes the newest and checks everything). Re-hosting only the libraries that already ship in the zip (their licences and the source offer are in the zip) would be a smaller step if wanted.
 
-## M53 C4: SYSTEM > PORTS: the SYSTEM list gets one entry longer (OPEN, needs the owner)
+## M53 C4: SYSTEM > PORTS: the SYSTEM list gets one entry longer (DECIDED: option A, keep PORTS as its own entry, nine entries)
+- **Decided by the owner:** option A. PORTS stays its own SYSTEM entry, right after DEVICES; the list has nine entries. The owner never set a hard limit on the number of entries, only that the menu stays clean and simple. (Options B and C are dropped; nothing to change in `system.lua`.)
 - **Question:** the owner asked for PORTS right after DEVICES and for the SYSTEM list to be "shorter or the same, never longer". The two entries to fold ("grid ports", "midi routes") are in the DEVICES list, so SYSTEM on Linux and Windows goes from 8 to 9 entries and DEVICES (Windows) from 7 to 5.
 - **Done (reversible):** PORTS is in, placed right after DEVICES, as asked. The old entries are out of DEVICES; their pages open from PORTS with K3.
 - **Options:** (A) keep it as built (9 entries). (B) keep SYSTEM at 8 by folding another entry into a page (candidates: RESET and RESTART as one page, or MIDI MAP as a section of PORTS: neither is built). (C) no PORTS in SYSTEM: PORTS as an entry of DEVICES (the SYSTEM list stays at 8; one more tap to get there).
