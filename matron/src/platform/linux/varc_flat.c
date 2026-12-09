@@ -117,11 +117,30 @@ static void ring_units(const varc_flat_geom_t *g, int n, double *x, double *y) {
     *y = cy + dy;
 }
 
+// M60: the distance of the button's centre from the two box edges beside ring 1 (A1). the ring's centre is m from each of those two edges (the margin and half a cell); with the button's centre c from both edges its
+// distance to the ring's centre is sqrt(2) (m - c), and the three gaps (edge, edge, rim of the ring) are equal when sqrt(2) (m - c) - rim - r = c - r
+double varc_flat_btn_inset(void) {
+    double m = VF_PAD + VF_CELL / 2;
+    return (sqrt(2.0) * m - VF_RIM_R) / (1.0 + sqrt(2.0));
+}
+
+// the unrotated box has ring 1 at its left and the button at its bottom left; the button is part of the box, so it is turned with it
 static void button_units(const varc_flat_geom_t *g, double *x, double *y) {
+    double bw0 = g->rings * VF_CELL + 2 * VF_PAD, bh0 = VF_CELL + 2 * VF_PAD, cx, cy, dx, dy;
+    double c = varc_flat_btn_inset();
+    box_centre(g, &cx, &cy);
+    turn(g->rot, -bw0 / 2 + c, bh0 / 2 - c, &dx, &dy);
+    *x = cx + dx;
+    *y = cy + dy;
+}
+
+void varc_flat_box(const varc_flat_geom_t *g, double *x, double *y, double *w, double *h) {
     double bw, bh;
     box_dims(g->rings, g->rot, &bw, &bh);
-    *x = VF_OUT + VF_BTN_INSET;
-    *y = VF_OUT + bh - VF_BTN_INSET;
+    *x = g->ox + VF_OUT * g->s;
+    *y = g->oy + VF_OUT * g->s;
+    *w = bw * g->s;
+    *h = bh * g->s;
 }
 
 static void rot_units(const varc_flat_geom_t *g, double *x, double *y) {

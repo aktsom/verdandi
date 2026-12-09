@@ -1,7 +1,7 @@
 /*
  * arc_trail_test.c (M58, docs/port/phase-m58.md): the trailing wheel of the virtual arc (matron/src/platform/linux/arc_trail.h), time-stepped: the release speed comes from the last 70 ms of the drag, the trail decays
  * smoothly, never overshoots (the distance is at most v0 * tau and the speed never changes sign), ends, runs on the fixed clock whatever the frame rate, is longer for a faster flick and for a higher step, stops
- * at once when the wheel is pressed, each wheel is independent, OFF is nothing, and the whole ticks that go out (the window's accumulator) add up exactly.
+ * at once when the wheel is pressed (M60: and the touch of a controller's encoder is the release and the hold), each wheel is independent, OFF is nothing, and the whole ticks that go out (the window's accumulator) add up exactly.
  */
 #include <math.h>
 #include <stdio.h>
@@ -144,6 +144,40 @@ int main(void) {
         for (double t = 0; t < 0.3; t += 0.005) arc_trail_sample(&a, t, 10);
         arc_trail_release(&a, 0.3, 4);
         CHECK(arc_trail_advance(&a, 0.1, 0) == 0 && !a.active, "setting the trail to OFF ends a running trail");
+    }
+
+    // M60: the touch signal of a controller's encoder is the hand on the wheel (arc_trail_touch). the turns are sampled as they come in; the end of the touch is the release
+    {
+        arc_trail_t tr;
+        double ticks = 0;
+        arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0); // a turn of 2000 ticks/s, the touch is on
+        CHECK(arc_trail_touch(&tr, 0.31, 4, 0) == 1 && tr.active, "touch end: the trail starts at the speed of the last turns (%.0f)", tr.v);
+        CHECK(fabs(tr.v - 2000) < 350, "and it starts at about the speed of the turn (the last sample was 10 ms before the touch ended) (%.0f)", tr.v);
+        for (int i = 0; i < 40; i++) ticks += arc_trail_advance(&tr, 0.005, 4);
+        CHECK(ticks > 100 && tr.active, "it runs on by itself (%.0f ticks in 0.2 s)", ticks);
+        CHECK(arc_trail_touch(&tr, 0.6, 4, 1) == 0 && !tr.active && tr.v == 0, "a new touch stops the trail at once");
+        CHECK(arc_trail_advance(&tr, 0.1, 4) == 0, "and nothing more comes out");
+        arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
+        arc_trail_touch(&tr, 0.31, 4, 0);
+        CHECK(tr.active, "the trail runs again");
+        arc_trail_sample(&tr, 0.35, 3.0);
+        CHECK(!tr.active && arc_trail_advance(&tr, 0.1, 4) == 0, "a new turn stops the trail at once");
+        arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
+        CHECK(arc_trail_touch(&tr, 0.31, 0, 0) == 0 && !tr.active, "OFF: the end of a touch gives no trail");
+        arc_trail_init(&tr);
+        for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
+        CHECK(arc_trail_touch(&tr, 0.7, 4, 0) == 0, "a touch let go after the turn had stopped for 400 ms: no trail");
+        arc_trail_init(&tr);
+        CHECK(arc_trail_touch(&tr, 0.1, 4, 1) == 0 && arc_trail_touch(&tr, 0.2, 4, 0) == 0, "a touch without a turn: no trail");
+        arc_trail_t a, b;
+        arc_trail_init(&a); arc_trail_init(&b);
+        for (double t = 0; t < 0.3; t += 0.01) { arc_trail_sample(&a, t, 20.0); arc_trail_sample(&b, t, -10.0); }
+        arc_trail_touch(&a, 0.31, 4, 0);
+        arc_trail_touch(&b, 0.31, 4, 1);
+        CHECK(a.active && !b.active && a.v > 0, "touch of one encoder starts or stops only its own trail");
     }
 
     printf(fails == 0 ? "arc_trail_test: all passed\n" : "arc_trail_test: %d failed\n", fails);

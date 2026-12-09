@@ -107,3 +107,13 @@ static inline double arc_trail_advance(arc_trail_t *tr, double elapsed, int step
     }
     return out;
 }
+
+// M60: the touch signal of a controller's encoder (a Push 2's touch notes) is the hand on the wheel: down = 1 the touch begins (a running trail stops at once, no history), down = 0 it ends and is the release of
+// arc_trail_release (the speed of the last ARC_TRAIL_WINDOW seconds of turns that were sampled). returns 1 if a trail runs. a new turn is arc_trail_sample, which also ends a trail
+static inline int arc_trail_touch(arc_trail_t *tr, double now, int step, int down) {
+    if (down) {
+        arc_trail_stop(tr);
+        return 0;
+    }
+    return arc_trail_release(tr, now, step);
+}

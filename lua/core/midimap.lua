@@ -108,6 +108,8 @@ local function push_arc_config()
   end
 end
 
+S.on_save = push_arc_config -- M60: any saved change goes to the arc window at once (see midimap_settings.lua, M.save)
+
 local function push_menu()
   if _norns.midi_actions_menu then _norns.midi_actions_menu(S.state.actions_on == true) end
 end
@@ -800,8 +802,35 @@ function M.entry_controls_mapped()
   return false
 end
 
+-- M60: the TOUCH of an encoder is the hand on the wheel, and what ends it is the "let go" of the trail (ARC TRAIL): an Ableton Push 2 sends a note on (velocity 127) when an encoder is touched and a note off (or a note on
+-- with velocity 0) when it is let go, one note for each of its eight track encoders: note 0 to 7 for the encoders that turn as CC 71 to 78 (Ableton's Push 2 MIDI documentation; not tried on the owner's Push 2 yet, see
+-- HARDWARE-CHECKLIST.md). there is nothing to set: an A1 to A4 row that is a CC from 71 to 78 has its touch note at once, on the device and channel of the row. the tempo, swing and master encoders (CC 14, 15, 79) have
+-- touch notes of their own (10, 9, 8) but the arc rows are the track encoders in the PUSH 2 preset, so those are not looked at
+local PUSH_TOUCH_CC_FIRST, PUSH_TOUCH_CC_LAST = 71, 78
+
+--- the touch note of the encoder that a mapping turns (nil: the mapping is not a Push 2 track encoder)
+function M.touch_note(c)
+  if c ~= nil and c.type == "cc" and type(c.num) == "number" and c.num >= PUSH_TOUCH_CC_FIRST and c.num <= PUSH_TOUCH_CC_LAST then
+    return c.num - PUSH_TOUCH_CC_FIRST
+  end
+  return nil
+end
+
+local function arc_touch(d, kind, ch, d1, d2)
+  if (kind ~= 0x90 and kind ~= 0x80) or _norns.arc_touch == nil then return end
+  for _, id in ipairs(M.ALL_IDS) do
+    if is_arc(id) then
+      local c = S.state.ctl[id]
+      if M.touch_note(c) == d1 and matches(c, d, ch) then
+        _norns.arc_touch(number_of(id), (kind == 0x90 and d2 > 0) and 1 or 0)
+      end
+    end
+  end
+end
+
 local function act(d, kind, ch, d1, d2, in_entry)
   if not in_entry then act_actions(d, kind, ch, d1, d2) end
+  if not in_entry then arc_touch(d, kind, ch, d1, d2) end
   local pm = norns ~= nil and norns.pmap ~= nil and norns.pmap.rev or nil
   local params_wins = S.state.on_clash == "params"
   for _, id in ipairs(M.ALL_IDS) do

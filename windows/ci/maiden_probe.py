@@ -397,8 +397,9 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         # the console answers in a fraction of a second to a second, a LONGEST trail is over in about two: so nothing here is timed from Python. what happens mid-trail is one console line (a flick, a busy wait of 0.25 s in Lua, then the press),
         # and the shape of the trail is read from 0.2 s buckets that the script itself fills
         WAIT = "do local t = os.clock() while os.clock() - t < 0.25 do end end "
-        def flick(ring=1, deg=90, then_=""):
-            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} ARCP.b = {} ARCP.t0 = nil _norns.arc_trail_config(4) _norns.arc_test(11, %d, %d) " % (ring, deg) + ((WAIT + then_ + " ") if then_ else "") + "print('VT_FL sent')\n", "VT_FL sent", 10)
+        def flick(ring=1, deg=90, then_="", cfg=True):
+            # cfg False: the setting is whatever the menu's path left (M60: ARC TRAIL changed while running)
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} ARCP.b = {} ARCP.t0 = nil " + ("_norns.arc_trail_config(4) " if cfg else "") + "_norns.arc_test(11, %d, %d) " % (ring, deg) + ((WAIT + then_ + " ") if then_ else "") + "print('VT_FL sent')\n", "VT_FL sent", 10)
         def buckets():
             ok, tail = run("local t = {} for i = 1, 15 do t[i] = ARCP.b[i] or 0 end print('VT_BK ' .. table.concat(t, ','))\n", "VT_BK", 10)
             m = re.search(r"VT_BK (-?\d+(?:,-?\d+){14})", tail)
@@ -447,6 +448,67 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
             if ok and "VT_BACK2 1 port 1" in tail:
                 back = True; break
             time.sleep(1)
+        # M60 (docs/port/phase-m60.md): ARC TRAIL changed while norns runs reaches the window at once. the owner found it was read only at the start: the menu saved it and the window kept the old step until the next MIDI message or
+        # a restart. here the setting is changed the way the menu's page does (the settings module) and nothing else tells the window: OFF gives a flick without a trail, LONGEST one with
+        SET = "local S = require('core/midimap_settings') S.set_arc_trail('%s') print('VT_SET sent')\n"
+        run(SET % "off", "VT_SET sent", 10)
+        time.sleep(1.0)
+        flick(cfg=False)
+        time.sleep(3.0)
+        off_sum, _k = sums()
+        run(SET % "longest", "VT_SET sent", 10)
+        time.sleep(1.0)
+        flick(cfg=False)
+        time.sleep(4.0)
+        on_sum, _k = sums()
+        result("arc-trail-live-off", off_sum is not None and off_sum[0] > 40 and off_sum[0] < 100, "ARC TRAIL set to OFF while running: a flick has no trail (%s ticks, the drag alone is about 64)" % (off_sum and off_sum[0]))
+        result("arc-trail-live-on", off_sum is not None and on_sum is not None and on_sum[0] > off_sum[0] + 150, "ARC TRAIL set to LONGEST while running: the next flick trails (%s ticks against %s)" % (on_sum and on_sum[0], off_sum and off_sum[0]))
+        # the Push 2's touch notes. the A1 mapping of the PUSH 2 preset is CC 75, whose touch note is 4: a note on is the hand on the wheel, a note off lets it go and the trail runs as after the mouse. the messages are the ones
+        # lua/core/midimap.lua gets from midi.lua; the turns come 7 ms apart (a busy wait in Lua, as the Push 2 sends them), through the gain of A1 and the same arc_turn path as a mapped encoder
+        run("BW = function(s) local t = os.clock() while os.clock() - t < s do end end PUSHD = {name = 'Ableton Push 2 Live Port', id = 77, port = 77} local mm = require('core/midimap') mm.enabled = true require('core/midimap_settings').select_preset('PUSH 2') print('VT_PS sent')\n", "VT_PS sent", 10)
+        def push_gesture(then_="", turns=15, touch_off=True):
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, %d do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end " % turns
+                + ("mm.event(PUSHD, {0x80, 4, 0}) " if touch_off else "") + then_ + " print('VT_PG sent')\n", "VT_PG sent", 15)
+        run(SET % "off", "VT_SET sent", 10)
+        time.sleep(1.0)
+        push_gesture(WAIT)
+        time.sleep(3.0)
+        poff, _k = sums()
+        run(SET % "longest", "VT_SET sent", 10)
+        time.sleep(1.0)
+        push_gesture()
+        time.sleep(4.0)
+        pbk = buckets()
+        pon, _k = sums()
+        pdiffs = pbk[1:] if pbk else []
+        result("arc-push-trail-off", poff is not None and poff[0] > 100, "Push 2 encoder with ARC TRAIL OFF: the turns arrive (%s ticks) and the touch ending gives no trail (the drag alone)" % (poff and poff[0]))
+        result("arc-push-trail-runs", poff is not None and pon is not None and pon[0] > poff[0] + 150, "Push 2 encoder, touch off at LONGEST: the ring goes on by itself (%s ticks against %s with OFF)" % (pon and pon[0], poff and poff[0]))
+        result("arc-push-trail-fades", pbk is not None and sum(pbk[1:]) > 150 and all(pdiffs[i + 1] <= pdiffs[i] + 25 for i in range(len(pdiffs) - 1)) and all(d >= 0 for d in pdiffs) and pbk[-1] == 0 and pbk[-2] == 0, "and it fades and stops by itself: %r ticks in 0.2 s steps" % (pbk,))
+        # a new touch stops it at once
+        push_gesture(WAIT + "mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0x80, 4, 0})")
+        time.sleep(1.5)
+        a1, _k = sums()
+        time.sleep(2.0)
+        b1, _k = sums()
+        result("arc-push-trail-stop-touch", pon is not None and a1 is not None and b1 is not None and a1[0] == b1[0] and pon[0] - a1[0] >= 100, "a new touch 0.25 s into the trail stops it: %s ticks (the whole trail made %s), nothing after (%s)" % (a1 and a1[0], pon and pon[0], b1 and b1[0]))
+        # a new turn stops it at once
+        push_gesture(WAIT + "mm.event(PUSHD, {0xB0, 75, 1})")
+        time.sleep(1.5)
+        a2, _k = sums()
+        time.sleep(2.0)
+        b2, _k = sums()
+        result("arc-push-trail-stop-turn", pon is not None and a2 is not None and b2 is not None and a2[0] == b2[0] and pon[0] - a2[0] >= 100, "a new turn 0.25 s into the trail stops it: %s ticks (the whole trail made %s), nothing after (%s)" % (a2 and a2[0], pon and pon[0], b2 and b2[0]))
+        # the touch of another encoder does not stop it, and without a touch the turns stop dead as before
+        push_gesture(WAIT + "mm.event(PUSHD, {0x90, 5, 127}) mm.event(PUSHD, {0x80, 5, 0})")
+        time.sleep(4.0)
+        c1, _k = sums()
+        result("arc-push-trail-other-touch", pon is not None and c1 is not None and c1[0] >= 0.8 * pon[0], "the touch of another encoder (note 5, A2) leaves A1's trail alone: %s ticks (the control had %s)" % (c1 and c1[0], pon and pon[0]))
+        push_gesture(touch_off=False)
+        time.sleep(3.0)
+        d1, _k = sums()
+        result("arc-push-no-touch-end", poff is not None and d1 is not None and d1[0] <= poff[0] * 1.15 + 20, "turns with no touch ending give no trail (%s ticks, the drag alone made %s)" % (d1 and d1[0], poff and poff[0]))
+        run(SET % "off", "VT_SET sent", 10)
+        run("require('core/midimap_settings').select_preset('NONE') print('VT_PN sent')\n", "VT_PN sent", 10)
         # the key button through the norns path: the left button is momentary, the right one latches
         run("ARCP.keys = {} _norns.arc_test(8, 1, 1) _norns.arc_test(8, 1, 0) print('VT_K sent')\n", "VT_K sent", 10)
         time.sleep(1.5)

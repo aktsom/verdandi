@@ -125,3 +125,10 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - ARC LEDS and ARC BOX are rows of the SCREEN section of LOOK, right under COLOUR (not in THEME, which saves box.conf), saved in ui.conf, not part of a SAVEd screen preset.
 - ROT cycles 0, 90, 180, 270 with one button (as the grid's), its own file `.varc-rotation`. The key button stays in the box's bottom left corner on the screen at every rotation.
 - Found while testing: M58 left the Mac build without a definition of `sdl_bridge_arc_trail_config` (the Lua binding is registered in every build); fixed with stubs.
+
+## M60: arc window fixes, ARC TRAIL live, trail for Push 2 encoders (decided by the owner's task; details chosen by me)
+- The key button is 26 across and part of the box: it turns with it and sits next to ring 1 (A1) with three equal gaps (to the two box edges and to ring 1's rim, 12.24 units each). Reversible: `VF_BTN_R` and the formula in `varc_flat_btn_inset`.
+- Cause of "ARC TRAIL only at start-up": the settings were handed to the window only by the next MIDI message. Fixed with a hook on `S.save`; ARC DRAG and the arc keys' acceleration had the same fault and are fixed by it.
+- The Push 2 trail needs no new UI: an A1 to A4 row that is a CC from 71 to 78 has its touch note `CC - 71` (Push 2 manual, not checked on hardware). Other controllers' touch signals are not handled; if the owner wants one, the least cluttered way would be a single "TOUCH NOTE" line in the A1 to A4 detail view (not built; asking first).
+- The trail starts only from the end of a touch that was turning in the last 70 ms; never from "steps stopped arriving".
+

@@ -1,0 +1,10 @@
+FAIL rot 0: the gaps to the two box edges (15.000000, 15.000000) and to ring 1's rim (3.509668) are equal
+FAIL rot 1: the gaps to the two box edges (15.000000, 15.000000) and to ring 1's rim (460.751769) are equal
+FAIL rot 1: the button is beside ring 1
+FAIL rot 1: the button is in the box's bottom left corner (the one next to ring 1)
+FAIL rot 2: the gaps to the two box edges (15.000000, 15.000000) and to ring 1's rim (460.751769) are equal
+FAIL rot 2: the button is beside ring 1
+FAIL rot 2: the button is in the box's bottom left corner (the one next to ring 1)
+FAIL rot 3: the gaps to the two box edges (15.000000, 15.000000) and to ring 1's rim (3.509668) are equal
+FAIL rot 3: the button is in the box's bottom left corner (the one next to ring 1)
+9 failures

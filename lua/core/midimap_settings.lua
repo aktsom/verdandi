@@ -531,6 +531,9 @@ end
 --- write midimap.conf (through a temporary file, so that a crash never leaves half of it)
 function M.save()
   M.version = M.version + 1
+  -- M60: the settings the arc window keeps (ARC TRAIL, ARC DRAG, the arc keys' acceleration) reach it at once: before, they were handed over when the next MIDI message came in or at the next start,
+  -- so a change in the menu was saved and did nothing until then. the layer (midimap.lua) sets this to the function that hands them over
+  if M.on_save then pcall(M.on_save) end
   local tmp = M.PATH .. ".tmp"
   local f = io.open(tmp, "w")
   if f == nil then

@@ -47,6 +47,7 @@ extern void sdl_bridge_destroy_window(SDL_Window *window);
 #endif
 #define SDL_BRIDGE_SHOW_ENC_DRAW 12 // (internal) the timer of the throttled knob redraw (platform/common/redraw_throttle.h)
 #define SDL_BRIDGE_SHOW_ARC_DRAW 14 // (internal, Linux and Windows) the same for the arc window
+#define SDL_BRIDGE_SHOW_ARC_TOUCH 18 // M60 (Linux and Windows): n = ring 1-4, value = 1 the touch of its encoder begins (the trail stops), 0 it ends (the trail starts if it moves)
 #define SDL_BRIDGE_SHOW_OUT 5  // n = the output level's place on its scale x 1000, value = muted
 extern void sdl_bridge_show_control(int kind, int n, int value);
 
@@ -124,6 +125,8 @@ extern void sdl_bridge_arc_keys_ramp(int ramp);
 extern void sdl_bridge_arc_drag_config(int updown);
 // any thread: the step of ARC TRAIL, 0 (off) to 4 (longest), platform/linux/arc_trail.h (Linux and Windows)
 extern void sdl_bridge_arc_trail_config(int step);
+// M60: a controller's touch of an encoder that drives ring n (1-4) begins (down 1) or ends (down 0): the trail of a let-go encoder (any thread; 0 if the arc window is not open)
+extern int sdl_bridge_arc_touch(int n, int down);
 // any thread (M59): the lit colour of the arc window's LEDs and the colour of its box, each r, g, b 0-255 (SYSTEM > LOOK: ARC LEDS, ARC BOX); nothing on the Mac
 extern void sdl_bridge_arc_look(int led_r, int led_g, int led_b, int box_r, int box_g, int box_b);
 // any thread: a text entry is open (1) or not (0): the arc window takes no key while it is

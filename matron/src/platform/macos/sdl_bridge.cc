@@ -812,6 +812,15 @@ int sdl_bridge_arc_turn(int n, int ticks) {
     return 1;
 }
 
+// M60: the touch signal of an encoder that drives a ring through MIDI MAP (a Push 2's touch notes): the end of the touch is the "let go" of a wheel, the trail then runs as it does after the mouse
+int sdl_bridge_arc_touch(int n, int down) {
+    if (!arc_open_flag) {
+        return 0;
+    }
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_ARC_TOUCH, n, down);
+    return 1;
+}
+
 void sdl_bridge_arc_keys_block(int blocked) {
     arc_keys_set_blocked(blocked);
 }
@@ -2670,6 +2679,27 @@ static void arc_trail_let_go(int n) {
     }
 }
 
+// M60: the touch of the encoder that drives ring n begins (the wheel is held again: no trail) or ends (the wheel is let go: the trail starts if it moves, as after the mouse)
+static void arc_trail_touched(int n, bool down) {
+    arc_trail_setup();
+    if (arc_trail_touch(&arc_trails[n], arc_seconds(), arc_trail_step, down ? 1 : 0) && arc_trail_timer == 0) {
+        arc_trail_last = SDL_GetPerformanceCounter();
+        arc_trail_timer = SDL_AddTimer(5, arc_trail_cb, NULL);
+    }
+}
+
+// M60: a turn from outside the window (a mapped encoder) reaches ring n: a trail that runs on it stops (the hand is on the knob again), and the turn is noted for the speed of the next release
+static void arc_trail_turn_in(int n, double ticks) {
+    if (n < 0 || n >= ARC_RINGS) {
+        return;
+    }
+    arc_trail_setup();
+    if (arc_trails[n].active) {
+        arc_trail_stop(&arc_trails[n]);
+    }
+    arc_trail_note(n, ticks);
+}
+
 // event 31: the clock ticked. the real time since the last tick (at most 0.1 s: after a stall the trail does not jump) is run in fixed steps
 static void arc_trail_tick(void) {
     __atomic_store_n(&arc_trail_pending, 0, __ATOMIC_RELEASE);
@@ -2711,6 +2741,11 @@ void sdl_bridge_arc_trail_config(int step) {
 // the Mac has no trail and no arc look: the Lua calls exist (weaver.cc registers them everywhere) and do nothing
 void sdl_bridge_arc_trail_config(int) {}
 void sdl_bridge_arc_look(int, int, int, int, int, int) {}
+int sdl_bridge_arc_touch(int, int) {
+    return 0;
+}
+static void arc_trail_turn_in(int, double) {}
+static void arc_trail_touched(int, bool) {}
 static void arc_trail_stop_ring(int) {}
 static void arc_trail_stop_all(void) {}
 static void arc_trail_note(int, double) {}
@@ -5023,8 +5058,16 @@ static void handle_show(int kind, int n, int value) {
     if (kind == SDL_BRIDGE_SHOW_ARC_TURN) {
         if (varc != NULL && n >= 1 && n <= ARC_RINGS) {
             arc_event_sent = enc_last_timestamp; // when the turn was pushed (the time stamp SDL put on its event), for the report
+            // M60: a turn that comes in (a mapped encoder) ends a trail that was running on the ring and is noted for the speed of its release (the trail itself comes out through arc_turn below this, not through here)
+            arc_trail_turn_in(n - 1, value);
             arc_turn(n - 1, value);
             arc_event_sent = 0;
+        }
+        return;
+    }
+    if (kind == SDL_BRIDGE_SHOW_ARC_TOUCH) {
+        if (varc != NULL && n >= 1 && n <= ARC_RINGS) {
+            arc_trail_touched(n - 1, value != 0);
         }
         return;
     }

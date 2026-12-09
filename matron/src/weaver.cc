@@ -444,6 +444,7 @@ static int _test_quit(lua_State *l);
 static int _arc_keys_config(lua_State *l);
 static int _arc_drag_config(lua_State *l);
 static int _arc_trail_config(lua_State *l);
+static int _arc_touch(lua_State *l);
 static int _arc_look(lua_State *l);
 static int _arc_keys_block(lua_State *l);
 static int _midimap_show(lua_State *l);
@@ -892,6 +893,7 @@ void w_init(void) {
 #endif
     lua_register_norns("arc_keys_config", &_arc_keys_config);
     lua_register_norns("arc_drag_config", &_arc_drag_config);
+    lua_register_norns("arc_touch", &_arc_touch); // M60: the touch of a mapped encoder begins or ends (the trail of a let-go encoder)
     lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
     lua_register_norns("arc_look", &_arc_look); // M59: ARC LEDS and ARC BOX
     lua_register_norns("arc_keys_block", &_arc_keys_block);
@@ -4738,6 +4740,18 @@ int _arc_look(lua_State *l) {
  * @function arc_trail_config
  * @tparam integer step 0 off, 1 short, 2 medium, 3 long, 4 longest
  */
+/***
+ * Linux and Windows desktop (M60): the touch of an encoder that drives a ring of the arc through MIDI MAP (a Push 2's touch notes) begins or ends. its end is the "let go" of a wheel: the trail starts as it does after the mouse
+ * @function arc_touch
+ * @tparam integer n ring 1 to 4
+ * @tparam integer down 1 the touch begins (a trail on the ring stops), 0 it ends
+ * @treturn boolean true if the arc window is open and the message was handed over
+ */
+int _arc_touch(lua_State *l) {
+    lua_pushboolean(l, sdl_bridge_arc_touch((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2)) != 0);
+    return 1;
+}
+
 int _arc_trail_config(lua_State *l) {
     sdl_bridge_arc_trail_config((int)luaL_checkinteger(l, 1));
     return 0;

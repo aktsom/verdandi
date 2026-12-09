@@ -28,8 +28,9 @@ extern "C" {
 #define VF_PAD 14.0      // the box's margin round the cells
 #define VF_CORNER 10.0   // the box's corner radius
 #define VF_OUT 10.0      // the window's margin round the box
-#define VF_BTN_R 15.0    // the key button, about 30 across
-#define VF_BTN_INSET 30.0 // its centre's distance from the box's left and bottom edge
+#define VF_BTN_R 13.0    // the key button, 26 across (M60: was 30)
+// M60: the key button sits in the box's corner next to ring 1 (A1) and turns with the box. its centre's distance from the two box edges there is VF_BTN_INSET, worked out so that the gap to each of the two
+// edges and the gap to the rim of ring 1 are the same (see varc_flat_btn_inset in varc_flat.c)
 #define VF_ROT_W 88.0    // the ROT button (as the grid's: 88 x 26)
 #define VF_ROT_H 26.0
 #define VF_ROT_GAP 6.0   // between the box and the ROT button
@@ -56,6 +57,10 @@ extern void varc_flat_geom(int w, int h, int rings, int rot, varc_flat_geom_t *g
 
 // the ring under device pixel x/y, -1 if none
 extern int varc_flat_hit(const varc_flat_geom_t *g, double x, double y);
+// M60: the box (the rounded rectangle) in device pixels
+extern void varc_flat_box(const varc_flat_geom_t *g, double *x, double *y, double *w, double *h);
+// M60: the distance from the key button's centre to the two box edges beside it and to ring 1 (in units), and the three gaps, for the layout test
+extern double varc_flat_btn_inset(void);
 // 1 when the key button is under x/y
 extern int varc_flat_hit_button(const varc_flat_geom_t *g, double x, double y);
 // 1 when the ROT button is under x/y

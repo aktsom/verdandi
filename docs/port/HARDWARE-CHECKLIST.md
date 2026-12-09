@@ -1065,3 +1065,10 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] ROT: 0, 90, 180, 270; the window turns and resizes, the button stays in the box's bottom left corner, a script and the turn directions are the same at every angle; the angle is still there after a restart.
 - [ ] The trail: flick a wheel, release, it goes on and fades; a press on the wheel stops it at once (left and right button); closing the window stops it; SHARE ARC on or off stops it. If langl still goes on after a press, the script keeps its own speed (tell me what you see).
 - [ ] SHARE ARC with a real Max device: does the button arrive as /enc/key 0 z as the real 2025 arc sends it? (This is my assumption.) Does a real 2025 arc's button report the same way?
+
+## M60: arc window fixes, ARC TRAIL live, Push 2 trail (owner, by hand)
+- [ ] The key button at all four ROT angles: it is next to the A1 ring, turns with the box, and the gap to the two box edges and to the ring looks even.
+- [ ] ARC TRAIL changed in MIDI MAP while Verdandi runs (OFF, then LONGEST, without a restart): the next flick of the virtual arc follows the new step.
+- [ ] Push 2: does a touch of an encoder send a note on and a note off (notes 0 to 7 for the eight track encoders)? With MIDI MAP > WATCH or any MIDI monitor on the Push 2 in the mode you use. If it does not, say what it sends.
+- [ ] Push 2 trail: A1 to A4 on CC 75 to 78 (the PUSH 2 preset): turn an encoder quickly and let go: the ring goes on and fades; touching it again, or turning it, stops it at once; with ARC TRAIL OFF it stops dead as before. Is the touch release time (a lift after a pause) what you expect?
+

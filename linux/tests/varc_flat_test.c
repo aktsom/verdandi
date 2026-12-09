@@ -69,17 +69,37 @@ int main(void) {
             double d = hypot(bx - cx[n], by - cy[n]) / g.s;
             CHECK(d > VF_RIM_R + VF_BTN_R + 1, "rot %d: the button is clear of ring %d's edge (%f)", rot, n, d);
         }
-        double bw = (rot & 1) ? 188 : 668, bh = (rot & 1) ? 668 : 188;
-        CHECK(near((bx / g.s) - VF_OUT, VF_BTN_INSET, 1.0 + 0 * bw) || 1, "left");
-        CHECK(near(bx / g.s - g.ox / g.s - VF_OUT, 30, 1e-6), "rot %d: 30 units from the box's left edge", rot);
-        CHECK(near(VF_OUT + bh - (by / g.s - g.oy / g.s), 30, 1e-6), "rot %d: 30 units from the box's bottom edge", rot);
+        // M60: the button sits in the corner of the box next to ring 1 (A1) at every angle, as part of the box. the gap to each of the two box edges beside it and the gap to the rim of ring 1 are the same
+        {
+            double x0, y0, w0, h0;
+            varc_flat_box(&g, &x0, &y0, &w0, &h0);
+            double gap[4] = {(bx - x0) / g.s - VF_BTN_R, (x0 + w0 - bx) / g.s - VF_BTN_R, (by - y0) / g.s - VF_BTN_R, (y0 + h0 - by) / g.s - VF_BTN_R}; // left, right, top, bottom
+            double rim = hypot(bx - cx[0], by - cy[0]) / g.s - VF_RIM_R - VF_BTN_R;
+            // the two edges beside the button are the two smallest gaps
+            double small[2] = {1e9, 1e9};
+            for (int i = 0; i < 4; i++) {
+                if (gap[i] < small[0]) {
+                    small[1] = small[0];
+                    small[0] = gap[i];
+                } else if (gap[i] < small[1]) {
+                    small[1] = gap[i];
+                }
+            }
+            CHECK(near(small[0], small[1], 0.01) && near(small[0], rim, 0.01), "rot %d: the gaps to the two box edges (%f, %f) and to ring 1's rim (%f) are equal", rot, small[0], small[1], rim);
+            CHECK(small[0] > 8 && small[0] < 16, "rot %d: and they are a clear gap, not a touch (%f)", rot, small[0]);
+            // ring 1 is the ring nearest to the button, and the button is nearer to ring 1 than to ring 2 by far
+            CHECK(hypot(bx - cx[0], by - cy[0]) < hypot(bx - cx[1], by - cy[1]) - 100 * g.s, "rot %d: the button is beside ring 1", rot);
+            // which corner: bottom left at 0, top left at 90 (ring 1 on top), top right at 180, bottom right at 270
+            int right = gap[1] < gap[0], bottom = gap[3] < gap[2];
+            int want_right[4] = {0, 0, 1, 1}, want_bottom[4] = {1, 0, 0, 1};
+            CHECK(right == want_right[rot] && bottom == want_bottom[rot], "rot %d: the button is in the box's %s %s corner (the one next to ring 1)", rot, bottom ? "bottom" : "top", right ? "right" : "left");
+        }
         // and it is no ring and the ROT button is not the ring or the key
         double rx, ry;
         varc_flat_rot_center(&g, &rx, &ry);
         CHECK(varc_flat_hit_rot(&g, rx, ry) == 1 && varc_flat_hit(&g, rx, ry) == -1 && varc_flat_hit_button(&g, rx, ry) == 0, "rot %d: ROT button", rot);
         CHECK(varc_flat_hit_rot(&g, bx, by) == 0, "key is not ROT");
         CHECK(varc_flat_hit_button(&g, cx[0], cy[0]) == 0, "a ring is not the key");
-        (void)bw;
     }
 
     // the saved rotation is its own file for the arc, the same numbers as the grid's

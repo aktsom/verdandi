@@ -294,12 +294,20 @@ check(page.rows()[19] == "ARC DRAG", "row 19 is ARC DRAG"); eq(S.state.arc_drag,
 page.pos = 19; page.redraw(); check(drawn("ARC DRAG") and drawn("UP/DOWN"), "UP/DOWN shown")
 turn(3, -1); eq(S.state.arc_drag, "circle", "E3 down is round the ring"); check(drawn("CIRCLE"), "shown"); turn(3, 1); eq(S.state.arc_drag, "updown", "E3 up is up and down")
 press(3); eq(S.state.arc_drag, "circle", "K3 toggles"); press(3); eq(S.state.arc_drag, "updown", "and back")
+-- M60: what the page changes reaches the arc window at once (before, only the next MIDI message or the next start did): the step that the window was last told
+local told = {}
+_norns.arc_trail_config = function(st) told.trail = st end
+_norns.arc_drag_config = function(m) told.drag = m end
 -- ARC TRAIL (M58): the trailing wheel of the arc window: OFF by default, K3 goes round the steps, E3 up is longer, it is saved and sent to the window
 fresh()
 check(page.rows()[20] == "ARC TRAIL", "row 20 is ARC TRAIL"); eq(S.state.arc_trail, "off", "off by default")
 page.pos = 20; page.redraw(); check(drawn("ARC TRAIL") and drawn("OFF"), "OFF shown")
 turn(3, 1); eq(S.state.arc_trail, "short", "E3 up: short"); check(drawn("SHORT"), "shown"); for _ = 1, 6 do turn(3, 1) end; eq(S.state.arc_trail, "longest", "E3 up: the longest step is the end"); turn(3, -1); eq(S.state.arc_trail, "long", "E3 down: shorter")
 for _ = 1, 6 do turn(3, -1) end; eq(S.state.arc_trail, "off", "E3 down: off at the end")
+turn(3, 1); eq(told.trail, 1, "M60: E3 on the page: SHORT reaches the window at once (no MIDI message in between)"); turn(3, 1); eq(told.trail, 2, "MEDIUM at once"); for _ = 1, 4 do turn(3, 1) end; eq(told.trail, 4, "LONGEST at once")
+turn(3, -1); eq(told.trail, 3, "E3 down: LONG at once"); for _ = 1, 6 do turn(3, -1) end; eq(told.trail, 0, "OFF at once"); eq(S.state.arc_trail, "off", "(and the page agrees)")
+press(3); eq(told.trail, 1, "M60: K3 on the row: the window is told at once"); press(3); press(3); press(3); press(3); eq(told.trail, 0, "and round to OFF")
+page.pos = 19; turn(3, -1); eq(told.drag, 0, "M60: ARC DRAG on the page reaches the window at once (circle)"); turn(3, 1); eq(told.drag, 1, "and up and down"); page.pos = 20
 press(3); eq(S.state.arc_trail, "short", "K3 goes to the next step"); press(3); press(3); press(3); eq(S.state.arc_trail, "longest", "K3 on through the steps"); press(3); eq(S.state.arc_trail, "off", "and round to OFF")
 -- a typed CC that another control uses: the question
 fresh()

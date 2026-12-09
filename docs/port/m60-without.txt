@@ -1,0 +1,17 @@
+FAIL ARC TRAIL saved: the window is told the step at once: got false, wanted true
+FAIL OFF: told at once: got false, wanted true
+FAIL SHORT: told at once: got false, wanted true
+FAIL ARC DRAG saved: told at once (circle): got false, wanted true
+FAIL ARC DRAG: told at once (up and down): got false, wanted true
+FAIL the arc keys' acceleration: told at once: got false, wanted true
+FAIL and off: got false, wanted true
+FAIL every arc setting is handed over together: 
+FAIL a preset change is handed over
+lua5.3: linux/tests/arc_touch_test.lua:106: attempt to call a nil value (field 'touch_note')
+stack traceback:
+	linux/tests/arc_touch_test.lua:106: in main chunk
+	[C]: in ?
+FAIL M60: E3 on the page: SHORT reaches the window at once (no MIDI message in between): got 0, wanted 1
+FAIL MEDIUM at once: got 0, wanted 2
+FAIL LONGEST at once: got 0, wanted 4
+FAIL E3 down: LONG at once: got 0, wanted 3

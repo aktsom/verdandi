@@ -863,3 +863,7 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 
 ## M59: the arc window redesign, colour rows, key button, ROT, end-to-end trail test
 - Built and tested here (`phase-m59.md`): `varc_flat.c` (flat look, 4 rotations), ARC LEDS / ARC BOX rows, key button (left momentary, right latch, key 1), ROT with its own saved file, test hooks and CI probes for the trail (stop on press, close, SHARE ARC on and off), the button and ROT (norns path and SHARE ARC), a Linux Xvfb probe. Not shown: real screens, a real arc's button message, the Mac build (unchanged paths). Nothing tagged; stage 2 not started.
+
+## M60: arc window fixes, ARC TRAIL live, trail for Push 2 encoders
+- Built and tested here (`phase-m60.md`): button beside ring 1 at every angle (26 units, equal gaps, geometry test), the live ARC TRAIL / ARC DRAG / accel (cause: handed over only by the next MIDI message), the touch-driven trail (Push 2 touch notes 0 to 7 for CC 71 to 78, no new UI). Not shown: a real Push 2 (does it send the touch notes in the owner's mode?), the feel of the trail on a real encoder (HARDWARE-CHECKLIST). Stage 2 not started.
+

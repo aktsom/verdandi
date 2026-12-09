@@ -13,7 +13,7 @@ Branch `linux-port`. The Mac keeps `varc_skin.c` (the silver plate): the new win
 Code: `lua/core/ui_settings.lua` (settings, `apply_arc`, `preview_arc`, `set_arc`), `lua/core/menu/ui.lua` (the `COLOURS` table: every colour row works through it).
 
 ## 3. The key button
-- A round button, 30 units across, in the box's bottom left corner (centre 30 units from the box's left and bottom edge: clear of ring 1's edge by 19 units, and of every ring in every rotation). The box colour 15% lighter, a rim 34% lighter and a soft highlight; pressed: darker, no highlight, a rim in the LED colour and an inner shadow. A latched button looks the same as a pressed one.
+- (M60 changed this: 26 units across, in the corner next to ring 1 at every angle, see phase-m60.md) A round button, 30 units across, in the box's bottom left corner (centre 30 units from the box's left and bottom edge: clear of ring 1's edge by 19 units, and of every ring in every rotation). The box colour 15% lighter, a rim 34% lighter and a soft highlight; pressed: darker, no highlight, a rim in the LED colour and an inner shadow. A latched button looks the same as a pressed one.
 - Momentary with the left mouse button (down when pressed, up when released, wherever the pointer is: the mouse is captured while it is held); a right click latches (first click: key down, next: key up).
 - It is **key 1 of the program**: the same message as ring 1's own push (the right click on ring 1), because the newer arc has one button. Both can be down: the key is down while either holds it, one down and one up per change (`arc_button.h`, tested).
 - A press on the button, and on ROT, does not touch a trail; only a press on a wheel does.
