@@ -579,20 +579,29 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         # M62: ARC KEY. a MIDI button is the arc's round button (key 1): a CC above 0 or a note on is down, 0 or a note off is up. HOLD: down while held. LATCH: each press toggles, the release is ignored. the messages go through the real
         # layer (core/midimap.lua), _norns.arc_key, the window's key button and the key to the script; the window tells what it holds in the log (arc_test 13: key_btn bit 4 is the mapped button, 2 the right click's latch, 1 the left button)
         AKS = "PADD = {name = 'Test Pad', id = 78, port = 78} local mm = require('core/midimap') local S = require('core/midimap_settings') mm.enabled = true S.assign('ak', '%s', %d, 'ANY') S.set('ak', 'mode', '%s') mm.changed() "
-        def ak_states(n):
+        def ak_all():
             try:
                 found = re.findall(r"key_btn (\d+) keys_sent (\d+)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
             except Exception:
                 found = []
-            return [(int(a), int(b)) for a, b in found[-n:]]
+            return [(int(a), int(b)) for a, b in found]
+        def ak_states(n, before):
+            # the log is written in chunks: wait until the n new lines are there (up to 10 s) before taking them
+            for _ in range(20):
+                allv = ak_all()
+                if len(allv) >= before + n:
+                    break
+                time.sleep(0.5)
+            return allv[before:before + n]
         def ak_case(kind, num, mode, body, marks):
             D = "mm.event(PADD, {0xB0, %d, 127}) " % num if kind == "cc" else "mm.event(PADD, {0x90, %d, 100}) " % num
             U = "mm.event(PADD, {0xB0, %d, 0}) " % num if kind == "cc" else "mm.event(PADD, {0x80, %d, 0}) " % num
             line = body.replace("D", D).replace("U", U).replace("M", "_norns.arc_test(13, 1, 0) ").replace("R", "_norns.arc_test(9, 1, 0) ")
+            before = len(ak_all())
             run("ARCP.keys = {} " + AKS % (kind, num, mode) + line + "print('VT_AK sent')\n", "VT_AK sent", 15)
             time.sleep(1.5)
             _s, kk = sums()
-            return kk, ak_states(marks)
+            return kk, ak_states(marks, before)
         kk, st = ak_case("cc", 40, "hold", "D M U M", 2)
         result("arc-key-map-hold", kk == "1:1 1:0" and st == [(4, 1), (0, 0)], "ARC KEY on a CC, HOLD: key 1 down while the device button is held, up at the release: keys [%s], the window held %r" % (kk, st))
         kk, st = ak_case("note", 36, "hold", "D M U M", 2)
@@ -604,7 +613,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         kk, st = ak_case("cc", 40, "latch", "D M U M R M D M U M R M", 6)
         result("arc-key-map-latch-with-mouse", kk == "1:1 1:0" and st == [(4, 1), (4, 1), (6, 1), (2, 1), (2, 1), (0, 0)], "ARC KEY latched, then the right click latches too, the next device press clears its own latch, the next right click the mouse's: keys [%s], the window held %r" % (kk, st))
         run("ARCP.keys = {} " + AKS % ("cc", 40, "hold") + "print('VT_AK sent')\n", "VT_AK sent", 15)
-        flick(then_="mm.event(PADD, {0xB0, 40, 127}) mm.event(PADD, {0xB0, 40, 0})")
+        flick(then_="local mm = require('core/midimap') mm.event(PADD, {0xB0, 40, 127}) mm.event(PADD, {0xB0, 40, 0})")
         time.sleep(4.0)
         b, kk = sums()
         result("arc-key-map-trail", b is not None and b[0] >= control - 40 and "1:1 1:0" in kk, "a mapped press on the key leaves a trail alone: %s ticks in all (the control had %s), keys [%s]" % (b and b[0], control, kk))
