@@ -2354,15 +2354,35 @@ static void arc_rot_path(char *buf, size_t n) {
 static void arc_load_rot(void) {
     char path[1024];
     arc_rot_path(path, sizeof path);
-    arc_rot = vgv_load_rot(path);
+    // (the same file format as the grid's vgv_load_rot, written out here: vgrid_view.h is only part of the build with VGRID_WINDOW, the arc window is not)
+    arc_rot = 0;
+    FILE *f = fopen(path, "r");
+    if (f) {
+        char buf[64];
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        fclose(f);
+        buf[n] = '\0';
+        char *end = NULL;
+        long v = strtol(buf, &end, 10);
+        while (end != buf && (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n')) {
+            end++;
+        }
+        if (end != buf && v >= 0 && v <= 3 && *end == '\0') {
+            arc_rot = (int)v;
+        }
+    }
     arc_rot_loaded = true;
 }
 
 static void arc_save_rot(void) {
     char path[1024];
     arc_rot_path(path, sizeof path);
-    if (vgv_save_rot(path, arc_rot) != 0) {
+    FILE *f = fopen(path, "w");
+    if (!f || fprintf(f, "%d\n", arc_rot & 3) < 0) {
         fprintf(stderr, "sdl_bridge: the virtual arc's rotation could not be saved (%s)\n", path);
+    }
+    if (f) {
+        fclose(f);
     }
 }
 
