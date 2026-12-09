@@ -154,7 +154,7 @@ for _, platform in ipairs({"linux", "windows"}) do
   local page, S, ui = page_for(platform)
   local tag = platform .. " page: "
   local rows = table.concat(page.rows(), ",")
-  eq(rows, "PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE", tag .. "the SCREENSAVER row is after CONTRAST")
+  eq(rows, "PRESET,COLOUR,ARC LEDS,ARC BOX,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE", tag .. "the SCREENSAVER row is after CONTRAST")
   page.pos = row_of(page, "SCREENSAVER")
   local shown = {}
   screen = setmetatable({}, {__index = function() return function() return 0 end end})
@@ -178,7 +178,7 @@ for _, platform in ipairs({"linux", "windows"}) do
   check(started[36] == nil, tag .. "and the timer stops")
   -- the row at the end of a scroll: every row of the page draws without an error
   for i = 1, #page.rows() do page.pos = i; page.redraw() end
-  check(#page.rows() == 6, tag .. "six rows (seven with DELETE: the page scrolls like before)")
+  check(#page.rows() == 8, tag .. "eight rows (M59 added the two arc rows; nine with DELETE: the page scrolls like before)")
 end
 do
   local page = page_for("macos")
