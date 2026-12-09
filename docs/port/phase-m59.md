@@ -32,3 +32,9 @@ Results are in the report (CI). What the probes found: see "Findings" below.
 
 ## Not tested here
 The look on a real screen at the owner's scale, the feel of the button and of ROT, a real arc's button message, the Mac build (unchanged paths only). All in `HARDWARE-CHECKLIST.md`.
+
+## What the first CI run of the Windows probes found (fbcf8638)
+
+- The trail checks failed for a reason in the probes, not in the window. A trail at LONGEST is over in about two seconds, but one console round trip on the CI machine takes from a fraction of a second to a second, so the probe sampled after the trail had already ended (332 ticks every time) and could not tell a stopped trail from a finished one. The probes now time nothing from Python: the flick, a 0.25 s wait inside Lua and the press (or the window close, or SHARE ARC switching) are one console line, and the shape of the trail is read from 0.2 s buckets that the probe script fills itself.
+- `arc-rot-same-events` expected 60 to 68 ticks on ring 2, but the TRAIL setting left on by the flick tests made the same drag carry a trail (427 ticks at every angle, the same at all four). The events were equal; the expectation was wrong. The probe turns the trail off before that part.
+- The arc probe ran past the 200 s the program was told to live (`arc-error`: connection refused at the last close and reopen). The run is now 330 s.

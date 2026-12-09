@@ -765,9 +765,9 @@ run_arc_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 330 "$APP/Verdandi$EXE" --headless --exit-after=200 --home="$(native "$H")"
+        timeout -k 10 460 "$APP/Verdandi$EXE" --headless --exit-after=330 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=200 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=330 --home="$(native "$H")"
     fi
     unset VERDANDI_TEST_HOOKS
     wait "$probe_pid" 2> /dev/null
