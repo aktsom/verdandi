@@ -72,5 +72,19 @@ check(free_count() == 30, "load_stop gives the watchdog's metro back (" .. free_
 Script.load(good_b); _norns.report.did_engine_load()
 Script.load(good_a); _norns.report.did_engine_load()
 check(free_count() == 30, "after two loads one after the other all 30 are free (" .. free_count() .. ")")
+-- M62: a script that is loaded or unloaded stops every wheel trail of the arc window (ARC TRAIL 64 never ends by itself: it must not run on into the next script). the call is made on every clear, an error in it never stops the load
+local trail_stops = 0
+_norns.arc_trail_stop = function() trail_stops = trail_stops + 1 end
+Script.load(good_b); _norns.report.did_engine_load()
+check(trail_stops >= 1, "loading a script stops the trails (" .. trail_stops .. ")")
+trail_stops = 0
+Script.clear()
+check(trail_stops == 1, "unloading a script (clear) stops the trails once (" .. trail_stops .. ")")
+_norns.arc_trail_stop = function() error("boom") end
+Script.load(good_a); _norns.report.did_engine_load()
+check(INIT_LOG[#INIT_LOG] == "a", "an error in the stop does not stop the load")
+_norns.arc_trail_stop = nil
+Script.load(good_b); _norns.report.did_engine_load()
+check(INIT_LOG[#INIT_LOG] == "b", "a build without the call (the Mac in older builds) loads as before")
 if fails == 0 then real_print("metro_watchdog: passed") else real_print("metro_watchdog: " .. fails .. " failures") end
 os.exit(fails == 0 and 0 or 1)

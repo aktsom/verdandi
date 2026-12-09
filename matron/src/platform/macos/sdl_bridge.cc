@@ -821,6 +821,24 @@ int sdl_bridge_arc_touch(int n, int down) {
     return 1;
 }
 
+// M62: every trail stops (a script is loaded or unloaded)
+int sdl_bridge_arc_trail_stop(void) {
+    if (!arc_open_flag) {
+        return 0;
+    }
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_ARC_TRAIL_STOP, 0, 0);
+    return 1;
+}
+
+// M62: the mapped MIDI button of the arc's round key (MIDI MAP > ARC KEY): op ARC_MAP_UP, ARC_MAP_DOWN or ARC_MAP_TOGGLE
+int sdl_bridge_arc_key(int op) {
+    if (!arc_open_flag) {
+        return 0;
+    }
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_ARC_KEY, 0, op);
+    return 1;
+}
+
 void sdl_bridge_arc_keys_block(int blocked) {
     arc_keys_set_blocked(blocked);
 }
@@ -2595,6 +2613,7 @@ static void arc_turn(int n, double ticks) {
 // 4 longest) comes from Lua (sdl_bridge_arc_trail_config); the fixed 200 Hz clock is an SDL timer that pushes event 31 while any wheel trails
 static arc_trail_t arc_trails[ARC_RINGS];
 static int arc_trail_step = 0;
+static int arc_trail_tau_us = 0; // the time constant of the number, microseconds (from Lua)
 static bool arc_trail_inited = false;
 static SDL_TimerID arc_trail_timer = 0;
 static int arc_trail_pending = 0;
@@ -2714,7 +2733,7 @@ static void arc_trail_tick(void) {
         if (!arc_trails[n].active) {
             continue;
         }
-        double k = varc != NULL ? arc_trail_advance(&arc_trails[n], elapsed, arc_trail_step) : 0;
+        double k = varc != NULL ? arc_trail_advance(&arc_trails[n], elapsed, __atomic_load_n(&arc_trail_step, __ATOMIC_ACQUIRE), (double)__atomic_load_n(&arc_trail_tau_us, __ATOMIC_ACQUIRE) / 1e6) : 0;
         if (varc == NULL) {
             arc_trail_stop(&arc_trails[n]);
         }
@@ -2734,12 +2753,19 @@ void sdl_bridge_arc_look(int lr, int lg, int lb, int br, int bg, int bb) {
     __atomic_store_n(&arc_look_box, ((unsigned)(br & 255) << 16) | ((unsigned)(bg & 255) << 8) | (unsigned)(bb & 255), __ATOMIC_RELEASE);
     arc_changed(NULL); // a redraw
 }
-void sdl_bridge_arc_trail_config(int step) {
+void sdl_bridge_arc_trail_config(int step, int tau_us) {
+    __atomic_store_n(&arc_trail_tau_us, tau_us < 0 ? 0 : tau_us, __ATOMIC_RELEASE);
     __atomic_store_n(&arc_trail_step, step < 0 ? 0 : (step >= ARC_TRAIL_STEPS ? ARC_TRAIL_STEPS - 1 : step), __ATOMIC_RELEASE);
 }
 #else
 // the Mac has no trail and no arc look: the Lua calls exist (weaver.cc registers them everywhere) and do nothing
-void sdl_bridge_arc_trail_config(int) {}
+void sdl_bridge_arc_trail_config(int, int) {}
+int sdl_bridge_arc_trail_stop(void) {
+    return 0;
+}
+int sdl_bridge_arc_key(int) {
+    return 0;
+}
 void sdl_bridge_arc_look(int, int, int, int, int, int) {}
 int sdl_bridge_arc_touch(int, int) {
     return 0;
@@ -5065,6 +5091,21 @@ static void handle_show(int kind, int n, int value) {
         }
         return;
     }
+#ifdef NORNS_LINUX_DESKTOP
+    if (kind == SDL_BRIDGE_SHOW_ARC_TRAIL_STOP) {
+        arc_trail_stop_all();
+        return;
+    }
+    if (kind == SDL_BRIDGE_SHOW_ARC_KEY) {
+        // M62: the key is down while the mouse (left, right latch) or the mapped button holds it: the bits of arc_key_btn (arc_button.h); the key change goes out once. A press on the key never touches a trail
+        if (varc != NULL) {
+            arc_key_btn = arc_btn_map(arc_key_btn, value);
+            arc_key_sync(0);
+            arc_redraw();
+        }
+        return;
+    }
+#endif
     if (kind == SDL_BRIDGE_SHOW_ARC_TOUCH) {
         if (varc != NULL && n >= 1 && n <= ARC_RINGS) {
             arc_trail_touched(n - 1, value != 0);

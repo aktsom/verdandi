@@ -1,0 +1,51 @@
+== arc_key
+lua5.3: linux/tests/arc_key_test.lua:99: attempt to index a nil value (local 'c')
+stack traceback:
+	linux/tests/arc_key_test.lua:99: in main chunk
+	[C]: in ?
+== arc_gain
+FAIL saved and read back: 64: got off, wanted 64
+FAIL set 0
+FAIL saved and read back: 0: got off, wanted 0
+FAIL saved as arc_trail=5
+FAIL and OFF as arc_trail=off
+FAIL arc_trail=40 in a file: got off, wanted 40
+FAIL arc_trail=64 in a file: got off, wanted 64
+FAIL the old medium is read as 13: got medium, wanted 13
+lua5.3: linux/tests/arc_gain_test.lua:167: attempt to call a nil value (field 'trail_tau')
+stack traceback:
+	linux/tests/arc_gain_test.lua:167: in main chunk
+	[C]: in ?
+== arc_touch
+FAIL ARC TRAIL saved: the window is told the step at once: got false, wanted true
+FAIL OFF: told at once: got false, wanted true
+FAIL 1: told at once: got false, wanted true
+FAIL every arc setting is handed over together: 
+FAIL no window function: the setting is still saved: got off, wanted 23
+FAIL a failing hand-over does not stop the save: got off, wanted 1
+arc_touch_test: 6 failed
+== midimap_settings
+FAIL the controls: six, four arc encoders and ARC KEY: got e1,e2,e3,k1,k2,k3,a1,a2,a3,a4, wanted e1,e2,e3,k1,k2,k3,a1,a2,a3,a4,ak
+== metro_watchdog
+FAIL loading a script stops the trails (0)
+FAIL unloading a script (clear) stops the trails once (0)
+metro_watchdog: 2 failures
+== midimap_page
+FAIL shown
+FAIL K3 toggles too: got params, wanted both
+FAIL SAVE AS
+FAIL K3 opens the name entry
+lua5.3: linux/tests/midimap_page_test.lua:232: attempt to index a nil value (local 'entry')
+stack traceback:
+	linux/tests/midimap_page_test.lua:232: in main chunk
+	[C]: in ?
+== arc_trail (C)
+linux/tests/arc_trail_test.c:16:23: error: 'ARC_TRAIL_FREE' undeclared (first use in this function); did you mean 'ARC_TRAIL_TAU'?
+linux/tests/arc_trail_test.c:39:20: error: too many arguments to function 'arc_trail_advance'
+linux/tests/arc_trail_test.c:125:43: error: 'ARC_TRAIL_FREE' undeclared (first use in this function); did you mean 'ARC_TRAIL_TAU'?
+linux/tests/arc_trail_test.c:127:50: error: too many arguments to function 'arc_trail_advance'
+== arc_button (C)
+linux/tests/arc_button_test.c:74:13: error: 'ARC_MAP_DOWN' undeclared (first use in this function)
+linux/tests/arc_button_test.c:74:36: error: 'ARC_MAP_UP' undeclared (first use in this function)
+linux/tests/arc_button_test.c:80:13: error: 'ARC_MAP_TOGGLE' undeclared (first use in this function)
+linux/tests/arc_button_test.c:81:49: error: 'ARC_BTN_MAP' undeclared (first use in this function); did you mean 'ARC_BTN_LATCH'?

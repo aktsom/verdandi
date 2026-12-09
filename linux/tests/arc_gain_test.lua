@@ -91,7 +91,7 @@ end
 fresh()
 local st = S.load()
 for _, id in ipairs({"a1", "a2", "a3", "a4"}) do eq(st.ctl[id].gain, 16, id .. " default gain") end
-eq(st.arc_trail, "off", "ARC TRAIL is off by default")
+eq(st.arc_trail, 0, "ARC TRAIL is off (0) by default")
 S.set("a1", "num", 76)
 local text = slurp("/home/we/midimap.conf")
 check(text:find("gain_scale=2", 1, true), "saved with gain_scale=2")
@@ -144,36 +144,71 @@ check(new and new.arcs and new.arcs.a1.gain == 8, "a preset with gain_scale=2 is
 local b = S.preset_by_name("PUSH 2")
 if b and b.arcs then for _, id in ipairs({"a1", "a2", "a3", "a4"}) do eq(b.arcs[id].gain, 29, "the built-in PUSH 2 preset: " .. id .. " is the old 3 on the new scale (29)") end end
 
--- ---- ARC TRAIL: the setting
+-- ---- ARC TRAIL (M62): OFF and the numbers 1 to 64
 fresh()
 S.load()
-eq(S.state.arc_trail, "off", "off")
-for _, v in ipairs({"short", "medium", "long", "longest", "off"}) do
+eq(S.state.arc_trail, 0, "off")
+for _, v in ipairs({1, 2, 13, 32, 63, 64, 0}) do
   check(S.set_arc_trail(v), "set " .. v)
   eq(S.load().arc_trail, v, "saved and read back: " .. v)
 end
-local ok = S.set_arc_trail("forever")
-check(ok == false, "an unknown step is refused")
+check(S.set_arc_trail(5) and slurp("/home/we/midimap.conf"):find("arc_trail=5\n", 1, true), "saved as arc_trail=5")
+check(S.set_arc_trail(0) and slurp("/home/we/midimap.conf"):find("arc_trail=off\n", 1, true), "and OFF as arc_trail=off")
+for _, bad in ipairs({"forever", 65, -1, 2.5, "0x10", ""}) do check(S.set_arc_trail(bad) == false, "refused: " .. tostring(bad)) end
+-- a text number as typed in a file
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=40\n"); eq(S.load().arc_trail, 40, "arc_trail=40 in a file")
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=64\n"); eq(S.load().arc_trail, 64, "arc_trail=64 in a file")
+-- the old names (M58) become the numbers of nearly the same time constant, OFF stays OFF
+local OLD_TAU = {short = 0.035, medium = 0.09, long = 0.20, longest = 0.40}
+local NEWN = {short = 1, medium = 13, long = 23, longest = 31}
+for name, n in pairs(NEWN) do
+  put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=" .. name .. "\n")
+  eq(S.load().arc_trail, n, "the old " .. name .. " is read as " .. n)
+  local t = S.trail_tau(n)
+  check(math.abs(t / OLD_TAU[name] - 1) < 0.04, name .. ": the same time constant within 4% (" .. t .. " against " .. OLD_TAU[name] .. ")")
+end
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=off\n"); eq(S.load().arc_trail, 0, "off stays off")
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=SHORT\n"); eq(S.load().arc_trail, 1, "an old name in capitals")
+-- the old file is written again with the number the next time anything is saved
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=long\n"); S.load(); S.set("a1", "num", 76)
+check(slurp("/home/we/midimap.conf"):find("arc_trail=23\n", 1, true), "an old file is written with arc_trail=23 at the next save")
 put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=sideways\n")
 logs = {}
-eq(S.load().arc_trail, "off", "a damaged value is off"); check(#logs >= 1, "and logged")
+eq(S.load().arc_trail, 0, "a damaged value is off"); check(#logs >= 1, "and logged")
+put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\narc_trail=65\n"); logs = {}; eq(S.load().arc_trail, 0, "65 is damaged: off"); check(#logs >= 1, "and logged")
 put("/home/we/midimap.conf", "verdandi-midimap=1\ngain_scale=2\n")
-eq(S.load().arc_trail, "off", "a file without the line: off")
+eq(S.load().arc_trail, 0, "a file without the line: off")
 
--- ---- the step reaches the window
+-- ---- the scale: each number a longer trail than the one below, even steps of feel (the same ratio), 1 = 0.035 s, 63 = TRAIL_TAU_MAX, 64 and 0 have none
+eq(S.trail_tau(0), 0, "OFF has no time constant"); eq(S.trail_tau(64), 0, "64 has none (no friction)")
+check(math.abs(S.trail_tau(1) - 0.035) < 1e-9, "1 is 0.035 s"); check(math.abs(S.trail_tau(63) - S.TRAIL_TAU_MAX) < 1e-9, "63 is TRAIL_TAU_MAX")
+local ratio = S.trail_tau(2) / S.trail_tau(1)
+for n = 2, 63 do
+  check(S.trail_tau(n) > S.trail_tau(n - 1), "each number is longer than the one below: " .. n)
+  check(math.abs(S.trail_tau(n) / S.trail_tau(n - 1) - ratio) < 1e-9, "the same ratio each step: " .. n)
+end
+check(S.trail_tau(63) * math.log(6000 / 6) > 20, "a hard flick at 63 lasts tens of seconds (" .. S.trail_tau(63) * math.log(6000 / 6) .. ")")
+check(S.trail_tau(32) > S.trail_tau(1) * 5 and S.trail_tau(32) < S.trail_tau(63) / 5, "32 is in the middle in feel")
+-- the info text: plain words, every number has one
+eq(S.trail_info(0), "OFF: NO TRAIL", "OFF info"); eq(S.trail_info(64), "64: NO FRICTION, UNTIL TOUCHED", "64 info")
+eq(S.trail_info(1), "1: A FLICK STOPS IN 0.2 S", "1 info"); eq(S.trail_info(63), "63: A FLICK STOPS IN 31 S", "63 info")
+for n = 1, 64 do check(#S.trail_info(n) <= 32, "the info text is short: " .. n) end
+
+-- ---- the number reaches the window, with its time constant
 _norns = {}
-local sent = {}
-_norns.arc_trail_config = function(n) sent[#sent + 1] = n end
+local sent, taus = {}, {}
+_norns.arc_trail_config = function(n, tau) sent[#sent + 1] = n; taus[#taus + 1] = tau end
 _norns.arc_drag_config = function() end
 _norns.arc_keys_config = function() end
 _norns.midi_actions_menu = function() end
 _norns.midi = {}
 local ok2, mm = pcall(require, 'core/midimap')
 if ok2 and type(mm) == "table" and mm.load then
-  fresh(); S.load(); S.set_arc_trail("long")
+  fresh(); S.load(); S.set_arc_trail(23)
   pcall(mm.load)
-  check(sent[#sent] == 3, "long is step 3 in the window: " .. tostring(sent[#sent]))
-  S.set_arc_trail("off"); pcall(mm.changed)
+  check(sent[#sent] == 23, "23 in the window: " .. tostring(sent[#sent])); eq(taus[#taus], math.floor(S.trail_tau(23) * 1e6 + 0.5), "with its time constant in microseconds")
+  S.set_arc_trail(64); pcall(mm.changed); check(sent[#sent] == 64 and taus[#taus] == 0, "64: no friction, no time constant")
+  S.set_arc_trail(0); pcall(mm.changed)
   check(sent[#sent] == 0, "off is 0: " .. tostring(sent[#sent]))
 end
 

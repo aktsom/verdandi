@@ -399,7 +399,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         WAIT = "do local t = os.clock() while os.clock() - t < 0.25 do end end "
         def flick(ring=1, deg=90, then_="", cfg=True):
             # cfg False: the setting is whatever the menu's path left (M60: ARC TRAIL changed while running)
-            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} ARCP.b = {} ARCP.t0 = nil " + ("_norns.arc_trail_config(4) " if cfg else "") + "_norns.arc_test(11, %d, %d) " % (ring, deg) + ((WAIT + then_ + " ") if then_ else "") + "print('VT_FL sent')\n", "VT_FL sent", 10)
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.keys = {} ARCP.b = {} ARCP.t0 = nil " + ("_norns.arc_trail_config(31, 386156) " if cfg else "") + "_norns.arc_test(11, %d, %d) " % (ring, deg) + ((WAIT + then_ + " ") if then_ else "") + "print('VT_FL sent')\n", "VT_FL sent", 10)
         def buckets():
             ok, tail = run("local t = {} for i = 1, 15 do t[i] = ARCP.b[i] or 0 end print('VT_BK ' .. table.concat(t, ','))\n", "VT_BK", 10)
             m = re.search(r"VT_BK (-?\d+(?:,-?\d+){14})", tail)
@@ -507,6 +507,108 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         time.sleep(3.0)
         d1, _k = sums()
         result("arc-push-no-touch-end", poff is not None and d1 is not None and d1[0] <= poff[0] * 1.15 + 20, "turns with no touch ending give no trail (%s ticks, the drag alone made %s)" % (d1 and d1[0], poff and poff[0]))
+        # M62 (docs/port/phase-m62.md): ARC TRAIL as numbers. 1 is the shortest (0.035 s), 64 has no friction: the wheel turns until it is touched, turned, the window is closed, SHARE ARC changes or a script is loaded. the number
+        # is set the way the menu's page does (S.set_arc_trail), the window gets it and its time constant at once
+        run(SET % "1", "VT_SET sent", 10)
+        time.sleep(1.0)
+        flick(cfg=False)
+        time.sleep(3.0)
+        n1, _k = sums()
+        run(SET % "31", "VT_SET sent", 10)
+        time.sleep(1.0)
+        flick(cfg=False)
+        time.sleep(4.0)
+        n31, _k = sums()
+        result("arc-trail-num1", n1 is not None and n31 is not None and n1[0] < 64 + 60 and n31[0] > n1[0] + 100, "number 1 trails shortly (%s ticks, 64 of them the drag), number 31 much longer (%s)" % (n1 and n1[0], n31 and n31[0]))
+        run(SET % "64", "VT_SET sent", 10)
+        time.sleep(1.0)
+        flick(cfg=False)
+        time.sleep(4.5)
+        bk64 = buckets()
+        s64a, _k = sums()
+        time.sleep(2.0)
+        s64b, _k = sums()
+        result("arc-trail-num64-runs", bk64 is not None and s64a is not None and s64b is not None and all(b > 0 for b in bk64[1:]) and bk64[-1] >= 0.8 * bk64[2] and s64b[0] > s64a[0] + 50, "number 64: no friction, 6.5 s after the release the wheel still turns at its speed: %r ticks in 0.2 s steps, %s then %s ticks" % (bk64, s64a and s64a[0], s64b and s64b[0]))
+        def stopped(name, what, a_delay=1.5):
+            time.sleep(a_delay)
+            a, _k = sums()
+            time.sleep(2.0)
+            b, _k = sums()
+            result(name, a is not None and b is not None and a[0] == b[0], "number 64, %s: the wheel stops (%s ticks, then %s 2 s later)" % (what, a and a[0], b and b[0]))
+        run("_norns.arc_test(12, 1, 0) print('VT_ST sent')\n", "VT_ST sent", 10)
+        stopped("arc-trail64-stop-left", "a left click on the ring", 1.0)
+        flick(cfg=False)
+        time.sleep(2.0)
+        run("_norns.arc_test(3, 1, 1) _norns.arc_test(3, 1, 0) print('VT_ST sent')\n", "VT_ST sent", 10)
+        stopped("arc-trail64-stop-right", "a right click on the ring", 1.0)
+        push_gesture()
+        time.sleep(2.0)
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        stopped("arc-trail64-stop-touch", "a new touch of the Push 2 encoder", 1.0)
+        push_gesture()
+        time.sleep(2.0)
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0xB0, 75, 1}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        stopped("arc-trail64-stop-turn", "a new turn of the Push 2 encoder", 1.0)
+        flick(cfg=False)
+        time.sleep(2.0)
+        run("_norns.window_action('arc') print('VT_ST sent')\n", "VT_ST sent", 10)
+        time.sleep(1.5)
+        a64, _k = sums()
+        run("_norns.window_action('arc') print('VT_OP sent')\n", "VT_OP sent", 10)
+        for _ in range(15):
+            ok, tail = run("local n = 0 local port for _, d in pairs(arc.devices) do n = n + 1 port = d.port end print('VT_BACK3 ' .. n .. ' port ' .. tostring(port))\n", "VT_BACK3", 8)
+            if ok and "VT_BACK3 1 port 1" in tail:
+                break
+            time.sleep(1)
+        time.sleep(3.0)
+        b64, _k = sums()
+        result("arc-trail64-stop-close", a64 is not None and b64 is not None and a64[0] == b64[0], "number 64, the window closed and opened again: the wheel stays stopped (%s then %s ticks)" % (a64 and a64[0], b64 and b64[0]))
+        flick(cfg=False)
+        time.sleep(1.5)
+        run("norns.script.load('/home/we/dust/code/arcprobe/arcprobe.lua') print('VT_LD sent')\n", "VT_LD sent", 20)
+        ready = False
+        for _ in range(30):
+            ok, tail = run("print('VT_READY ' .. tostring(ARCP and ARCP.ready) .. ' ' .. tostring(ARCP and ARCP.name))\n", "VT_READY", 8)
+            if ok and "VT_READY true" in tail:
+                ready = True; break
+            time.sleep(1)
+        time.sleep(3.0)
+        sc, _k = sums()
+        result("arc-trail64-stop-script", ready and sc == [0, 0, 0, 0], "number 64, a script loaded: the new script gets no turn from the old trail (ready %s, sums %s)" % (ready, sc))
+        run(SET % "off", "VT_SET sent", 10)
+        # M62: ARC KEY. a MIDI button is the arc's round button (key 1): a CC above 0 or a note on is down, 0 or a note off is up. HOLD: down while held. LATCH: each press toggles, the release is ignored. the messages go through the real
+        # layer (core/midimap.lua), _norns.arc_key, the window's key button and the key to the script; the window tells what it holds in the log (arc_test 13: key_btn bit 4 is the mapped button, 2 the right click's latch, 1 the left button)
+        AKS = "PADD = {name = 'Test Pad', id = 78, port = 78} local mm = require('core/midimap') local S = require('core/midimap_settings') mm.enabled = true S.assign('ak', '%s', %d, 'ANY') S.set('ak', 'mode', '%s') mm.changed() "
+        def ak_states(n):
+            try:
+                found = re.findall(r"key_btn (\d+) keys_sent (\d+)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
+            except Exception:
+                found = []
+            return [(int(a), int(b)) for a, b in found[-n:]]
+        def ak_case(kind, num, mode, body, marks):
+            D = "mm.event(PADD, {0xB0, %d, 127}) " % num if kind == "cc" else "mm.event(PADD, {0x90, %d, 100}) " % num
+            U = "mm.event(PADD, {0xB0, %d, 0}) " % num if kind == "cc" else "mm.event(PADD, {0x80, %d, 0}) " % num
+            line = body.replace("D", D).replace("U", U).replace("M", "_norns.arc_test(13, 1, 0) ").replace("R", "_norns.arc_test(9, 1, 0) ")
+            run("ARCP.keys = {} " + AKS % (kind, num, mode) + line + "print('VT_AK sent')\n", "VT_AK sent", 15)
+            time.sleep(1.5)
+            _s, kk = sums()
+            return kk, ak_states(marks)
+        kk, st = ak_case("cc", 40, "hold", "D M U M", 2)
+        result("arc-key-map-hold", kk == "1:1 1:0" and st == [(4, 1), (0, 0)], "ARC KEY on a CC, HOLD: key 1 down while the device button is held, up at the release: keys [%s], the window held %r" % (kk, st))
+        kk, st = ak_case("note", 36, "hold", "D M U M", 2)
+        result("arc-key-map-note", kk == "1:1 1:0" and st == [(4, 1), (0, 0)], "ARC KEY on a note, HOLD: note on is down, note off is up: keys [%s], the window held %r" % (kk, st))
+        kk, st = ak_case("cc", 40, "latch", "D M U M D M U M", 4)
+        result("arc-key-map-latch", kk == "1:1 1:0" and st == [(4, 1), (4, 1), (0, 0), (0, 0)], "ARC KEY, LATCH: the first press holds the key, its release is ignored, the next press lets it go: keys [%s], the window held %r" % (kk, st))
+        kk, st = ak_case("cc", 40, "hold", "D M _norns.arc_test(8, 1, 1) M _norns.arc_test(8, 1, 0) M U M", 4)
+        result("arc-key-map-with-mouse", kk == "1:1 1:0" and st == [(4, 1), (5, 1), (4, 1), (0, 0)], "ARC KEY held, the left mouse button on top and let go, then the device button let go: one down, one up: keys [%s], the window held %r" % (kk, st))
+        kk, st = ak_case("cc", 40, "latch", "D M U M R M D M U M R M", 6)
+        result("arc-key-map-latch-with-mouse", kk == "1:1 1:0" and st == [(4, 1), (4, 1), (6, 1), (2, 1), (2, 1), (0, 0)], "ARC KEY latched, then the right click latches too, the next device press clears its own latch, the next right click the mouse's: keys [%s], the window held %r" % (kk, st))
+        run("ARCP.keys = {} " + AKS % ("cc", 40, "hold") + "print('VT_AK sent')\n", "VT_AK sent", 15)
+        flick(then_="mm.event(PADD, {0xB0, 40, 127}) mm.event(PADD, {0xB0, 40, 0})")
+        time.sleep(4.0)
+        b, kk = sums()
+        result("arc-key-map-trail", b is not None and b[0] >= control - 40 and "1:1 1:0" in kk, "a mapped press on the key leaves a trail alone: %s ticks in all (the control had %s), keys [%s]" % (b and b[0], control, kk))
+        run("local S = require('core/midimap_settings') S.clear('ak') require('core/midimap').changed() print('VT_AKC sent')\n", "VT_AKC sent", 10)
         run(SET % "off", "VT_SET sent", 10)
         run("require('core/midimap_settings').select_preset('NONE') print('VT_PN sent')\n", "VT_PN sent", 10)
         # the key button through the norns path: the left button is momentary, the right one latches
@@ -730,7 +832,7 @@ if os.environ.get("VERDANDI_PROBE") == "share":
                 lua("_norns.arc_test(10, 1, 0)", "VT_RT"); drain(c, 0.4)
             result("share-arc-rot", all(x == (40, [[2, 1], [2, 0], [0, 1], [0, 0]]) for x in per), "ROT at 0, 90, 180, 270 degrees: the other program gets the same deltas and keys: %r" % per)
             # the trail. a flick on ring 2 (index 1) with LONGEST; the control runs to its end, a press stops another one, SHARE ARC off or on stops the others
-            lua("_norns.arc_trail_config(4)", "VT_TC")
+            lua("_norns.arc_trail_config(31, 386156)", "VT_TC") # (M62: number 31 is the old LONGEST)
             drain(c, 0.3)
             lua("_norns.arc_test(11, 2, 90)", "VT_F")
             control = enc_delta(drain(c, 4.0), 1)
@@ -747,7 +849,8 @@ if os.environ.get("VERDANDI_PROBE") == "share":
             gotb = drain(c, 4.0)
             more = enc_delta(gotb, 1)
             result("share-arc-trail-button", more >= control - 40 and [0, 1] in enc_keys(gotb) and [0, 0] in enc_keys(gotb), "a press on the key button leaves the trail alone (%d ticks in all, the control had %d), keys %r" % (more, control, enc_keys(gotb)))
-            # SHARE ARC off mid-trail: the trail does not go on into norns (a script counts what norns gets)
+            # SHARE ARC off mid-trail: the trail does not go on into norns (a script counts what norns gets). M62: with number 64 (no friction) the trail never ends by itself: only the switch can stop it
+            lua("_norns.arc_trail_config(64, 0)", "VT_TC64")
             ok, tail = run("norns.script.load('/home/we/dust/code/arcprobe/arcprobe.lua') print('VT_LD sent')\n", "VT_LD sent", 20)
             time.sleep(3)
             ok, tail = run("print('VT_RDY ' .. tostring(ARCP and ARCP.ready))\n", "VT_RDY", 10)

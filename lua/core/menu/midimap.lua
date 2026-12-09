@@ -15,12 +15,12 @@ local VISIBLE = 5
 local CTLS = {"e1", "e2", "e3", "k1", "k2", "k3"}
 
 local function is_enc(id) return id:sub(1, 1) == "e" end
-local function is_arc(id) return id:sub(1, 1) == "a" end
-local function is_knob(id) return id:sub(1, 1) ~= "k" end
+local function is_arc(id) return id:match("^a%d$") ~= nil end -- A1 to A4 ("ak" is ARC KEY, M62)
+local function is_knob(id) return id:match("^[ea]%d$") ~= nil end
 
 --- the rows of the page, in order (DELETE only for one of his own presets)
 function m.rows()
-  local r = {"DEVICE", "CHANNEL", "PRESET", "LEARN", "E1", "E2", "E3", "K1", "K2", "K3", "A1", "A2", "A3", "A4", "ACTIONS", "WATCH", "ON CLASH", "ARC KEYS", "ARC DRAG", "ARC TRAIL", "MIDI ACTIONS", "SAVE AS"}
+  local r = {"DEVICE", "CHANNEL", "PRESET", "LEARN", "E1", "E2", "E3", "K1", "K2", "K3", "A1", "A2", "A3", "A4", "ARC KEY", "ACTIONS", "WATCH", "ON CLASH", "ARC KEYS", "ARC DRAG", "ARC TRAIL", "MIDI ACTIONS", "SAVE AS"}
   local p = S.preset_by_name(S.state.preset)
   if p ~= nil and not p.builtin then r[#r + 1] = "DELETE" end
   return r
@@ -34,6 +34,7 @@ function m.drows()
   if is_arc(id) then return {"LEARN", "NUMBER", "DEVICE", "CHANNEL", "MODE", "GAIN", "ACCEL", "ONE TURN", "CLEAR"} end
   local r = {"LEARN", "TYPE", "NUMBER", "DEVICE", "CHANNEL"}
   if c.type == "cc" then r[#r + 1] = "THRESHOLD" end
+  if id == "ak" then r[#r + 1] = "MODE" end -- M62: ARC KEY: HOLD or LATCH
   r[#r + 1] = "CLEAR"
   return r
 end
@@ -234,7 +235,8 @@ local function ctl_text(id, clash)
   local c = S.state.ctl[id]
   if c.type == "none" or c.num == nil then return "-----" end
   local t
-  if c.type == "note" then t = "NOTE " .. c.num
+  if id == "ak" then t = (c.type == "note" and "NOTE " or "CC") .. c.num .. " " .. c.mode:upper() -- M62: ARC KEY: the message and HOLD or LATCH
+  elseif c.type == "note" then t = "NOTE " .. c.num
   elseif is_knob(id) then t = "CC" .. c.num .. " " .. mm.MODE_NAMES[c.mode] .. (mm.guess[id] and "?" or "")
   else t = "CC" .. c.num .. " >" .. c.threshold end
   if (clash and clash[id]) or overlap[id] then t = t .. " !" end
@@ -274,10 +276,10 @@ local function row_text(row, clash)
   elseif row == "MIDI ACTIONS" then return S.state.actions_on and "ON" or "OFF"
   elseif row == "ARC KEYS" then return S.state.arc_keys and "ON" or "OFF"
   elseif row == "ARC DRAG" then return S.state.arc_drag == "updown" and "UP/DOWN" or "CIRCLE"
-  elseif row == "ARC TRAIL" then return S.state.arc_trail:upper()
+  elseif row == "ARC TRAIL" then return S.state.arc_trail == 0 and "OFF" or tostring(S.state.arc_trail) -- M62: OFF or 1 to 64
   elseif row == "SAVE AS" then return "NAME..."
   elseif row == "DELETE" then local p = S.preset_by_name(S.state.preset) return p and ("* " .. p.name) or ""
-  else return ctl_text(row:lower(), clash) end
+  else return ctl_text(S.id_of_row(row), clash) end
 end
 
 local function detail_text(row)
@@ -290,6 +292,7 @@ local function detail_text(row)
     return (c.type == "note" and "NOTE " or "CC ") .. c.num
   elseif row == "DEVICE" then return choice_label("ctl", id, "dev")
   elseif row == "CHANNEL" then return choice_label("ctl", id, "ch")
+  elseif row == "MODE" and id == "ak" then return c.mode:upper()
   elseif row == "MODE" then return mm.MODE_NAMES[c.mode] .. (mm.guess[id] and "?" or "")
   elseif row == "SENS" then return tostring(c.sens)
   elseif row == "GAIN" then return tostring(c.gain)
@@ -412,7 +415,7 @@ local function number_done(text)
       if other then
         m.mode = "confirm"
         m.confirm = {kind = "move", id = m.ctl, other = other, num = n, back = "detail",
-          text = string.format("%s %d IS %s. MOVE IT?", type_ == "note" and "NOTE" or "CC", n, other:upper())}
+          text = string.format("%s %d IS %s. MOVE IT?", type_ == "note" and "NOTE" or "CC", n, S.name(other))}
       elseif not S.set(m.ctl, "num", n) then
         m.msg = "0 TO 127"
       end
@@ -434,7 +437,7 @@ local function anumber_done(text)
       if other then
         m.mode = "confirm"
         m.confirm = {kind = "amove", id = m.act, other = other, num = n, back = "aview",
-          text = string.format("%s %d IS %s. MOVE IT?", type_ == "note" and "NOTE" or "CC", n, other:upper())}
+          text = string.format("%s %d IS %s. MOVE IT?", type_ == "note" and "NOTE" or "CC", n, S.name(other))}
       elseif not S.set_action(m.act, "num", n) then
         m.msg = "0 TO 127"
       end
@@ -495,9 +498,7 @@ local function key_rows(n)
   elseif row == "ARC DRAG" then
     S.set_arc_drag(S.state.arc_drag == "updown" and "circle" or "updown")
   elseif row == "ARC TRAIL" then
-    local idx = 1
-    for i, v in ipairs(S.TRAILS) do if v == S.state.arc_trail then idx = i end end
-    S.set_arc_trail(S.TRAILS[idx % #S.TRAILS + 1]) -- K3 goes round the list
+    S.set_arc_trail((S.state.arc_trail + 1) % (S.TRAIL_FREE + 1)) -- K3 steps up by one, 64 goes round to OFF
   elseif row == "MIDI ACTIONS" then
     mm.set_actions(not S.state.actions_on)
   elseif row == "ACTIONS" then
@@ -515,7 +516,7 @@ local function key_rows(n)
       m.confirm = {kind = "delete", name = p.name, text = "DELETE " .. p.name .. "?"}
     end
   else
-    m.ctl = row:lower()
+    m.ctl = S.id_of_row(row)
     m.mode = "detail"
     m.dpos, m.dtop = 1, 1
   end
@@ -538,9 +539,11 @@ local function key_detail(n)
     if mm.calib_start(m.ctl) then m.mode = "turn" end
   elseif row == "CLEAR" then
     mm.clear(m.ctl)
-    m.msg = m.ctl:upper() .. " CLEARED"
+    m.msg = S.name(m.ctl) .. " CLEARED"
   elseif row == "DEVICE" then wait_apply("ctl", m.ctl, "dev")
   elseif row == "CHANNEL" then wait_apply("ctl", m.ctl, "ch")
+  elseif row == "MODE" and m.ctl == "ak" then
+    S.set("ak", "mode", S.state.ctl.ak.mode == "hold" and "latch" or "hold") -- M62: K3 switches HOLD and LATCH
   end
 end
 
@@ -624,11 +627,11 @@ local function key_raw(n, z)
       elseif c.kind == "move" then
         mm.clear(c.other)
         S.set(c.id, "num", c.num)
-        m.msg = c.id:upper() .. " = CC " .. c.num
+        m.msg = S.name(c.id) .. " = CC " .. c.num
       elseif c.kind == "amove" then
         mm.clear(c.other)
         S.set_action(c.id, "num", c.num)
-        m.msg = c.id:upper() .. " = " .. c.num
+        m.msg = S.name(c.id) .. " = " .. c.num
       elseif c.kind == "clear_actions" then
         S.clear_all_actions()
         m.msg = "ACTIONS CLEARED"
@@ -671,6 +674,9 @@ enc_detail_raw = function(n, delta)
     if t ~= c.type then S.set(id, "type", t) end
   elseif row == "DEVICE" then wait_step("ctl", id, "dev", delta)
   elseif row == "CHANNEL" then wait_step("ctl", id, "ch", delta)
+  elseif row == "MODE" and id == "ak" then
+    local mode = step_in(S.MODES_AK, c.mode, delta)
+    if mode ~= c.mode then S.set(id, "mode", mode) end
   elseif row == "MODE" then
     local mode = step_in(S.MODES, c.mode, delta)
     if mode ~= c.mode then S.set(id, "mode", mode); mm.guess[id] = nil end
@@ -742,7 +748,7 @@ local function enc_raw(n, delta)
     elseif n == 3 and delta ~= 0 then
       local row = m.arows()[m.apos]
       if row ~= "ASSIGN ALL" and row ~= "CLEAR ALL" then
-        local id = row:lower()
+        local id = S.id_of_row(row)
         if delta > 0 then
           m.act, m.mode = id, "aview"
           m.dpos, m.dtop = 1, 1
@@ -774,7 +780,7 @@ local function enc_raw(n, delta)
     elseif row == "ARC DRAG" then
       S.set_arc_drag(delta > 0 and "updown" or "circle")
     elseif row == "ARC TRAIL" then
-      S.set_arc_trail(step_in(S.TRAILS, S.state.arc_trail, delta > 0 and 1 or -1))
+      S.set_arc_trail(math.max(0, math.min(S.TRAIL_FREE, S.state.arc_trail + (delta > 0 and 1 or -1)))) -- one number for each click, as the other number rows
     elseif row == "MIDI ACTIONS" then
       mm.set_actions(delta > 0)
     end
@@ -802,7 +808,7 @@ local function banner()
   local text
   if L.state == "pick" then text = "CLICK ONE"
   elseif mm.walk_index() then text = "ASSIGN " .. mm.walk_index() .. "/" .. #S.ACTION_IDS
-  else text = "LEARN " .. L.target:upper() end
+  else text = "LEARN " .. S.name(L.target) end
   screen.text_center(text)
 end
 
@@ -884,7 +890,7 @@ end
 local function redraw_turn()
   screen.level(15)
   screen.move(0, 8)
-  screen.text("ONE TURN " .. (mm.calib_target() or ""):upper())
+  screen.text("ONE TURN " .. S.name(mm.calib_target() or ""))
   screen.level(6)
   screen.move(2, 24)
   screen.text("TURN THE KNOB ONCE ROUND")
@@ -909,9 +915,9 @@ local function redraw_ask()
   banner()
   screen.level(15)
   screen.move(2, 30)
-  screen.text(string.format("%s %d IS %s", a.type == "note" and "NOTE" or "CC", a.num, a.other:upper()))
+  screen.text(string.format("%s %d IS %s", a.type == "note" and "NOTE" or "CC", a.num, S.name(a.other)))
   screen.move(2, 40)
-  screen.text("MOVE IT TO " .. a.id:upper() .. "?")
+  screen.text("MOVE IT TO " .. S.name(a.id) .. "?")
   screen.level(6)
   screen.move(0, 64)
   screen.text("K3 YES")
@@ -977,7 +983,7 @@ local function redraw_raw()
     for i = 1, VISIBLE do
       local row = rows[m.atop + i - 1]
       if row then
-        local target = L.state ~= "idle" and L.target ~= nil and row == L.target:upper()
+        local target = L.state ~= "idle" and L.target ~= nil and row == S.name(L.target)
         local value
         if target then value = L.state == "ask" and "" or "PRESS A BUTTON"
         elseif row == "ASSIGN ALL" then value = "ONE BY ONE"
@@ -989,10 +995,10 @@ local function redraw_raw()
     scrollbar(m.atop, #rows)
     local sel = rows[m.apos] and rows[m.apos]:lower()
     local a = sel and S.state.actions[sel]
-    if sel and overlap[sel] and L.state == "idle" then hint(string.format("ALSO %s", overlap[sel]:upper()))
+    if sel and overlap[sel] and L.state == "idle" then hint(string.format("ALSO %s", S.name(overlap[sel])))
     elseif a and a.type ~= "none" and a.num ~= nil and L.state == "idle" then
       -- the line under the list: which action has which message (a pad that opened the wrong thing: the name next to the message)
-      hint(string.format("%s = %s%s", sel:upper(), (a.type == "note" and "NOTE " or "CC ") .. a.num, a.ch ~= 0 and (" CH " .. a.ch) or ""))
+      hint(string.format("%s = %s%s", S.name(sel), (a.type == "note" and "NOTE " or "CC ") .. a.num, a.ch ~= 0 and (" CH " .. a.ch) or ""))
     else hint(on_action and "K3 LEARN  E3 > MORE  < CLEAR" or "K3 LEARN  E3 < CLEAR  VIEW >") end
   elseif m.mode == "aview" then
     clamp_detail()
@@ -1011,7 +1017,7 @@ local function redraw_raw()
     hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or "E2 row  E3 change  K3")
   elseif m.mode == "detail" then
     clamp_detail()
-    screen.text(m.ctl:upper() .. " MIDI")
+    screen.text(S.name(m.ctl) .. " MIDI")
     banner()
     local rows = m.drows()
     for i = 1, VISIBLE do
@@ -1033,7 +1039,7 @@ local function redraw_raw()
     for i = 1, VISIBLE do
       local row = rows[m.top + i - 1]
       if row then
-        local target = L.state ~= "idle" and L.target ~= nil and row == L.target:upper()
+        local target = L.state ~= "idle" and L.target ~= nil and row == S.name(L.target)
         local value
         if target then value = L.state == "confirm" and ctl_text(L.target, clash) or (is_knob(L.target) and "MOVE A KNOB" or "PRESS A BUTTON")
         else value = row_text(row, clash) end
@@ -1042,9 +1048,10 @@ local function redraw_raw()
     end
     scrollbar(m.top, #rows)
     local p = S.preset_by_name(m.browse or S.state.preset)
-    local sel = rows[m.pos] and rows[m.pos]:lower()
+    local sel = rows[m.pos] and S.id_of_row(rows[m.pos])
     if rows[m.pos] == "PRESET" and p and p.unverified then hint("UNVERIFIED: USE LEARN")
-    elseif sel and overlap[sel] then hint(string.format("CC%d ALSO %s", S.state.ctl[sel].num, overlap[sel]:upper()))
+    elseif rows[m.pos] == "ARC TRAIL" and m.wait == nil then hint(S.trail_info(S.state.arc_trail)) -- M62: what the number means, in the fixed line at the foot
+    elseif sel and overlap[sel] then hint(string.format("CC%d ALSO %s", S.state.ctl[sel].num, S.name(overlap[sel])))
     else hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or "E2 row  E3 change  K3") end
   end
   screen.update()

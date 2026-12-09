@@ -35,11 +35,13 @@ local function is_action(id) return ACTION_SET[id] == true end
 M.is_action = is_action
 
 local function is_enc(id) return id:sub(1, 1) == "e" end
-local function is_arc(id) return id:sub(1, 1) == "a" end
-local function is_knob(id) return id:sub(1, 1) ~= "k" end -- a norns encoder or an arc encoder: takes a CC, not a note
+local function is_arc(id) return id:match("^a%d$") ~= nil end -- A1 to A4 (the id "ak" is ARC KEY, M62)
+local function is_knob(id) return id:match("^[ea]%d$") ~= nil end -- a norns encoder or an arc encoder: takes a CC, not a note
 local function number_of(id) return tonumber(id:sub(2)) end
 --- the id the window uses for a control (device_skin.h: K1-K3 are 1-3, E1-E3 are 4-6; the arc's encoders 1-4 are 7-10)
-local function skin_id(id) if ACTION_SET[id] then return 0 end return (is_enc(id) and 3 or is_arc(id) and 6 or 0) + number_of(id) end
+local function skin_id(id) if ACTION_SET[id] or id == "ak" then return 0 end return (is_enc(id) and 3 or is_arc(id) and 6 or 0) + number_of(id) end
+
+local release_arc_key -- (below: ARC KEY)
 
 local function state_of(id)
   local r = rt[id]
@@ -67,7 +69,8 @@ end
 local function notify() if M.on_change then M.on_change() end end
 
 --- release every key this layer holds down (the mapping changed, the device went, learn began, the page closed)
-function M.release_all()
+function M.release_all(keep_latch)
+  release_arc_key(keep_latch)
   for _, id in ipairs(M.IDS) do
     local r = rt[id]
     if r and V.key_held(r.key) then
@@ -101,10 +104,8 @@ end
 local function push_arc_config()
   if _norns.arc_keys_config then _norns.arc_keys_config(S.state.arc_keys_accel and 1 or 0) end
   if _norns.arc_drag_config then _norns.arc_drag_config(S.state.arc_drag == "updown" and 1 or 0) end
-  if _norns.arc_trail_config then -- M58: the step of the trailing wheel: 0 off, 1 short ... 4 longest (arc_trail.h)
-    local step = 0
-    for i, v in ipairs(S.TRAILS) do if v == S.state.arc_trail then step = i - 1 end end
-    _norns.arc_trail_config(step)
+  if _norns.arc_trail_config then -- M62: the number of the trailing wheel (0 off, 1 to 63, 64 no friction) and its time constant in microseconds (the scale is S.trail_tau)
+    _norns.arc_trail_config(S.state.arc_trail, math.floor(S.trail_tau(S.state.arc_trail) * 1e6 + 0.5))
   end
 end
 
@@ -127,6 +128,7 @@ M.changed = sync
 
 function M.load()
   M.cancel_quiet()
+  release_arc_key(false) -- a mapped press that is held or latched is let go before the states are made new
   S.load()
   rt = {}
   M.guess = {}
@@ -189,11 +191,11 @@ function M.clashes()
 end
 
 function M.clash_short(item)
-  return string.format("%s CC%d: PARAMS MAP WINS", item.id:upper(), item.cc)
+  return string.format("%s CC%d: PARAMS MAP WINS", S.name(item.id), item.cc)
 end
 
 function M.clash_text(item)
-  return string.format("%s: CC %d IS IN THE PARAMS MAP (%s). THE PARAMS MAP GETS IT.", item.id:upper(), item.cc, tostring(item.name):upper())
+  return string.format("%s: CC %d IS IN THE PARAMS MAP (%s). THE PARAMS MAP GETS IT.", S.name(item.id), item.cc, tostring(item.name):upper())
 end
 
 --- after a script loaded (hook script_post_init): its params MAP may use a CC of a control. one log line each, one toast
@@ -202,7 +204,7 @@ function M.after_script_load()
   if #list == 0 then return end
   local script = norns and norns.state and norns.state.shortname or "the script"
   for _, item in ipairs(list) do
-    M.log(string.format("%s: CC %d is in the params map of %s (%s), left to the script", item.id:upper(), item.cc, script, item.param))
+    M.log(string.format("%s: CC %d is in the params map of %s (%s), left to the script", S.name(item.id), item.cc, script, item.param))
   end
   local text = M.clash_text(list[1])
   if #list > 1 then text = text .. " +" .. (#list - 1) .. " MORE" end
@@ -249,6 +251,34 @@ local function send_arc(n, ticks)
   elseif not arc_told then
     arc_told = true
     toast("ARC WINDOW IS CLOSED: F8")
+  end
+end
+
+-- ---------------------------------------------------------------- ARC KEY (M62): a MIDI button is the arc's round button (key 1)
+-- the window keeps the three sources of that key apart (the mouse's left click, its right click's latch, and this mapped button) and the key is down while any of them is: this layer only says what the
+-- mapped button does (arc_button.h: 0 up, 1 down, 2 toggle). MODE HOLD: down while the device button is held. LATCH: each press toggles, the release is ignored
+local function send_arc_key(op)
+  if not _norns.arc_key then return end
+  if _norns.arc_key(op) then
+    arc_told = false
+  elseif op ~= 0 and not arc_told then
+    arc_told = true
+    toast("ARC WINDOW IS CLOSED: F8")
+  end
+end
+
+--- the mapped button lets the key go (the mapping changed, the device went, a learn began): a held button's key, and a latch. `keep_latch`: leaving the page lets a held button go but leaves a latch alone
+release_arc_key = function(keep_latch)
+  local r = rt.ak
+  if r == nil then return end
+  V.key_reset(r.key)
+  if r.holding then
+    r.holding = false
+    send_arc_key(0)
+  end
+  if r.latched and not keep_latch then
+    r.latched = false
+    send_arc_key(0)
   end
 end
 
@@ -308,7 +338,7 @@ function M.overlap_text(id)
   if other == nil then return nil end
   local a, b = id, other
   if a > b then a, b = b, a end
-  return string.format("%s IS ON %s AND %s", message_text(id) or "?", a:upper(), b:upper())
+  return string.format("%s IS ON %s AND %s", message_text(id) or "?", S.name(a), S.name(b))
 end
 
 --- a plain sentence when two controls or actions answer to one message ("NOTE 36 IS ON MUTE AND MANUAL"), else nil. every pair is looked at: a file, a preset or a changed
@@ -326,7 +356,7 @@ function M.overlap_notice()
   if #list == 0 then return nil end
   table.sort(list, function(x, y) return x.a .. x.b < y.a .. y.b end)
   local first = list[1]
-  local text = string.format("%s IS ON %s AND %s", message_text(first.a) or "?", first.a:upper(), first.b:upper())
+  local text = string.format("%s IS ON %s AND %s", message_text(first.a) or "?", S.name(first.a), S.name(first.b))
   if #list > 1 then text = text .. " +" .. (#list - 1) .. " MORE" end
   return text
 end
@@ -426,7 +456,7 @@ function M.leave()
   calib = nil
   M.watching = false
   M.learn.msg, M.learn.warn = nil, nil
-  M.release_all()
+  M.release_all(true)
 end
 
 local function listen_text(id)
@@ -437,7 +467,7 @@ end
 function M.ask_text()
   local a = M.learn.ask
   if a == nil then return nil end
-  return string.format("%s %d IS %s. MOVE IT TO %s?", a.type == "note" and "NOTE" or "CC", a.num, a.other:upper(), a.id:upper())
+  return string.format("%s %d IS %s. MOVE IT TO %s?", a.type == "note" and "NOTE" or "CC", a.num, S.name(a.other), S.name(a.id))
 end
 
 function M.start_pick()
@@ -457,7 +487,7 @@ function M.pick(id)
   if S.state.ctl[id] == nil then return end
   L.state, L.target, L.deadline, L.msg, L.warn = "listen", id, M.clock() + M.TIMEOUT, nil, nil
   window(1, 2, id)
-  toast("LEARN " .. id:upper() .. ": " .. listen_text(id))
+  toast("LEARN " .. S.name(id) .. ": " .. listen_text(id))
   notify()
 end
 
@@ -477,7 +507,7 @@ function M.start_listen_action(id)
   local L = M.learn
   L.state, L.target, L.deadline, L.msg, L.warn = "listen", id, M.clock() + M.TIMEOUT, nil, nil
   window(0, 0, nil)
-  toast("LEARN " .. id:upper() .. ": PRESS A BUTTON")
+  toast("LEARN " .. S.name(id) .. ": PRESS A BUTTON")
   timer_start()
   notify()
 end
@@ -503,7 +533,7 @@ local function walk_advance(msg, assigned)
   end
   L.state, L.ask, L.target, L.deadline, L.msg = "listen", nil, S.ACTION_IDS[walk.i], M.clock() + M.TIMEOUT, msg
   window(0, 0, nil)
-  toast("LEARN " .. L.target:upper() .. ": PRESS A BUTTON")
+  toast("LEARN " .. S.name(L.target) .. ": PRESS A BUTTON")
   notify()
 end
 function M.walk_skip()
@@ -548,7 +578,7 @@ end
 local function assigned(id, what)
   M.guess[id] = nil
   warn_for(id)
-  M.learn.msg = id:upper() .. " = " .. what
+  M.learn.msg = S.name(id) .. " = " .. what
 end
 
 --- a learned note or CC goes to an action (a CC always makes an encoder step in the format of the last encoder or arc mapping; the direction of the first click is the direction), then the walk goes on
@@ -562,8 +592,8 @@ local function finish_action(id, type_, num, first, ch, dev)
     ok = S.assign_action(id, "step", num, {mode = mode, dir = V.rel_decode(mode, first) < 0 and "down" or "up", dev = dev})
   end
   M.guess[id] = nil
-  local text = id:upper() .. " = " .. (type_ == "note" and "NOTE " or "CC ") .. num .. (ch and (" CH " .. ch) or "")
-  if not ok then text = id:upper() .. ": NOT SET" end
+  local text = S.name(id) .. " = " .. (type_ == "note" and "NOTE " or "CC ") .. num .. (ch and (" CH " .. ch) or "")
+  if not ok then text = S.name(id) .. ": NOT SET" end
   if walk then
     walk_advance(text, ok)
   else
@@ -601,7 +631,7 @@ function M.answer(yes)
   local a = L.ask
   if not yes then
     if walk and is_action(a.id) then
-      walk_advance(a.id:upper() .. " SKIPPED", false) -- no to the question in ASSIGN ALL: this action is skipped, the walk goes on
+      walk_advance(S.name(a.id) .. " SKIPPED", false) -- no to the question in ASSIGN ALL: this action is skipped, the walk goes on
       return
     end
     M.cancel("LEARN STOPPED")
@@ -717,6 +747,8 @@ function M.device_removed(d)
       send_key(number_of(id), 0)
     end
   end
+  local ak = rt.ak
+  if ak and ak.dev == d.id then release_arc_key(false) end
   if M.learn.state ~= "idle" then M.cancel() end
 end
 
@@ -821,8 +853,8 @@ function M.watch_view()
   if view.note ~= nil then
     for _, id in ipairs(M.ALL_IDS) do
       local c = S.state.ctl[id]
-      if id:sub(1, 1) == "a" and M.touch_note(c) == view.note and matches(c, {name = view.dev}, view.ch) then
-        view.verdict, view.hint = "TOUCH NOTE OF " .. id:upper(), "ITS TRAIL USES IT"
+      if is_arc(id) and M.touch_note(c) == view.note and matches(c, {name = view.dev}, view.ch) then
+        view.verdict, view.hint = "TOUCH NOTE OF " .. S.name(id), "ITS TRAIL USES IT"
         break
       end
     end
@@ -839,6 +871,22 @@ local function arc_touch(d, kind, ch, d1, d2)
         _norns.arc_touch(number_of(id), (kind == 0x90 and d2 > 0) and 1 or 0)
       end
     end
+  end
+end
+
+--- what the device button did ("press", "release", nil) to the arc's round key, by the mode of the row
+function M.arc_key_what(r, c, what)
+  if what == "press" then
+    if c.mode == "latch" then
+      r.latched = not r.latched
+      send_arc_key(2)
+    else
+      r.holding = true
+      send_arc_key(1)
+    end
+  elseif what == "release" and c.mode ~= "latch" then
+    r.holding = false
+    send_arc_key(0)
   end
 end
 
@@ -869,6 +917,9 @@ local function act(d, kind, ch, d1, d2, in_entry)
             if c.mode == "abs" then n = V.abs_step(r.abs, d2, c.sens, M.clock())
             else n = V.rel_step(r.rel, c.mode, d2, c.sens) end
             if n ~= 0 then send_enc(number_of(id), n) end
+          elseif id == "ak" then
+            r.dev = d.id
+            M.arc_key_what(r, c, V.key_cc(r.key, d2, c.threshold))
           else
             local what = V.key_cc(r.key, d2, c.threshold)
             r.dev = d.id
@@ -878,6 +929,10 @@ local function act(d, kind, ch, d1, d2, in_entry)
             elseif what == "release" then send_key(number_of(id), 0) end
           end
         end
+      elseif (kind == 0x90 or kind == 0x80) and c.type == "note" and id == "ak" then
+        local r = state_of(id)
+        M.arc_key_what(r, c, V.key_note(r.key, kind == 0x90 and "on" or "off", d2))
+        r.dev = d.id
       elseif (kind == 0x90 or kind == 0x80) and c.type == "note" and id:sub(1, 1) == "k" then
         local r = state_of(id)
         local what = V.key_note(r.key, kind == 0x90 and "on" or "off", d2)

@@ -765,9 +765,9 @@ run_arc_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 600 "$APP/Verdandi$EXE" --headless --exit-after=470 --home="$(native "$H")"
+        timeout -k 10 840 "$APP/Verdandi$EXE" --headless --exit-after=700 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=470 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=700 --home="$(native "$H")"
     fi
     unset VERDANDI_TEST_HOOKS
     wait "$probe_pid" 2> /dev/null
@@ -779,7 +779,7 @@ run_arc_probe() {
 chk_arc() {
     local bad=0 out="$M0_OUT/arc" f p
     cat "$out/probe.txt" 2> /dev/null
-    for p in arc-up arc-open arc-device arc-shot-dark arc-script arc-input-sent arc-wheel arc-drag arc-press arc-mapped arc-ud-sent arc-ud-up arc-ud-down arc-ud-shift arc-ud-ctrl arc-trail-runs arc-trail-fades arc-trail-stops arc-trail-stop-left arc-trail-stop-right arc-trail-button-goes-on arc-trail-stop-close arc-trail-live-off arc-trail-live-on arc-push-trail-off arc-push-trail-runs arc-push-trail-fades arc-push-trail-stop-touch arc-push-trail-stop-turn arc-push-trail-other-touch arc-push-no-touch-end arc-key-left arc-key-latch arc-rot-same-events arc-rot-turns arc-shot-lit arc-close arc-reopen; do
+    for p in arc-up arc-open arc-device arc-shot-dark arc-script arc-input-sent arc-wheel arc-drag arc-press arc-mapped arc-ud-sent arc-ud-up arc-ud-down arc-ud-shift arc-ud-ctrl arc-trail-runs arc-trail-fades arc-trail-stops arc-trail-stop-left arc-trail-stop-right arc-trail-button-goes-on arc-trail-stop-close arc-trail-live-off arc-trail-live-on arc-push-trail-off arc-push-trail-runs arc-push-trail-fades arc-push-trail-stop-touch arc-push-trail-stop-turn arc-push-trail-other-touch arc-push-no-touch-end arc-trail-num1 arc-trail-num64-runs arc-trail64-stop-left arc-trail64-stop-right arc-trail64-stop-touch arc-trail64-stop-turn arc-trail64-stop-close arc-trail64-stop-script arc-key-map-hold arc-key-map-note arc-key-map-latch arc-key-map-with-mouse arc-key-map-latch-with-mouse arc-key-map-trail arc-key-left arc-key-latch arc-rot-same-events arc-rot-turns arc-shot-lit arc-close arc-reopen; do
         has "$out/probe.txt" "PROBE $p ok" "the arc check '$p'" || bad=1
     done
     for f in arc_window_0 arc_window_1; do

@@ -21,6 +21,7 @@ static void sync_all(win_t *w) {
 }
 static void left(win_t *w, int down) { w->btn = arc_btn_left(w->btn, down); sync_all(w); }
 static void right(win_t *w) { w->btn = arc_btn_right(w->btn); sync_all(w); }
+static void map(win_t *w, int op) { w->btn = arc_btn_map(w->btn, op); sync_all(w); }
 static void push(win_t *w, int n, int down) { if (down) w->pushed |= 1 << n; else w->pushed &= ~(1 << n); sync_all(w); }
 
 int main(void) {
@@ -68,6 +69,46 @@ int main(void) {
     CHECK(strcmp(w.log, "1d 1u ") == 0, "release all: the latched key goes up once (%s)", w.log);
     sync_all(&w);
     CHECK(strcmp(w.log, "1d 1u ") == 0, "and nothing more (%s)", w.log);
+    // M62: the mapped MIDI button is a third source of the same key (its own bit): the key is down while ANY source holds it, each clears only its own bit
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_DOWN); map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d 1u ") == 0 && w.btn == 0, "mapped HOLD: down while held, up at the release (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_DOWN); map(&w, ARC_MAP_DOWN); map(&w, ARC_MAP_UP); map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "mapped: no second down, no second up (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_TOGGLE);
+    CHECK(strcmp(w.log, "1d ") == 0 && w.btn == ARC_BTN_MAP, "mapped LATCH: the first press holds the key (%s)", w.log);
+    map(&w, ARC_MAP_TOGGLE);
+    CHECK(strcmp(w.log, "1d 1u ") == 0 && w.btn == 0, "the next press lets it go (%s)", w.log);
+    // with the mouse: the key is down while either is
+    memset(&w, 0, sizeof w);
+    left(&w, 1); map(&w, ARC_MAP_DOWN); left(&w, 0);
+    CHECK(strcmp(w.log, "1d ") == 0, "mouse held then mapped held, mouse let go: the key stays down (%s)", w.log);
+    map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "and goes up when the mapped button lets go too (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_TOGGLE); left(&w, 1); left(&w, 0);
+    CHECK(strcmp(w.log, "1d ") == 0 && (w.btn & ARC_BTN_MAP), "mapped latch, then a mouse click: the click does not unlatch it (%s)", w.log);
+    right(&w); right(&w);
+    CHECK(strcmp(w.log, "1d ") == 0 && (w.btn & ARC_BTN_MAP), "the mouse latch comes and goes on its own bit (%s)", w.log);
+    map(&w, ARC_MAP_TOGGLE);
+    CHECK(strcmp(w.log, "1d 1u ") == 0 && w.btn == 0, "the next mapped press clears the mapped latch: up (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    right(&w); map(&w, ARC_MAP_DOWN); map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d ") == 0 && w.btn == ARC_BTN_LATCH, "mouse latch, mapped press and release: stays down on the mouse's latch (%s)", w.log);
+    right(&w);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "and the mouse's next right click lets it go (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_DOWN); right(&w); map(&w, ARC_MAP_UP); right(&w);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "neither gets the other stuck (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    push(&w, 0, 1); map(&w, ARC_MAP_DOWN); push(&w, 0, 0); map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "with ring 1's own push: one down, one up (%s)", w.log);
+    memset(&w, 0, sizeof w);
+    map(&w, ARC_MAP_DOWN); w.btn = 0; sync_all(&w); map(&w, ARC_MAP_UP);
+    CHECK(strcmp(w.log, "1d 1u ") == 0, "the window closed while it was held (every bit cleared): one up, and the late up adds nothing (%s)", w.log);
+    CHECK(arc_key_want(1, 0, ARC_BTN_MAP) == 0, "the mapped button is key 1 only");
     printf(fails ? "%d failures\n" : "arc_button: all passed\n", fails);
     return fails != 0;
 }

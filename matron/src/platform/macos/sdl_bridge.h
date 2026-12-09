@@ -48,6 +48,8 @@ extern void sdl_bridge_destroy_window(SDL_Window *window);
 #define SDL_BRIDGE_SHOW_ENC_DRAW 12 // (internal) the timer of the throttled knob redraw (platform/common/redraw_throttle.h)
 #define SDL_BRIDGE_SHOW_ARC_DRAW 14 // (internal, Linux and Windows) the same for the arc window
 #define SDL_BRIDGE_SHOW_ARC_TOUCH 18 // M60 (Linux and Windows): n = ring 1-4, value = 1 the touch of its encoder begins (the trail stops), 0 it ends (the trail starts if it moves)
+#define SDL_BRIDGE_SHOW_ARC_TRAIL_STOP 19 // M62 (Linux and Windows): every wheel trail stops (a script is loaded or unloaded)
+#define SDL_BRIDGE_SHOW_ARC_KEY 20 // M62 (Linux and Windows): value = ARC_MAP_UP 0, ARC_MAP_DOWN 1 or ARC_MAP_TOGGLE 2 (platform/linux/arc_button.h): the mapped MIDI button of the arc's round key (MIDI MAP > ARC KEY)
 #define SDL_BRIDGE_SHOW_OUT 5  // n = the output level's place on its scale x 1000, value = muted
 extern void sdl_bridge_show_control(int kind, int n, int value);
 
@@ -123,8 +125,12 @@ extern int sdl_bridge_window_test(int op);
 extern void sdl_bridge_arc_keys_ramp(int ramp);
 // how a left-button drag turns a ring of the arc window: ARC_DRAG_UPDOWN (1) or ARC_DRAG_CIRCLE (0), platform/linux/arc_input.h (Linux and Windows)
 extern void sdl_bridge_arc_drag_config(int updown);
-// any thread: the step of ARC TRAIL, 0 (off) to 4 (longest), platform/linux/arc_trail.h (Linux and Windows)
-extern void sdl_bridge_arc_trail_config(int step);
+// any thread: ARC TRAIL (M62): the number, 0 (off), 1 to 63, 64 (no friction), and the time constant of that number in microseconds (core/midimap_settings.lua owns the scale); platform/linux/arc_trail.h (Linux and Windows)
+extern void sdl_bridge_arc_trail_config(int step, int tau_us);
+// M62: every wheel trail stops (a script is loaded or unloaded: a trail with no friction must not run on into another script); 0 if the arc window is not open
+extern int sdl_bridge_arc_trail_stop(void);
+// M62: the mapped MIDI button of the arc's round key: op 0 up, 1 down, 2 toggle (platform/linux/arc_button.h); 0 if the arc window is not open
+extern int sdl_bridge_arc_key(int op);
 // M60: a controller's touch of an encoder that drives ring n (1-4) begins (down 1) or ends (down 0): the trail of a let-go encoder (any thread; 0 if the arc window is not open)
 extern int sdl_bridge_arc_touch(int n, int down);
 // any thread (M59): the lit colour of the arc window's LEDs and the colour of its box, each r, g, b 0-255 (SYSTEM > LOOK: ARC LEDS, ARC BOX); nothing on the Mac

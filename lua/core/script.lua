@@ -68,6 +68,8 @@ end
 -- ie redirect draw, key, enc functions, stop timers, clear engine, etc.
 Script.clear = function()
   print("# script clear")
+  -- M62: a wheel that still trails in the arc window (ARC TRAIL 64 never stops by itself) must not run on into the next script, or go on after this one is gone
+  if _norns.arc_trail_stop then pcall(_norns.arc_trail_stop) end
   _norns.free_engine()
   if desktop then
     -- whatever was loading is cancelled with its engine: a pending flag left behind would refuse every later engine.load (the next script never started)

@@ -1075,3 +1075,8 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## M61: WATCH notes and the Push 2 touch (owner, by hand)
 - SYSTEM > MIDI MAP > WATCH: touch a track encoder without turning, then let go. Expect NOTE 0 to 7 with ON then OFF; note the device name ("Ableton Push 2 2" or "1"), the channel and the number. A1 to A4 (CC 75 to 78) should read "TOUCH NOTE OF A1" and so on. Press a pad and note its number and device. Not verified by me (no Windows, no Push 2).
+
+## M62: ARC TRAIL numbers and ARC KEY (owner, by hand)
+- SYSTEM > MIDI MAP > ARC TRAIL: turn E3 to 1, 32 and 64 and flick a ring (mouse, or a Push 2 encoder with the touch). 1 should be short, 32 about two and a half seconds, 64 should turn until touched or turned. Read the line at the foot of the page for each. A script that counts the arc turns is needed to see 64 run on: touch or click the wheel to stop it; then load another script with 64 running (the wheel must be still).
+- An old midimap.conf with arc_trail=short, medium, long or longest should show 1, 13, 23 and 31 (the trail should feel the same as before).
+- ARC KEY: map a Push 2 button (LEARN on the row, press the button). HOLD: the round button in the arc window looks pressed while the button is held, and a script gets arc key 1 down and up. LATCH: each press toggles it. Try the left and the right mouse click on the round button at the same time as the mapped press (the key must not stick). With SHARE ARC on, the other program should get the same key 1. Not tried by me (no Windows, no Push 2).

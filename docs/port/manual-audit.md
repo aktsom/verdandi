@@ -22,7 +22,7 @@ Done before the rewrite. Facts were read from the code (file named for each item
 - MODS: list, E3 right/left enables/disables, restart to load.
 - SCREEN: PRESET, COLOUR, BRIGHTNESS, CONTRAST, SAVE, DELETE (own presets only).
 - THEME: STYLE, PIXEL LOOK (only with PIXEL), PRESET, BOX, KEYS, ENCODERS, BUTTONS, FONT, SAVE, DELETE.
-- MIDI MAP: PRESET, LEARN, E1 E2 E3 K1 K2 K3, A1-A4 (+ GAIN, ACCEL, ONE TURN), WATCH, ARC KEYS, ACTIONS, MIDI ACTIONS (master switch), ON CLASH, SAVE AS / DELETE.
+- MIDI MAP: PRESET, LEARN, E1 E2 E3 K1 K2 K3, A1-A4 (+ GAIN, ACCEL, ONE TURN), ARC KEY (M62: a button of a MIDI device as the arc's round key, HOLD or LATCH), WATCH (CCs and notes), ARC KEYS, ARC DRAG, ARC TRAIL (OFF or 1 to 64, M62), ACTIONS, MIDI ACTIONS (master switch), ON CLASH, SAVE AS / DELETE.
 - CLEAN UP: groups (disabled, logs, crashes, seeded packs, cache), ARM PLUG-INS line when needed, REMOVE > N DAYS.
 - RESET: one question, then deletes `system.pset`, `system.state`, favourites, the enabled-mods list and the display settings file, and restarts (`reset.lua`); it does not touch `ui.conf`, `box.conf`, `midimap.conf` or `audio.conf`.
 - RESTART: one question, restarts norns.

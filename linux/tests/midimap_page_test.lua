@@ -89,7 +89,7 @@ fresh()
 page.redraw()
 eq(texts()[1], "MIDI MAP", "the title")
 local ro = page.rows()
-eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,ARC TRAIL,MIDI ACTIONS,SAVE AS", "the rows of the page")
+eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ARC KEY,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,ARC TRAIL,MIDI ACTIONS,SAVE AS", "the rows of the page")
 check(drawn("PRESET") and drawn("LEARN") and drawn("E1") and drawn("E2"), "the first rows are drawn")
 check(drawn("-----"), "an unmapped control shows -----")
 eq(page.pos, 3, "the selection starts on PRESET (row 3: DEVICE and CHANNEL, M32, are above it)")
@@ -208,7 +208,7 @@ _norns.midi.remove(6)
 
 -- ---- ON CLASH
 fresh()
-page.pos = 17; page.redraw(); check(page.rows()[17] == "ON CLASH", "row 17 is ON CLASH"); check(drawn("PARAMS MAP"), "the default is the params MAP wins")
+page.pos = 18; page.redraw(); check(page.rows()[18] == "ON CLASH", "row 18 is ON CLASH"); check(drawn("PARAMS MAP"), "the default is the params MAP wins")
 turn(3, 1); eq(S.state.on_clash, "both", "E3 switches to BOTH"); check(drawn("BOTH"), "shown"); turn(3, -1); eq(S.state.on_clash, "params", "and back")
 press(3); eq(S.state.on_clash, "both", "K3 toggles too")
 
@@ -228,15 +228,15 @@ pmap.clear()
 -- ---- SAVE AS and DELETE
 fresh()
 S.select_preset("PUSH 2"); S.set("e1", "num", 20); mm.changed()
-page.pos = 22; check(page.rows()[22] == "SAVE AS", "SAVE AS"); press(3); check(entry ~= nil, "K3 opens the name entry")
+page.pos = 23; check(page.rows()[23] == "SAVE AS", "SAVE AS"); press(3); check(entry ~= nil, "K3 opens the name entry")
 entry.cb("My Push"); eq(S.state.preset, "My Push", "the preset is saved and in use"); check(S.preset_by_name("My Push") ~= nil, "it is in the list")
-check(page.rows()[23] == "DELETE", "DELETE appears for one of his own presets")
-page.pos = 23; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
-press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == 22, "and DELETE is gone")
+check(page.rows()[24] == "DELETE", "DELETE appears for one of his own presets")
+page.pos = 24; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
+press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == 23, "and DELETE is gone")
 -- the same name asks first
-S.save_preset("My Push"); page.pos = 22; press(3); entry.cb("my push"); eq(page.mode, "confirm", "an existing name asks before overwriting"); press(3); eq(page.mode, "rows", "and K3 overwrites")
+S.save_preset("My Push"); page.pos = 23; press(3); entry.cb("my push"); eq(page.mode, "confirm", "an existing name asks before overwriting"); press(3); eq(page.mode, "rows", "and K3 overwrites")
 -- a bad name
-page.pos = 22; press(3); entry.cb("a/b"); check(#page.rows() >= 22, "a bad name is refused"); check(page.msg ~= nil, "with a message")
+page.pos = 23; press(3); entry.cb("a/b"); check(#page.rows() >= 23, "a bad name is refused"); check(page.msg ~= nil, "with a message")
 
 -- ---- an error in a handler leaves the page whole
 fresh()
@@ -285,30 +285,36 @@ press(2)
 page.pos = 12; press(3); page.dpos = 3; check(#page.device_choices() >= 2, "the device list is the same for an arc encoder"); press(2)
 -- ARC KEYS
 fresh()
-page.pos = 18; page.redraw(); check(page.rows()[18] == "ARC KEYS", "row 18 is ARC KEYS"); check(drawn("ON"), "ON by default")
+page.pos = 19; page.redraw(); check(page.rows()[19] == "ARC KEYS", "row 19 is ARC KEYS"); check(drawn("ON"), "ON by default")
 turn(3, -1); eq(S.state.arc_keys, false, "E3 down turns it off"); check(drawn("OFF"), "shown"); turn(3, 1); eq(S.state.arc_keys, true, "E3 up turns it on")
 press(3); eq(S.state.arc_keys, false, "K3 toggles"); press(3)
 -- ARC DRAG: how a left drag turns a ring of the arc window. new settings: up and down (Windows 0.10.5, Linux M25); K3 toggles, E3 up is UP/DOWN, down is CIRCLE; it is saved and sent to the window
 fresh()
-check(page.rows()[19] == "ARC DRAG", "row 19 is ARC DRAG"); eq(S.state.arc_drag, "updown", "up and down by default for new settings")
-page.pos = 19; page.redraw(); check(drawn("ARC DRAG") and drawn("UP/DOWN"), "UP/DOWN shown")
+check(page.rows()[20] == "ARC DRAG", "row 20 is ARC DRAG"); eq(S.state.arc_drag, "updown", "up and down by default for new settings")
+page.pos = 20; page.redraw(); check(drawn("ARC DRAG") and drawn("UP/DOWN"), "UP/DOWN shown")
 turn(3, -1); eq(S.state.arc_drag, "circle", "E3 down is round the ring"); check(drawn("CIRCLE"), "shown"); turn(3, 1); eq(S.state.arc_drag, "updown", "E3 up is up and down")
 press(3); eq(S.state.arc_drag, "circle", "K3 toggles"); press(3); eq(S.state.arc_drag, "updown", "and back")
 -- M60: what the page changes reaches the arc window at once (before, only the next MIDI message or the next start did): the step that the window was last told
 local told = {}
-_norns.arc_trail_config = function(st) told.trail = st end
+_norns.arc_trail_config = function(st, tau) told.trail = st; told.tau = tau end
 _norns.arc_drag_config = function(m) told.drag = m end
--- ARC TRAIL (M58): the trailing wheel of the arc window: OFF by default, K3 goes round the steps, E3 up is longer, it is saved and sent to the window
+-- ARC TRAIL (M62): OFF and the numbers 1 to 64: OFF by default, E3 steps by one (up is longer, 64 is no friction), K3 steps up and 64 goes round to OFF, it is saved and sent to the window with the time constant of its number
 fresh()
-check(page.rows()[20] == "ARC TRAIL", "row 20 is ARC TRAIL"); eq(S.state.arc_trail, "off", "off by default")
-page.pos = 20; page.redraw(); check(drawn("ARC TRAIL") and drawn("OFF"), "OFF shown")
-turn(3, 1); eq(S.state.arc_trail, "short", "E3 up: short"); check(drawn("SHORT"), "shown"); for _ = 1, 6 do turn(3, 1) end; eq(S.state.arc_trail, "longest", "E3 up: the longest step is the end"); turn(3, -1); eq(S.state.arc_trail, "long", "E3 down: shorter")
-for _ = 1, 6 do turn(3, -1) end; eq(S.state.arc_trail, "off", "E3 down: off at the end")
-turn(3, 1); eq(told.trail, 1, "M60: E3 on the page: SHORT reaches the window at once (no MIDI message in between)"); turn(3, 1); eq(told.trail, 2, "MEDIUM at once"); for _ = 1, 4 do turn(3, 1) end; eq(told.trail, 4, "LONGEST at once")
-turn(3, -1); eq(told.trail, 3, "E3 down: LONG at once"); for _ = 1, 6 do turn(3, -1) end; eq(told.trail, 0, "OFF at once"); eq(S.state.arc_trail, "off", "(and the page agrees)")
-press(3); eq(told.trail, 1, "M60: K3 on the row: the window is told at once"); press(3); press(3); press(3); press(3); eq(told.trail, 0, "and round to OFF")
-page.pos = 19; turn(3, -1); eq(told.drag, 0, "M60: ARC DRAG on the page reaches the window at once (circle)"); turn(3, 1); eq(told.drag, 1, "and up and down"); page.pos = 20
-press(3); eq(S.state.arc_trail, "short", "K3 goes to the next step"); press(3); press(3); press(3); eq(S.state.arc_trail, "longest", "K3 on through the steps"); press(3); eq(S.state.arc_trail, "off", "and round to OFF")
+check(page.rows()[21] == "ARC TRAIL", "row 21 is ARC TRAIL"); eq(S.state.arc_trail, 0, "off by default")
+page.pos = 21; page.redraw(); check(drawn("ARC TRAIL") and drawn("OFF"), "OFF shown")
+check(drawn("OFF: NO TRAIL"), "the fixed line at the foot says what OFF is")
+turn(3, 1); eq(S.state.arc_trail, 1, "E3 up: 1"); check(drawn("1") and drawn("1: A FLICK STOPS IN 0.2 S"), "shown, with its meaning in the fixed line")
+for _ = 1, 62 do turn(3, 1) end; eq(S.state.arc_trail, 63, "E3 up by one each: 63 after 62 more"); check(drawn("63: A FLICK STOPS IN 31 S"), "63 is a very long trail")
+turn(3, 1); eq(S.state.arc_trail, 64, "E3 up: 64"); check(drawn("64: NO FRICTION, UNTIL TOUCHED"), "64 says no friction, in plain words")
+turn(3, 1); eq(S.state.arc_trail, 64, "64 is the end"); turn(3, -1); eq(S.state.arc_trail, 63, "E3 down: 63")
+for _ = 1, 70 do turn(3, -1) end; eq(S.state.arc_trail, 0, "E3 down: OFF at the end"); turn(3, -1); eq(S.state.arc_trail, 0, "and no further")
+turn(3, 1); eq(told.trail, 1, "M60: E3 on the page: 1 reaches the window at once (no MIDI message in between)"); eq(told.tau, 35000, "with its time constant, 0.035 s (microseconds)")
+for _ = 1, 62 do turn(3, 1) end; eq(told.trail, 63, "63 at once"); eq(told.tau, 5000000, "5 s"); turn(3, 1); eq(told.trail, 64, "64 at once"); eq(told.tau, 0, "no time constant at 64")
+turn(3, -1); eq(told.trail, 63, "E3 down at once"); for _ = 1, 70 do turn(3, -1) end; eq(told.trail, 0, "OFF at once"); eq(S.state.arc_trail, 0, "(and the page agrees)")
+press(3); eq(told.trail, 1, "M60: K3 on the row: the window is told at once"); eq(S.state.arc_trail, 1, "K3 steps up by one"); press(3); eq(S.state.arc_trail, 2, "again")
+S.set_arc_trail(64); press(3); eq(S.state.arc_trail, 0, "K3 at 64 goes round to OFF"); eq(told.trail, 0, "and the window is told")
+page.pos = 20; turn(3, -1); eq(told.drag, 0, "M60: ARC DRAG on the page reaches the window at once (circle)"); turn(3, 1); eq(told.drag, 1, "and up and down"); page.pos = 21
+S.set_arc_trail(32); page.redraw(); check(drawn("32: A FLICK STOPS IN 2.6 S"), "the fixed line follows the saved value")
 -- a typed CC that another control uses: the question
 fresh()
 S.set("e2", "num", 71)
@@ -334,7 +340,7 @@ eq(S.state.ctl.a1.num, 71, "K3 answers yes"); eq(S.state.ctl.e2.type, "none", "E
 turn(2, 1); turn(3, 1)
 -- WATCH
 fresh()
-page.pos = 16; page.redraw(); check(page.rows()[16] == "WATCH", "row 16 is WATCH")
+page.pos = 17; page.redraw(); check(page.rows()[17] == "WATCH", "row 17 is WATCH")
 press(3); eq(page.mode, "watch", "K3 opens the WATCH view"); check(drawn("WATCH"), "the title"); check(drawn("ONE CLICK EACH WAY"), "it asks for one click each way")
 for _, v in ipairs({65, 63, 65, 63, 65, 65}) do _norns.midi.event(2, {0xB0, 76, v}) end
 check(drawn("MIO") and drawn("CH 1") and drawn("CC 76"), "the device, the channel and the CC"); check(drawn("65") and drawn("63"), "the last values"); check(drawn("REL OFS"), "the verdict"); check(drawn("65 UP"), "and which is up")
@@ -348,14 +354,14 @@ S.set("e1", "num", 76); S.set("e1", "mode", "rel2c"); reset_sent = #sent
 _norns.midi.event(2, {0xB0, 76, 1}); eq(#sent, reset_sent, "a mapped CC does nothing while WATCH is open")
 press(2); eq(page.mode, "rows", "K2 leaves WATCH"); eq(mm.watching, false, "and stops watching"); eq(#set_pages, 0, "without leaving the page")
 -- leaving the page while watching or calibrating stops both
-page.pos = 16; press(3); page.deinit(); eq(mm.watching, false, "leaving the page stops WATCH"); page.init()
+page.pos = 17; press(3); page.deinit(); eq(mm.watching, false, "leaving the page stops WATCH"); page.init()
 S.set("a1", "num", 76); page.pos = 11; press(3); page.dpos = 8; press(3); page.deinit(); eq(mm.calib_target(), nil, "leaving the page stops ONE TURN"); page.init()
 
 -- ---- M32: WATCH shows the device name in full (the DEVICE rows' text), the two Push 2 ports can be told apart
 fresh(); _norns.midi.add(6, "Ableton Push 2 1", "p6"); _norns.midi.add(7, "Ableton Push 2 2", "p7")
 _norns.midi.add(8, "Studio MIDI Interface Number One 2", "p8")  -- 34 characters: wider than the 124 pixels of the line
 _norns.midi.add(9, "Mio Pro 3", "p9")
-page.pos = 16; press(3); eq(page.mode, "watch", "M32: WATCH opens")
+page.pos = 17; press(3); eq(page.mode, "watch", "M32: WATCH opens")
 _norns.midi.event(6, {0xB0, 25, 127}); page.redraw()
 check(drawn("ABLETON PUSH 2 1") and not drawn("ABLETON PUSH 2 2"), "M32: WATCH names the first Push 2 port in full: ABLETON PUSH 2 1")
 check(drawn("CH 1") and drawn("CC 25"), "M32: the channel and the CC are still there")
@@ -393,7 +399,7 @@ S.set("e2", "num", 71); eq(S.state.preset, "CUSTOM", "M32: a mapping changes the
 
 -- ---- M33: the hint on the ACTIONS list, K3 still learns
 fresh()
-page.pos = 15; press(3); eq(page.mode, "actions", "M33: K3 on ACTIONS opens the list")
+page.pos = 16; press(3); eq(page.mode, "actions", "M33: K3 on ACTIONS opens the list")
 page.apos = 2; page.redraw()
 check(drawn("E3 > MORE"), "M33: the title line says E3 > MORE on an action row (it opens the action's own page)")
 check(drawn("K3 LEARN  E3 > MORE  < CLEAR"), "M33: the line under the list says what K3 and E3 do on an action with nothing set")
@@ -455,7 +461,7 @@ local function view_checks(what, open, get, dev_row, ch_row, back)
 end
 view_checks("a control", function() page.pos = 6; press(3) end, function() return S.state.ctl.e2 end, 3, 4, "rows")
 view_checks("an arc encoder", function() page.pos = 11; press(3) end, function() return S.state.ctl.a1 end, 3, 4, "rows")
-view_checks("an action", function() page.pos = 15; press(3); page.apos = 2; turn(3, 1) end, function() return S.state.actions.mix end, 4, 5, "actions")
+view_checks("an action", function() page.pos = 16; press(3); page.apos = 2; turn(3, 1) end, function() return S.state.actions.mix end, 4, 5, "actions")
 -- other rows keep their behavior: NUMBER still applies at once
 fresh(); page.pos = 6; press(3); page.dpos = 2; turn(3, 1); eq(S.state.ctl.e2.num, 0, "M33: NUMBER still changes while E3 turns (unchanged)")
 -- a preset change drops a waiting choice (it belongs to a row of the page that is gone)
@@ -488,10 +494,10 @@ local function afresh() fresh(); S.clear_all_actions(); S.set_actions_on(true); 
 
 afresh()
 local ar = page.rows()
-eq(ar[15], "ACTIONS", "row 15 is ACTIONS"); eq(ar[21], "MIDI ACTIONS", "row 21 is the master switch"); eq(ar[22], "SAVE AS", "SAVE AS follows")
-page.pos = 15; page.redraw(); check(drawn("ACTIONS") and drawn("0 OF 14"), "the ACTIONS row says none is set")
+eq(ar[16], "ACTIONS", "row 16 is ACTIONS"); eq(ar[22], "MIDI ACTIONS", "row 22 is the master switch"); eq(ar[23], "SAVE AS", "SAVE AS follows")
+page.pos = 16; page.redraw(); check(drawn("ACTIONS") and drawn("0 OF 14"), "the ACTIONS row says none is set")
 S.assign_action("mix", "note", 36); page.redraw(); check(drawn("1 OF 14"), "and counts the ones set")
-page.pos = 21; page.redraw(); check(drawn("MIDI ACTIONS") and drawn("ON"), "the master row shows ON")
+page.pos = 22; page.redraw(); check(drawn("MIDI ACTIONS") and drawn("ON"), "the master row shows ON")
 -- the master row: K3 toggles, E3 right is ON, left is OFF, release and delta 0 do nothing
 press(3); eq(S.state.actions_on, false, "K3 on the master row turns it off"); check(drawn("OFF"), "and it shows OFF"); eq(menu_pushed[#menu_pushed], false, "the window menu is told")
 local n0 = #menu_pushed; page.key(3, 0); eq(S.state.actions_on, false, "a key release never acts"); turn(3, 0); eq(S.state.actions_on, false, "delta 0 never acts")
@@ -502,14 +508,14 @@ _norns.midi_actions_changed(true); page.redraw(); check(drawn("ON"), "the shortc
 -- the page fires actions while it is open
 fired = {}; _norns.midi.event(2, {0x90, 36, 100}); eq(table.concat(fired, ","), "mix", "an action fires while the page is open")
 -- the list
-page.pos = 15; press(3); eq(page.mode, "actions", "K3 on ACTIONS opens the list"); check(drawn("ACTIONS") and drawn("ASSIGN ALL"), "the list starts with ASSIGN ALL")
+page.pos = 16; press(3); eq(page.mode, "actions", "K3 on ACTIONS opens the list"); check(drawn("ACTIONS") and drawn("ASSIGN ALL"), "the list starts with ASSIGN ALL")
 local al = page.arows(); eq(#al, 16, "ASSIGN ALL, 14 actions, CLEAR ALL"); eq(al[1], "ASSIGN ALL", "first"); eq(al[2], "MIX", "MIX"); eq(al[15], "SCREENSHOT", "SCREENSHOT"); eq(al[16], "CLEAR ALL", "last")
 turn(2, 1); check(drawn("MIX") and drawn("NOTE 36"), "MIX shows its note"); same_as_redraw("action list")
 turn(2, 99); eq(page.apos, 16, "E2 stops at the bottom"); turn(2, -99); eq(page.apos, 1, "and the top")
 turn(3, 1); eq(page.mode, "actions", "E3 right on ASSIGN ALL changes nothing"); turn(3, -1); eq(page.mode, "actions", "nor E3 left")
 press(2); eq(page.mode, "rows", "K2 goes back to the rows"); eq(page.rows()[page.pos], "ACTIONS", "on the ACTIONS row")
 -- the view of one action
-page.pos = 15; press(3); turn(2, 1); eq(page.apos, 2, "MIX")
+page.pos = 16; press(3); turn(2, 1); eq(page.apos, 2, "MIX")
 press(3); eq(mm.learn.state, "listen", "K3 on an action row learns it"); eq(mm.learn.target, "mix", "MIX"); eq(page.mode, "actions", "in the list"); check(drawn("LEARN MIX") and drawn("PRESS A BUTTON"), "the banner and the row say so"); mm.cancel()
 S.clear_action("mix"); turn(3, -1); eq(page.mode, "actions", "E3 left on an empty action: nothing"); S.assign_action("mix", "note", 36)
 turn(3, -1); eq(S.state.actions.mix.type, "none", "E3 left on an action clears it"); check(drawn("MIX CLEARED"), "and says so"); S.assign_action("mix", "note", 36)
@@ -530,9 +536,9 @@ _norns.midi.event(2, {0x90, 44, 100}); eq(S.state.actions.mix.num, 44, "the note
 page.dpos = 6; page.redraw(); eq(page.adrows()[6], "CLEAR", "CLEAR is last for a note"); press(3); eq(S.state.actions.mix.type, "none", "CLEAR clears the action"); eq(page.mode, "aview", "and stays in the view")
 press(2); eq(page.mode, "actions", "K2 goes back to the list"); press(2); eq(page.mode, "rows", "and to the rows")
 -- a view for an empty action is whole
-page.pos = 15; press(3); turn(2, 5); turn(3, 1); eq(page.mode, "aview", "the view of an empty action opens"); check(drawn("-----") or drawn("NONE"), "it shows it is empty"); turn(2, 1); turn(3, 1); press(2); press(2)
+page.pos = 16; press(3); turn(2, 5); turn(3, 1); eq(page.mode, "aview", "the view of an empty action opens"); check(drawn("-----") or drawn("NONE"), "it shows it is empty"); turn(2, 1); turn(3, 1); press(2); press(2)
 -- ASSIGN ALL
-afresh(); page.pos = 15; press(3); press(3)
+afresh(); page.pos = 16; press(3); press(3)
 eq(mm.walk_index(), 1, "K3 on ASSIGN ALL starts the walk"); check(drawn("ASSIGN ALL"), "the page says so"); check(drawn("1/14"), "with the count"); check(drawn("MIX"), "and the action asked for"); check(drawn("SKIP"), "and says how to skip"); same_as_redraw("walk")
 _norns.midi.event(2, {0x90, 41, 100}); eq(S.state.actions.mix.num, 41, "a note sets the action asked for"); eq(mm.walk_index(), 2, "and the walk goes on"); check(drawn("2/14"), "the count follows")
 turn(2, 1); turn(3, 1); eq(mm.walk_index(), 2, "the encoders leave the walk alone")
@@ -544,7 +550,7 @@ S.assign_action("tape", "note", 42); page.apos = 16; page.redraw(); press(3); eq
 page.apos = 16; press(3); press(3); eq(S.count_actions(), 0, "yes clears every action"); eq(page.mode, "actions", "and goes back to the list")
 -- the owner's pad that opened the manual: the list says which action has which message, a change that makes two things share one says so, a file with a shared message says so
 afresh(); S.assign_action("mute", "note", 36); S.assign_action("manual", "note", 37)
-page.pos = 15; press(3)
+page.pos = 16; press(3)
 local ai = 1 for i, r in ipairs(page.arows()) do if r == "MUTE" then ai = i end end
 page.apos = ai; page.redraw()
 check(drawn("MUTE") and drawn("NOTE 36"), "the list shows the name and its message on one row")
@@ -569,7 +575,7 @@ afresh(); S.assign_action("mute", "note", 36); S.assign_action("manual", "note",
 page.deinit(); page.init(); page.redraw()
 check(sent_has and true or true, "(sent)")
 check(table.concat(sent, " "):find("toast:MIDI MAP: NOTE 36 IS ON MANUAL AND MUTE", 1, true) ~= nil, "opening the page says that two actions share a note (" .. table.concat(sent, " | "):sub(1, 200) .. ")")
-page.pos = 15; page.redraw(); press(3)
+page.pos = 16; page.redraw(); press(3)
 check(page.mode == "actions", "the list opens")
 ai = 1 for i, r in ipairs(page.arows()) do if r == "MUTE" then ai = i end end
 page.apos = ai; page.redraw(); check(drawn("!"), "and marks the action with !"); check(drawn("ALSO MANUAL"), "and says with which")
@@ -577,7 +583,7 @@ press(2)
 -- an error in a handler is visible
 local real = mm.set_actions
 mm.set_actions = function() error("boom") end
-page.mode = "rows"; page.pos = 21; press(3); check(drawn("ERROR"), "an error in a handler shows on the screen"); eq(page.mode, "rows", "and the page is whole")
+page.mode = "rows"; page.pos = 22; press(3); check(drawn("ERROR"), "an error in a handler shows on the screen"); eq(page.mode, "rows", "and the page is whole")
 mm.set_actions = real
 -- the page joins the menu back
 page.deinit(); eq(mm.walk_index(), nil, "leaving ends a walk"); page.init()

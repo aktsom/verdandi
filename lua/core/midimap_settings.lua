@@ -10,7 +10,8 @@
 --   arc_keys=1 arc_keys_accel=0     the keys 5/6 T/Y G/H B/N in the norns window, and the ramp of a held arc key
 --   gain_scale=2         which scale the numbers of a1.gain to a4.gain are on (M58, core/midimap_value.lua: 16 is the old 1, 64 the old 64). a file without this line is on the OLD scale: its numbers are converted once
 --                        (n becomes 16 + 48 ln(n) / ln(64), nearest step; a row with no gain line had the old default 8, now 40) and the file is written again with the line. the same in a preset file
---   arc_trail=off        the trailing wheel of the virtual arc window (M58): off, short, medium, long or longest. missing: off
+--   arc_trail=off        the trailing wheel of the virtual arc window: off or a number 1 to 64 (M62; 64 = no friction). an old file's short, medium, long and longest are read as 1, 13, 23 and 31 (the same time constants). missing: off
+--   ak.type=cc ak.num=40 ak.dev=ANY ak.ch=0 ak.threshold=63 ak.mode=hold     (M62) ARC KEY: the button of a MIDI device that is the arc's round key (key 1); a CC or a note; mode hold or latch. no default in any built-in preset
 --   arc_drag=updown                 how a left-button drag turns a ring of the arc window: updown (up is clockwise) or circle (round the ring). missing: updown on Windows, circle elsewhere
 --      dev: ANY or a device name (core/midimap_value.lua name_matches: `mio` is every port of the mio, `mio 2` that port); ch: 0 = any, 1 to 16
 --   global.dev=ANY global.ch=0       (M32) the top DEVICE and CHANNEL rows of the page: for every mapping with no device (dev ANY) or channel (ch 0) of its own. a mapping can say dev=* / ch=* to mean any device /
@@ -30,7 +31,7 @@ M.log = function(s) print("midimap.conf: " .. s) end
 
 M.IDS = {"e1", "e2", "e3", "k1", "k2", "k3"}
 M.ARC_IDS = {"a1", "a2", "a3", "a4"} -- the four encoders of the virtual arc (docs/port/arc-plan.md)
-M.ALL_IDS = {"e1", "e2", "e3", "k1", "k2", "k3", "a1", "a2", "a3", "a4"}
+M.ALL_IDS = {"e1", "e2", "e3", "k1", "k2", "k3", "a1", "a2", "a3", "a4", "ak"} -- "ak" (M62) is ARC KEY: the arc's round button, mapped like a key (a CC or a note) with a mode hold or latch
 M.ACCELS = {"off", "low", "high"}
 -- the actions (docs/port/midi-actions-plan.md): the buttons of the box and a few utility actions, in the order of the list on the page. there is no quit, no menu navigation, no typing
 -- on Windows the virtual keyboard is not built and its button, key and action are PIN (always on top, docs/port/phase-m16.md): the action is called "pin" there and a file that has the old "keys" lines is read as "pin".
@@ -49,7 +50,34 @@ local function old_gain(f)
   if n ~= nil and n == math.floor(n) and n >= 1 and n <= 64 then return n end
   return V.GAIN_OLD_DEFAULT
 end
-M.TRAILS = {"off", "short", "medium", "long", "longest"} -- the steps of ARC TRAIL (M58); what each one means (the time constants) is in matron/src/platform/linux/arc_trail.h
+-- ARC TRAIL (M62): 0 is OFF, 1 to 63 a trail, 64 no friction. THE SCALE IS HERE and nowhere else (the window gets the time constant of the chosen number from here): the time constant tau (seconds, the speed
+-- falls to 1/e in tau) of number 1 is TRAIL_TAU_MIN, of number 63 TRAIL_TAU_MAX, the numbers between are spread geometrically (the same ratio from one number to the next: even steps of feel). a hard flick
+-- (about 6000 ticks a second, a very quick turn) stops after about tau * ln(6000 / 6): with the 5 s below the trail of 63 lasts about 35 s
+M.TRAIL_TAU_MIN = 0.035
+M.TRAIL_TAU_MAX = 5.0
+M.TRAIL_FREE = 64
+-- the saved names of M58 and the numbers that give nearly the same tau (0.035, 0.09, 0.20, 0.40 s: the numbers 1, 13, 23, 31 give 0.035, 0.091, 0.204 and 0.386 s)
+M.TRAIL_OLD = {off = 0, short = 1, medium = 13, long = 23, longest = 31}
+M.MODES_AK = {"hold", "latch"} -- ARC KEY: the key is down while the device button is held, or each press toggles it
+
+--- the time constant (seconds) of ARC TRAIL number n; 0 for OFF and for 64 (no friction has none)
+function M.trail_tau(n)
+  if n == nil or n < 1 or n >= M.TRAIL_FREE then return 0 end
+  return M.TRAIL_TAU_MIN * (M.TRAIL_TAU_MAX / M.TRAIL_TAU_MIN) ^ ((n - 1) / (M.TRAIL_FREE - 2))
+end
+
+local function trail_secs(t)
+  if t < 10 then return string.format("%.1f", t) end
+  return string.format("%d", math.floor(t + 0.5))
+end
+
+--- what number n means, in plain words for the fixed line at the foot of the page. the time is the one a quick flick (3000 ticks a second, about 3 turns) needs to stop
+function M.trail_info(n)
+  if n == nil or n <= 0 then return "OFF: NO TRAIL" end
+  if n >= M.TRAIL_FREE then return "64: NO FRICTION, UNTIL TOUCHED" end
+  return n .. ": A FLICK STOPS IN " .. trail_secs(M.trail_tau(n) * math.log(3000 / 6)) .. " S"
+end
+
 M.MAX_PRESETS = 64 -- of his own
 M.MAX_NAME = 18
 M.MAX_DEV = 80
@@ -57,7 +85,7 @@ M.MAX_FILE = 8192  -- the conf
 M.MAX_PRESET_FILE = 2048
 
 local function is_enc(id) return id:sub(1, 1) == "e" end
-local function is_key(id) return id:sub(1, 1) == "k" end
+local function is_key(id) return id:sub(1, 1) == "k" or id == "ak" end
 M.ARC_DRAGS = {"updown", "circle"}
 --- the way a drag turns a ring in NEW settings (no midimap.conf yet): up and down, as on Windows (the owner's choice, Windows 0.10.5; Linux since M25)
 function M.arc_drag_default() return "updown" end
@@ -65,18 +93,19 @@ function M.arc_drag_default() return "updown" end
 --- up and down on Windows, round the ring on Linux
 function M.arc_drag_legacy() return os.getenv("NORNS_PLATFORM") == "windows" and "updown" or "circle" end
 
-local function is_arc(id) return id:sub(1, 1) == "a" end
+local function is_arc(id) return id:match("^a%d$") ~= nil end
 
 local function new_action() return {type = "none", dev = "ANY", ch = 0, mode = "relob", dir = "up", threshold = 63} end
 
 local function new_ctl(id)
   if is_enc(id) then return {type = "none", dev = "ANY", ch = 0, mode = "abs", sens = V.SENS_DEFAULT} end
   if is_arc(id) then return {type = "none", dev = "ANY", ch = 0, mode = "abs", gain = V.GAIN_DEFAULT, accel = "off"} end
+  if id == "ak" then return {type = "none", dev = "ANY", ch = 0, threshold = 0, mode = "hold"} end -- ARC KEY: a CC above 0 is down (M62), HOLD
   return {type = "none", dev = "ANY", ch = 0, threshold = 63}
 end
 
 local function defaults()
-  local st = {preset = "NONE", on_clash = "params", arc_keys = true, arc_keys_accel = false, arc_drag = M.arc_drag_default(), arc_trail = "off", actions_on = true, global = {dev = "ANY", ch = 0}, ctl = {}, actions = {}, extra = {}}
+  local st = {preset = "NONE", on_clash = "params", arc_keys = true, arc_keys_accel = false, arc_drag = M.arc_drag_default(), arc_trail = 0, actions_on = true, global = {dev = "ANY", ch = 0}, ctl = {}, actions = {}, extra = {}}
   for _, id in ipairs(M.ALL_IDS) do st.ctl[id] = new_ctl(id) end
   for _, id in ipairs(M.ACTION_IDS) do st.actions[id] = new_action() end
   return st
@@ -92,6 +121,17 @@ local function whole(v)
   end
   if type(v) ~= "number" or v ~= math.floor(v) then return nil end
   return v
+end
+
+--- an arc trail as it is read: off, a number 1 to 64 (as a number or a text) or an old name; nil for anything else
+local function clean_trail(v)
+  if type(v) == "string" then
+    local t = v:match("^%s*(.-)%s*$"):lower()
+    if M.TRAIL_OLD[t] ~= nil then return M.TRAIL_OLD[t] end
+    v = whole(t)
+  end
+  if type(v) == "number" and v == math.floor(v) and v >= 0 and v <= M.TRAIL_FREE then return v end
+  return nil
 end
 
 -- M32 (docs/port/phase-m32.md): the top DEVICE and CHANNEL rows (`M.state.global`) apply to every mapping that has no device (or channel) of its own.
@@ -119,6 +159,11 @@ function M.eff_ch(ch)
   if ch == M.CH_ANY then return 0 end
   return ch
 end
+
+--- the name of a control as the page and the messages say it: ARC KEY for "ak", else the id in capitals (E1, K3, A2, MIX)
+function M.name(id) return id == "ak" and "ARC KEY" or id:upper() end
+--- the id of the control a row of the page stands for ("ARC KEY" is "ak")
+function M.id_of_row(row) return row == "ARC KEY" and "ak" or row:lower() end
 
 local function ch_text(n) return n == M.CH_ANY and "*" or tostring(n) end
 
@@ -154,6 +199,10 @@ local function check_field(id, field, v)
     if n == nil then return nil, "0 (the top CHANNEL row), 1 to 16, or * (any channel)" end
     return n
   elseif field == "mode" then
+    if id == "ak" then
+      if in_list(M.MODES_AK, v) then return v end
+      return nil, "hold or latch"
+    end
     if not (is_enc(id) or is_arc(id)) then return nil, "only encoders have a mode" end
     if in_list(M.MODES, v) then return v end
     return nil, "abs, rel2c, relsm or relob"
@@ -289,6 +338,7 @@ local function builtin_from_text(name, label, text)
   local fields, afields = {}, {}
   for k, v in text:gmatch("([%w%.]+)=(%S+)") do
     local id, field = k:match("^([eka]%d)%.(%w+)$")
+    if id == nil then id, field = k:match("^(ak)%.(%w+)$") end
     local aid, afield = k:match("^act%.(%l+)%.(%l+)$")
     if id then
       fields[id] = fields[id] or {}
@@ -404,6 +454,7 @@ function M.load()
       return
     end
     local id, field = k:match("^([eka]%d)%.(%w+)$")
+    if id == nil then id, field = k:match("^(ak)%.(%w+)$") end
     if id and M.state.ctl[id] == nil then id = nil end -- a5 and the like are unknown keys
     local aid, afield = k:match("^act%.(%l+)%.(%l+)$")
     if WINDOWS and aid == "keys" then aid = "pin" end
@@ -427,8 +478,9 @@ function M.load()
       if v == "updown" or v == "circle" then st.arc_drag = v
       else M.log(string.format("arc_drag=%s is not updown or circle, using %s", v:sub(1, 40), M.arc_drag_legacy())) end
     elseif k == "arc_trail" then
-      if in_list(M.TRAILS, v) then st.arc_trail = v
-      else M.log(string.format("arc_trail=%s is not off, short, medium, long or longest, using off", v:sub(1, 40))) end
+      local n = clean_trail(v)
+      if n ~= nil then st.arc_trail = n
+      else M.log(string.format("arc_trail=%s is not off or a number from 1 to 64, using off", v:sub(1, 40))) end
     elseif k == "global.dev" then
       local d = clean_dev(v)
       if d ~= nil and d ~= "*" then st.global.dev = d
@@ -474,7 +526,7 @@ function M.load()
   M.last_rel = nil
   for i = #M.ALL_IDS, 1, -1 do
     local c = st.ctl[M.ALL_IDS[i]]
-    if M.last_rel == nil and c.mode and c.mode ~= "abs" and c.type ~= "none" then M.last_rel = c.mode end
+    if M.last_rel == nil and c.mode and c.mode ~= "abs" and c.type ~= "none" and M.ALL_IDS[i] ~= "ak" then M.last_rel = c.mode end
   end
   if st.preset ~= "CUSTOM" and M.preset_by_name(st.preset) == nil then
     M.log("preset=" .. st.preset .. ": there is no such preset, using CUSTOM (the mappings stay)")
@@ -508,6 +560,7 @@ local function write_ctl(f, id, c, with_device)
     f:write(id .. ".accel=" .. c.accel .. "\n")
   else
     f:write(id .. ".threshold=" .. c.threshold .. "\n")
+    if id == "ak" then f:write(id .. ".mode=" .. c.mode .. "\n") end
   end
 end
 
@@ -549,7 +602,7 @@ function M.save()
   f:write("arc_keys=" .. (st.arc_keys and "1" or "0") .. "\n")
   f:write("arc_keys_accel=" .. (st.arc_keys_accel and "1" or "0") .. "\n")
   f:write("arc_drag=" .. st.arc_drag .. "\n")
-  f:write("arc_trail=" .. st.arc_trail .. "\n")
+  f:write("arc_trail=" .. (st.arc_trail == 0 and "off" or tostring(st.arc_trail)) .. "\n")
   f:write("actions=" .. (st.actions_on and "1" or "0") .. "\n")
   f:write("global.dev=" .. st.global.dev .. "\n")
   f:write("global.ch=" .. st.global.ch .. "\n")
@@ -689,8 +742,9 @@ function M.set_arc_keys_accel(v)
 end
 
 function M.set_arc_trail(v)
-  if not in_list(M.TRAILS, v) then return false, "off, short, medium, long or longest" end
-  M.state.arc_trail = v
+  local n = clean_trail(v)
+  if n == nil then return false, "off or 1 to 64" end
+  M.state.arc_trail = n
   M.save()
   return true
 end
@@ -750,6 +804,7 @@ local function read_preset_file(path, file)
     if k == "sens_scale" then file_scale = math.min(tonumber(v) or 1, V.SENS_SCALE) return end
     if k == "gain_scale" then gain_scale = math.min(tonumber(v) or 1, V.GAIN_SCALE) return end
     local id, field = k:match("^([eka]%d)%.(%w+)$")
+    if id == nil then id, field = k:match("^(ak)%.(%w+)$") end
     if id and not in_list(M.ALL_IDS, id) then id = nil end
     local aid, afield = k:match("^act%.(%l+)%.(%l+)$")
     if WINDOWS and aid == "keys" then aid = "pin" end
@@ -786,6 +841,11 @@ local function read_preset_file(path, file)
         p.arcs[id].gain = V.gain_from_old(old_gain(fields[id]))
       end
     end
+  end
+  -- ARC KEY (M62) only if the file has any of its keys (a preset from before it, and the built-in ones, leave the mapping alone)
+  if fields.ak ~= nil then
+    p.akey = new_ctl("ak")
+    finish_ctl("ak", fields.ak, p.akey, "preset " .. file .. ": ")
   end
   -- the actions only if the file has any of their keys (a preset from before them leaves them alone)
   for _, id in ipairs(M.ACTION_IDS) do
@@ -859,6 +919,12 @@ function M.select_preset(name)
       c.dev, c.ch = "ANY", 0
       M.state.ctl[id] = c
     end
+  end
+  if p.akey ~= nil then
+    local c = new_ctl("ak")
+    for k, v in pairs(p.akey) do c[k] = v end
+    c.dev, c.ch = "ANY", 0
+    M.state.ctl.ak = c
   end
   if p.actions ~= nil then
     for _, id in ipairs(M.ACTION_IDS) do

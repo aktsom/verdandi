@@ -63,7 +63,7 @@ local function cc(id, ch, num, val) send(id, {0xB0 + ch - 1, num, val}) end
 local function note_on(id, ch, n, vel) send(id, {0x90 + ch - 1, n, vel}) end
 local function note_off(id, ch, n) send(id, {0x80 + ch - 1, n, 0}) end
 local config, touches = {}, {}
-_norns.arc_trail_config = function(s) config[#config + 1] = "trail:" .. s end
+_norns.arc_trail_config = function(s, tau) config[#config + 1] = "trail:" .. s .. "/" .. tostring(tau) end
 _norns.arc_keys_config = function(s) config[#config + 1] = "accel:" .. s end
 _norns.arc_drag_config = function(s) config[#config + 1] = "drag:" .. s end
 _norns.arc_touch = function(n, d) touches[#touches + 1] = n .. ":" .. d; out[#out + 1] = "touch:" .. n .. ":" .. d; return true end
@@ -79,25 +79,25 @@ end
 
 -- ---- (1) a saved setting reaches the window at once (before: only with the next MIDI message or at the next start)
 setup()
-S.set_arc_trail("longest"); eq(sent():match("trail:4") ~= nil, true, "ARC TRAIL saved: the window is told the step at once")
-S.set_arc_trail("off"); eq(sent():match("trail:0") ~= nil, true, "OFF: told at once")
-S.set_arc_trail("short"); eq(sent():match("trail:1") ~= nil, true, "SHORT: told at once")
+S.set_arc_trail(31); eq(sent():match("trail:31/") ~= nil, true, "ARC TRAIL saved: the window is told the step at once")
+S.set_arc_trail(0); eq(sent():match("trail:0/") ~= nil, true, "OFF: told at once")
+S.set_arc_trail(1); eq(sent():match("trail:1/") ~= nil, true, "1: told at once")
 S.set_arc_drag("circle"); eq(sent():match("drag:0") ~= nil, true, "ARC DRAG saved: told at once (circle)")
 S.set_arc_drag("updown"); eq(sent():match("drag:1") ~= nil, true, "ARC DRAG: told at once (up and down)")
 S.set_arc_keys_accel(true); eq(sent():match("accel:1") ~= nil, true, "the arc keys' acceleration: told at once")
 S.set_arc_keys_accel(false); eq(sent():match("accel:0") ~= nil, true, "and off")
 -- the whole state goes with each one (every setting is handed over together), so a change cannot be missed by one of them
-S.set_arc_trail("medium"); local all = sent(); check(all:find("trail:2", 1, true) and all:find("drag:", 1, true) and all:find("accel:", 1, true), "every arc setting is handed over together: " .. all)
+S.set_arc_trail(13); local all = sent(); check(all:find("trail:13/", 1, true) and all:find("drag:", 1, true) and all:find("accel:", 1, true), "every arc setting is handed over together: " .. all)
 -- a preset, a clear and a set of a mapping save too: the window follows (the layer's own pass is still there)
 S.select_preset("PUSH 2"); check(sent() ~= "", "a preset change is handed over")
 -- nothing breaks when the window's functions do not exist (the Mac: weaver registers them everywhere, but the layer checks)
 local save1, save2 = _norns.arc_trail_config, _norns.arc_drag_config
 _norns.arc_trail_config = nil; _norns.arc_drag_config = nil
-S.set_arc_trail("long"); eq(S.state.arc_trail, "long", "no window function: the setting is still saved")
+S.set_arc_trail(23); eq(S.state.arc_trail, 23, "no window function: the setting is still saved")
 _norns.arc_trail_config, _norns.arc_drag_config = save1, save2
 -- an error in the hand-over never stops a save
 S.on_save = function() error("boom") end
-S.set_arc_trail("short"); eq(S.state.arc_trail, "short", "a failing hand-over does not stop the save")
+S.set_arc_trail(1); eq(S.state.arc_trail, 1, "a failing hand-over does not stop the save")
 S.on_save = nil; mm.load(); S.on_save = S.on_save -- (the layer sets it again when it is loaded)
 
 -- ---- (2) the touch of a Push 2 encoder

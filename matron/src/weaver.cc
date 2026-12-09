@@ -444,6 +444,8 @@ static int _test_quit(lua_State *l);
 static int _arc_keys_config(lua_State *l);
 static int _arc_drag_config(lua_State *l);
 static int _arc_trail_config(lua_State *l);
+static int _arc_trail_stop(lua_State *l);
+static int _arc_key(lua_State *l);
 static int _arc_touch(lua_State *l);
 static int _arc_look(lua_State *l);
 static int _arc_keys_block(lua_State *l);
@@ -894,6 +896,8 @@ void w_init(void) {
     lua_register_norns("arc_keys_config", &_arc_keys_config);
     lua_register_norns("arc_drag_config", &_arc_drag_config);
     lua_register_norns("arc_touch", &_arc_touch); // M60: the touch of a mapped encoder begins or ends (the trail of a let-go encoder)
+    lua_register_norns("arc_trail_stop", &_arc_trail_stop); // M62
+    lua_register_norns("arc_key", &_arc_key); // M62
     lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
     lua_register_norns("arc_look", &_arc_look); // M59: ARC LEDS and ARC BOX
     lua_register_norns("arc_keys_block", &_arc_keys_block);
@@ -4753,8 +4757,28 @@ int _arc_touch(lua_State *l) {
 }
 
 int _arc_trail_config(lua_State *l) {
-    sdl_bridge_arc_trail_config((int)luaL_checkinteger(l, 1));
+    sdl_bridge_arc_trail_config((int)luaL_checkinteger(l, 1), (int)luaL_optinteger(l, 2, 0));
     return 0;
+}
+
+/***
+ * Linux and Windows desktop (M62): every wheel trail of the arc window stops (a script is loaded or unloaded)
+ * @function arc_trail_stop
+ */
+int _arc_trail_stop(lua_State *l) {
+    sdl_bridge_arc_trail_stop();
+    return 0;
+}
+
+/***
+ * Linux and Windows desktop (M62): the MIDI device button that MIDI MAP > ARC KEY maps to the arc's round key (key 1)
+ * @function arc_key
+ * @tparam integer op 0 up (the device button is let go, or the mapping is gone), 1 down, 2 toggle (a press, mode LATCH)
+ * @treturn boolean true if the arc window is open and the message was handed over
+ */
+int _arc_key(lua_State *l) {
+    lua_pushboolean(l, sdl_bridge_arc_key((int)luaL_checkinteger(l, 1)) != 0);
+    return 1;
 }
 
 /***

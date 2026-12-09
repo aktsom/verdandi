@@ -244,7 +244,7 @@ local okm, whym = S.save_preset("one more"); check(okm == false and tostring(why
 -- ---- the arc encoders A1 to A4 (docs/port/arc-plan.md 3.4)
 fresh()
 st = S.load()
-eq(table.concat(S.ALL_IDS, ","), "e1,e2,e3,k1,k2,k3,a1,a2,a3,a4", "the controls: six and four arc encoders")
+eq(table.concat(S.ALL_IDS, ","), "e1,e2,e3,k1,k2,k3,a1,a2,a3,a4,ak", "the controls: six, four arc encoders and ARC KEY")
 for _, id in ipairs({"a1", "a2", "a3", "a4"}) do
   local c = st.ctl[id]
   eq(c.type, "none", id .. " default type"); eq(c.dev, "ANY", id .. " default device"); eq(c.ch, 0, id .. " default channel")

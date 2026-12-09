@@ -67,7 +67,7 @@ print("PROBE plain wheel done")
 print("PROBE arc drag done")
 # M59 (docs/port/phase-m59.md): the trail, the key button and ROT with real mouse events. the window is 688 x 240 pixels at 1:1 here
 S.set_arc_drag("circle")
-S.set_arc_trail("longest")
+S.set_arc_trail(31)
 # a flick: a quarter turn round ring 1 in 15 degree steps ten milliseconds apart, released while it moves. the trail (LONGEST) goes on by itself
 print("PROBE flick 1 start")
 #sh ID=$(xdotool search --name '^arc$' | head -1); a="mousemove --window $ID 104 64 mousedown 1"; for d in 15 30 45 60 75 90; do x=$(awk -v d=$d 'BEGIN { printf "%d", 104 + 40 * sin(d * 3.14159265 / 180) }'); y=$(awk -v d=$d 'BEGIN { printf "%d", 104 - 40 * cos(d * 3.14159265 / 180) }'); a="$a mousemove --window $ID $x $y sleep 0.01"; done; xdotool $a mouseup 1
@@ -102,19 +102,19 @@ print("PROBE pressed button")
 print("PROBE pressed button settled")
 #sleep 3.0
 print("PROBE after button press")
-S.set_arc_trail("off")
+S.set_arc_trail(0)
 # M60: ARC TRAIL changed while norns runs reaches the window at once, with no mm.changed() and no MIDI message (the menu's page saves through this function): OFF and a flick has no trail, LONGEST and it has
 print("PROBE live off start")
 #sh ID=$(xdotool search --name '^arc$' | head -1); a="mousemove --window $ID 104 64 mousedown 1"; for d in 15 30 45 60 75 90; do x=$(awk -v d=$d 'BEGIN { printf "%d", 104 + 40 * sin(d * 3.14159265 / 180) }'); y=$(awk -v d=$d 'BEGIN { printf "%d", 104 - 40 * cos(d * 3.14159265 / 180) }'); a="$a mousemove --window $ID $x $y sleep 0.01"; done; xdotool $a mouseup 1
 #sleep 3.0
 print("PROBE live off done")
-S.set_arc_trail("longest")
+S.set_arc_trail(31)
 #sleep 0.5
 print("PROBE live on start")
 #sh ID=$(xdotool search --name '^arc$' | head -1); a="mousemove --window $ID 104 64 mousedown 1"; for d in 15 30 45 60 75 90; do x=$(awk -v d=$d 'BEGIN { printf "%d", 104 + 40 * sin(d * 3.14159265 / 180) }'); y=$(awk -v d=$d 'BEGIN { printf "%d", 104 - 40 * cos(d * 3.14159265 / 180) }'); a="$a mousemove --window $ID $x $y sleep 0.01"; done; xdotool $a mouseup 1
 #sleep 4.5
 print("PROBE live on done")
-S.set_arc_trail("off")
+S.set_arc_trail(0)
 # the key button: the left button is momentary, the right one latches (the first right click holds the key, the next lets it go)
 #sh ID=$(xdotool search --name '^arc$' | head -1); xdotool mousemove --window $ID 35 173 mousedown 1; sleep 0.3; xdotool mouseup 1
 print("PROBE button left")
@@ -145,3 +145,48 @@ print("PROBE rot 180 events")
 #sleep 1.0
 #sh xdotool search --name '^arc$' getwindowgeometry --shell | tr '\n' ' ' > "$MARKS.geom0again"; cp "$NORNS_HOME/.varc-rotation" "$NORNS_HOME/varc.rot0" 2> /dev/null
 print("PROBE arc m59 done")
+-- M62 (docs/port/phase-m62.md): ARC KEY, a MIDI button mapped to the arc's round button, through the real layer and the real window (the messages are the ones midi.lua hands to the layer), HOLD and LATCH
+S.clear("ak"); S.assign("ak", "cc", 40, "ANY"); S.set("ak", "mode", "hold"); mm.changed()
+PAD = {name = "Test Pad", id = 78, port = 78}
+mm.enabled = true
+print("PROBE m62 hold start")
+mm.event(PAD, {0xB0, 40, 127})
+#sleep 0.4
+print("PROBE m62 hold down")
+mm.event(PAD, {0xB0, 40, 0})
+#sleep 0.4
+print("PROBE m62 hold done")
+S.set("ak", "mode", "latch"); mm.changed()
+mm.event(PAD, {0xB0, 40, 127}); mm.event(PAD, {0xB0, 40, 0})
+#sleep 0.4
+print("PROBE m62 latch 1")
+mm.event(PAD, {0xB0, 40, 127}); mm.event(PAD, {0xB0, 40, 0})
+#sleep 0.4
+print("PROBE m62 latch done")
+S.clear("ak"); mm.changed()
+-- ARC TRAIL 64: no friction. a flick and the release; five seconds later the wheel still turns; a click on the ring stops it, and nothing turns after that
+S.set_arc_drag("circle")
+S.set_arc_trail(64)
+print("PROBE n64 start")
+#sh ID=$(xdotool search --name '^arc$' | head -1); a="mousemove --window $ID 104 64 mousedown 1"; for d in 15 30 45 60 75 90; do x=$(awk -v d=$d 'BEGIN { printf "%d", 104 + 40 * sin(d * 3.14159265 / 180) }'); y=$(awk -v d=$d 'BEGIN { printf "%d", 104 - 40 * cos(d * 3.14159265 / 180) }'); a="$a mousemove --window $ID $x $y sleep 0.01"; done; xdotool $a mouseup 1
+print("PROBE n64 released")
+#sleep 1.5
+print("PROBE n64 early")
+#sleep 4.0
+print("PROBE n64 late")
+#sh ID=$(xdotool search --name '^arc$' | head -1); xdotool mousemove --window $ID 104 124 click 1
+print("PROBE n64 pressed")
+#sleep 0.5
+print("PROBE n64 pressed settled")
+#sleep 2.0
+print("PROBE n64 after")
+-- 64 and a script that is loaded while it trails: the trail must not run into the next script (the probe script counts what the window sends; the new one starts at zero)
+print("PROBE n64b start")
+#sh ID=$(xdotool search --name '^arc$' | head -1); a="mousemove --window $ID 104 64 mousedown 1"; for d in 15 30 45 60 75 90; do x=$(awk -v d=$d 'BEGIN { printf "%d", 104 + 40 * sin(d * 3.14159265 / 180) }'); y=$(awk -v d=$d 'BEGIN { printf "%d", 104 - 40 * cos(d * 3.14159265 / 180) }'); a="$a mousemove --window $ID $x $y sleep 0.01"; done; xdotool $a mouseup 1
+#sleep 1.0
+norns.script.load("code/probe/window_probe.lua")
+#sleep 4
+print("PROBE n64b loaded")
+#sleep 3
+print("PROBE n64b after")
+S.set_arc_trail(0)

@@ -135,3 +135,8 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## M61: WATCH shows notes (no gate)
 - WATCH now also lists notes. Reversible (the `kind == 0x90/0x80` branch in `M.event`). If the Push 2's touch notes turn out to arrive on the Live port ("Ableton Push 2 1"), options for the owner: (a) the touch pairing ignores the device and uses the channel only, (b) both ports are mapped by the owner choosing the Live port for the A rows, (c) a DEVICE row value "ANY". Recommendation: wait for the WATCH result before choosing.
+
+## M62: ARC TRAIL numbers and ARC KEY (no gate)
+- ARC TRAIL number scale: 1 = 0.035 s, 63 = 5 s (geometric), 64 = no friction. The long end (5 s, about 31 s for a flick) is my choice of "tens of seconds": one constant, `M.TRAIL_TAU_MAX` in `midimap_settings.lua`. Old names become 1, 13, 23, 31 (within 3.5 per cent of the old time constants). Reversible: the constants and `TRAIL_OLD`.
+- ARC KEY and the mouse: three sources of key 1 with their own bits, down while any is set, each clears only its own (`arc_button.h`). The alternative (one shared latch) would let a mapped press undo the mouse's latch. A latch survives leaving the page, a held button does not.
+- ARC KEY CC threshold default 0 (a value above 0 is down), not 63 as for K1 to K3, as asked. The row has no default in any built-in preset; selecting a built-in preset leaves the mapping alone.

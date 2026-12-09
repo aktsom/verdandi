@@ -870,3 +870,6 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 
 ## M61: MIDI MAP > WATCH shows notes
 - Built and tested here (`phase-m61.md`): WATCH records note on and off (device, channel, NOTE n, ON and OFF), says "TOUCH NOTE OF A1" for a paired touch note. Cause of the owner's report: WATCH only recorded CCs; nothing filters notes before it. Not verified: which port the Push 2 sends touch and pad notes on (HARDWARE-CHECKLIST).
+
+## M62: ARC TRAIL as numbers, mappable ARC KEY
+- Built and tested here (`phase-m62.md`): ARC TRAIL is OFF or 1 to 64 (geometric time constants 0.035 s to 5 s, 64 no friction; the old names are read as 1, 13, 23, 31), the info line, a trail stops on a script load or unload too; the ARC KEY row (CC or note, learn, device and channel, HOLD or LATCH, presets) with the mouse and the mapped button as separate sources of key 1. Not shown here: the feel with a real hand and Push 2 (HARDWARE-CHECKLIST). Stage 2 (sharing the real grids) has not been started.
