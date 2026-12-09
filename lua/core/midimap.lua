@@ -337,7 +337,6 @@ local watch = V.watch_new()
 
 function M.watch_start() watch = V.watch_new(); M.watching = true end
 function M.watch_stop() M.watching = false end
-function M.watch_view() return V.watch_view(watch) end
 
 -- ---------------------------------------------------------------- ONE TURN: the gain of an arc encoder from one turn of its knob
 local calib = nil
@@ -816,6 +815,21 @@ function M.touch_note(c)
   return nil
 end
 
+function M.watch_view()
+  local view = V.watch_view(watch)
+  -- M61: a note that is the touch note of an A1 to A4 row (a Push 2 track encoder's touch, see M.touch_note) says so, on the device and channel of that row
+  if view.note ~= nil then
+    for _, id in ipairs(M.ALL_IDS) do
+      local c = S.state.ctl[id]
+      if id:sub(1, 1) == "a" and M.touch_note(c) == view.note and matches(c, {name = view.dev}, view.ch) then
+        view.verdict, view.hint = "TOUCH NOTE OF " .. id:upper(), "ITS TRAIL USES IT"
+        break
+      end
+    end
+  end
+  return view
+end
+
 local function arc_touch(d, kind, ch, d1, d2)
   if (kind ~= 0x90 and kind ~= 0x80) or _norns.arc_touch == nil then return end
   for _, id in ipairs(M.ALL_IDS) do
@@ -890,7 +904,8 @@ function M.event(d, data)
   local ch = status % 16 + 1
   sync()
   if M.watching then
-    if kind == 0xB0 and d.name ~= nil then V.watch_add(watch, d.name, ch, d1, d2); notify() end
+    if kind == 0xB0 and d.name ~= nil then V.watch_add(watch, d.name, ch, d1, d2); notify()
+    elseif (kind == 0x90 or kind == 0x80) and d.name ~= nil then V.watch_add_note(watch, d.name, ch, d1, kind == 0x90 and d2 > 0); notify() end
     return
   end
   if calib ~= nil then

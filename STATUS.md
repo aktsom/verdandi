@@ -867,3 +867,6 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 ## M60: arc window fixes, ARC TRAIL live, trail for Push 2 encoders
 - Built and tested here (`phase-m60.md`): button beside ring 1 at every angle (26 units, equal gaps, geometry test), the live ARC TRAIL / ARC DRAG / accel (cause: handed over only by the next MIDI message), the touch-driven trail (Push 2 touch notes 0 to 7 for CC 71 to 78, no new UI). Not shown: a real Push 2 (does it send the touch notes in the owner's mode?), the feel of the trail on a real encoder (HARDWARE-CHECKLIST). Stage 2 not started.
 
+
+## M61: MIDI MAP > WATCH shows notes
+- Built and tested here (`phase-m61.md`): WATCH records note on and off (device, channel, NOTE n, ON and OFF), says "TOUCH NOTE OF A1" for a paired touch note. Cause of the owner's report: WATCH only recorded CCs; nothing filters notes before it. Not verified: which port the Push 2 sends touch and pad notes on (HARDWARE-CHECKLIST).

@@ -1072,3 +1072,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Push 2: does a touch of an encoder send a note on and a note off (notes 0 to 7 for the eight track encoders)? With MIDI MAP > WATCH or any MIDI monitor on the Push 2 in the mode you use. If it does not, say what it sends.
 - [ ] Push 2 trail: A1 to A4 on CC 75 to 78 (the PUSH 2 preset): turn an encoder quickly and let go: the ring goes on and fades; touching it again, or turning it, stops it at once; with ARC TRAIL OFF it stops dead as before. Is the touch release time (a lift after a pause) what you expect?
 
+
+## M61: WATCH notes and the Push 2 touch (owner, by hand)
+- SYSTEM > MIDI MAP > WATCH: touch a track encoder without turning, then let go. Expect NOTE 0 to 7 with ON then OFF; note the device name ("Ableton Push 2 2" or "1"), the channel and the number. A1 to A4 (CC 75 to 78) should read "TOUCH NOTE OF A1" and so on. Press a pad and note its number and device. Not verified by me (no Windows, no Push 2).

@@ -133,6 +133,22 @@ note_on(2, 1, 2, 127); eq(took(), "2:1", "A2 on CC 73 (the third track encoder):
 -- MIDI MAP off: nothing
 setup(function() S.select_preset("PUSH 2") end)
 mm.enabled = false; note_on(5, 1, 4, 127); eq(took(), "", "the layer is off: no touch"); mm.enabled = true
+-- ---- (3) M61: WATCH shows the notes, and says when one is the touch note of an A row
+push()
+mm.watch_start()
+note_on(5, 1, 4, 127); local wv = mm.watch_view()
+eq(wv.note, 4, "WATCH: the touch's note number"); eq(wv.ch, 1, "WATCH: its channel"); eq(wv.dev, "Push 2", "WATCH: its device"); eq(wv.values[1], "ON", "WATCH: ON")
+eq(wv.verdict, "TOUCH NOTE OF A1", "WATCH: says it is A1's touch note"); eq(took(), "", "WATCH: the touch holds no ring while watching")
+note_off(5, 1, 4); wv = mm.watch_view(); eq(wv.values[2], "OFF", "WATCH: OFF"); eq(wv.verdict, "TOUCH NOTE OF A1", "WATCH: still A1's")
+note_on(5, 1, 36, 100); wv = mm.watch_view(); eq(wv.note, 36, "WATCH: a pad's note"); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: a pad is no touch note")
+note_on(5, 3, 4, 127); wv = mm.watch_view(); eq(wv.ch, 3, "WATCH: the channel is shown"); eq(wv.verdict, "TOUCH NOTE OF A1", "WATCH: A1 listens on every channel here, so channel 3 is its touch too")
+mm.watch_stop()
+setup(function() S.select_preset("PUSH 2"); S.set("a1", "ch", 3); S.set("a1", "dev", "mio") end)
+mm.watch_start()
+note_on(5, 3, 4, 127); wv = mm.watch_view(); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: A1 is set to the mio, a Push 2's note 4 is not its touch")
+note_on(2, 1, 4, 127); wv = mm.watch_view(); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: A1 is set to channel 3, channel 1 is not its touch")
+note_on(2, 3, 4, 127); wv = mm.watch_view(); eq(wv.verdict, "TOUCH NOTE OF A1", "WATCH: the row's device and channel are its touch")
+mm.watch_stop(); note_on(2, 3, 4, 127); eq(took(), "1:1", "after WATCH the touch works again")
 -- the mac and the device have no arc_touch
 _norns.arc_touch = nil; note_on(5, 1, 4, 127); note_off(5, 1, 4)
 check(true, "no arc_touch function: nothing happens and nothing breaks")

@@ -1,0 +1,30 @@
+== arc_touch
+FAIL WATCH: the touch's note number: got nil, wanted 4
+FAIL WATCH: its channel: got nil, wanted 1
+FAIL WATCH: its device: got nil, wanted Push 2
+FAIL WATCH: ON: got nil, wanted ON
+FAIL WATCH: says it is A1's touch note: got TURN AN ENCODER, wanted TOUCH NOTE OF A1
+FAIL WATCH: OFF: got nil, wanted OFF
+FAIL WATCH: still A1's: got TURN AN ENCODER, wanted TOUCH NOTE OF A1
+FAIL WATCH: a pad's note: got nil, wanted 36
+FAIL WATCH: a pad is no touch note: got TURN AN ENCODER, wanted A NOTE, NOT A CC
+FAIL WATCH: the channel is shown: got nil, wanted 3
+FAIL WATCH: A1 listens on every channel here, so channel 3 is its touch too: got TURN AN ENCODER, wanted TOUCH NOTE OF A1
+FAIL WATCH: A1 is set to the mio, a Push 2's note 4 is not its touch: got TURN AN ENCODER, wanted A NOTE, NOT A CC
+FAIL WATCH: A1 is set to channel 3, channel 1 is not its touch: got TURN AN ENCODER, wanted A NOTE, NOT A CC
+FAIL WATCH: the row's device and channel are its touch: got TURN AN ENCODER, wanted TOUCH NOTE OF A1
+arc_touch_test: 14 failed
+== midimap_layer
+FAIL watch: a note on shows its number: got nil, wanted 60
+FAIL watch: and it is not a CC: got 72, wanted nil
+FAIL watch: the note's channel: got 3, wanted 2
+FAIL watch: ON: got 63, wanted ON
+FAIL watch: a note off is the same note: got nil, wanted 60
+FAIL watch: the note off's channel: got 3, wanted 2
+FAIL watch: OFF: got nil, wanted OFF
+FAIL watch: a note on with velocity 0 is OFF: got nil, wanted OFF
+== midimap_page
+FAIL WATCH: a note shows the device, the channel and NOTE 4
+FAIL and no CC with it
+FAIL WATCH: ON and OFF
+FAIL WATCH: the verdict says it is a note

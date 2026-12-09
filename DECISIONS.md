@@ -132,3 +132,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - The Push 2 trail needs no new UI: an A1 to A4 row that is a CC from 71 to 78 has its touch note `CC - 71` (Push 2 manual, not checked on hardware). Other controllers' touch signals are not handled; if the owner wants one, the least cluttered way would be a single "TOUCH NOTE" line in the A1 to A4 detail view (not built; asking first).
 - The trail starts only from the end of a touch that was turning in the last 70 ms; never from "steps stopped arriving".
 
+
+## M61: WATCH shows notes (no gate)
+- WATCH now also lists notes. Reversible (the `kind == 0x90/0x80` branch in `M.event`). If the Push 2's touch notes turn out to arrive on the Live port ("Ableton Push 2 1"), options for the owner: (a) the touch pairing ignores the device and uses the channel only, (b) both ports are mapped by the owner choosing the Live port for the A rows, (c) a DEVICE row value "ANY". Recommendation: wait for the WATCH result before choosing.

@@ -850,7 +850,7 @@ local function redraw_watch()
   screen.level(4)
   screen.move(126, 8)
   screen.text_right("MIDI MAP")
-  if w.cc ~= nil then
+  if w.cc ~= nil or w.note ~= nil then
     -- M32: the device name has the line to itself and is shown in full (the same text as the DEVICE rows); a name wider than the screen keeps its end, with the port number
     screen.level(15)
     screen.move(2, 22)
@@ -860,7 +860,7 @@ local function redraw_watch()
     screen.text("LAST SIX")
     screen.level(15)
     screen.move(126, 31)
-    screen.text_right("CH " .. w.ch .. "  CC " .. w.cc)
+    screen.text_right("CH " .. w.ch .. (w.note ~= nil and ("  NOTE " .. w.note) or ("  CC " .. w.cc)))
     for i, v in ipairs(w.values) do
       screen.move(2 + (i - 1) * 21, 42)
       screen.text(tostring(v))

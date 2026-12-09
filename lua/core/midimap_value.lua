@@ -345,11 +345,12 @@ function V.watch_size(w)
   return n
 end
 
-function V.watch_add(w, dev, ch, cc, v)
-  local key = tostring(dev) .. "|" .. ch .. "|" .. cc
+function V.watch_add(w, dev, ch, cc, v, kind)
+  kind = kind or "cc"
+  local key = (kind == "note" and "note|" or "") .. tostring(dev) .. "|" .. ch .. "|" .. cc
   local e = w.map[key]
   if e == nil then
-    e = {dev = dev, ch = ch, cc = cc, values = {}}
+    e = {dev = dev, ch = ch, cc = cc, kind = kind, values = {}}
     w.map[key] = e
   else
     for i, k in ipairs(w.order) do if k == key then table.remove(w.order, i) break end end
@@ -364,6 +365,11 @@ function V.watch_add(w, dev, ch, cc, v)
   end
 end
 
+--- M61: a note message in WATCH: the note number, and ON or OFF for each message (a note on with velocity 0 is OFF). the same list of the last six as a CC has
+function V.watch_add_note(w, dev, ch, note, on)
+  V.watch_add(w, dev, ch, note, on and "ON" or "OFF", "note")
+end
+
 local WATCH_TEXT = {
   rel2c = {"LOOKS LIKE REL 2S", "1 UP  127 DOWN"},
   relsm = {"LOOKS LIKE REL SIGN", "1 UP  65 DOWN"},
@@ -375,7 +381,13 @@ local WATCH_TEXT = {
 function V.watch_view(w)
   local e = w.last and w.map[w.last]
   if e == nil then return {values = {}, verdict = "TURN AN ENCODER", hint = "ONE CLICK EACH WAY"} end
-  local view = {dev = e.dev, ch = e.ch, cc = e.cc, values = {table.unpack(e.values)}}
+  local view = {dev = e.dev, ch = e.ch, values = {table.unpack(e.values)}}
+  if e.kind == "note" then
+    view.note = e.cc
+    view.verdict, view.hint = "A NOTE, NOT A CC", "A PAD OR A TOUCH"
+    return view
+  end
+  view.cc = e.cc
   if #e.values < 4 then
     view.verdict, view.hint = "TURN ONE CLICK EACH WAY", "A FEW TIMES"
     return view

@@ -339,6 +339,10 @@ press(3); eq(page.mode, "watch", "K3 opens the WATCH view"); check(drawn("WATCH"
 for _, v in ipairs({65, 63, 65, 63, 65, 65}) do _norns.midi.event(2, {0xB0, 76, v}) end
 check(drawn("MIO") and drawn("CH 1") and drawn("CC 76"), "the device, the channel and the CC"); check(drawn("65") and drawn("63"), "the last values"); check(drawn("REL OFS"), "the verdict"); check(drawn("65 UP"), "and which is up")
 same_as_redraw("in WATCH")
+-- M61: a note is shown the same way: the device, the channel, NOTE n, ON and OFF
+_norns.midi.event(2, {0x90, 4, 127}); _norns.midi.event(2, {0x80, 4, 0})
+check(drawn("MIO") and drawn("CH 1") and drawn("NOTE 4"), "WATCH: a note shows the device, the channel and NOTE 4"); check(not drawn("CC 76"), "and no CC with it")
+check(drawn("ON") and drawn("OFF"), "WATCH: ON and OFF"); check(drawn("A NOTE, NOT A CC"), "WATCH: the verdict says it is a note"); same_as_redraw("a note in WATCH")
 turn(2, 1); turn(3, 1); eq(page.mode, "watch", "the encoders leave WATCH alone"); press(3); eq(page.mode, "watch", "so does K3")
 S.set("e1", "num", 76); S.set("e1", "mode", "rel2c"); reset_sent = #sent
 _norns.midi.event(2, {0xB0, 76, 1}); eq(#sent, reset_sent, "a mapped CC does nothing while WATCH is open")
