@@ -190,3 +190,24 @@ print("PROBE n64b loaded")
 #sleep 3
 print("PROBE n64b after")
 S.set_arc_trail(0)
+-- M63: the touch sensor of a Push 2 says "finger lifted" later than the knob stops: the touch note off comes 0.1 s after the last turn and the trail starts all the same; 0.5 s after it, the hand had stopped: no trail
+mm = norns.midimap; S = require("core/midimap_settings") -- (a script was loaded above: its globals are gone)
+mm.enabled = true
+S.select_preset("PUSH 2")
+S.set_arc_trail(31)
+mm.changed()
+PUSHD = {name = "Ableton Push 2 Live Port", id = 77, port = 77}
+mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
+print("PROBE m63 lag100 turned")
+#sleep 0.1
+mm.event(PUSHD, {0x80, 4, 0})
+print("PROBE m63 lag100 released")
+#sleep 5
+print("PROBE m63 lag100 after")
+mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
+#sleep 0.5
+mm.event(PUSHD, {0x80, 4, 0})
+print("PROBE m63 late released")
+#sleep 2
+print("PROBE m63 late after")
+S.set_arc_trail(0)

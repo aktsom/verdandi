@@ -873,3 +873,7 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 
 ## M62: ARC TRAIL as numbers, mappable ARC KEY
 - Built and tested here (`phase-m62.md`): ARC TRAIL is OFF or 1 to 64 (geometric time constants 0.035 s to 5 s, 64 no friction; the old names are read as 1, 13, 23, 31), the info line, a trail stops on a script load or unload too; the ARC KEY row (CC or note, learn, device and channel, HOLD or LATCH, presets) with the mouse and the mapped button as separate sources of key 1. Not shown here: the feel with a real hand and Push 2 (HARDWARE-CHECKLIST). Stage 2 (sharing the real grids) has not been started.
+
+## M63: the Push 2 touch trail never started (bug fix)
+- Cause (`phase-m63.md`): the release speed is the turns of the last 70 ms before the release. A Push 2's touch note off arrives later than the knob stops, so the window held no turn: speed 0, no trail, at every number. The mouse was fine (its release is exact). Fix: a touch release is measured at the last turn (grace 0.20 s, `ARC_TRAIL_TOUCH_GRACE`); later than that the hand had stopped, no trail. Log lines in norns.log (`arc trail: touch on / first turn / touch off ... STARTED or NOT started: reason`).
+- Tested here: `arc_trail_test.c`, the Linux real-window probe (`probe_arc_drag.lua`, touch off 0.1 s and 0.5 s after the last turn), Windows CI probes `arc-push-lag-*` (not run here). NOT measured: the real delay of a Push 2's note off (the new log line shows it: "last turn N ms before").

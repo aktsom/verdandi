@@ -140,3 +140,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - ARC TRAIL number scale: 1 = 0.035 s, 63 = 5 s (geometric), 64 = no friction. The long end (5 s, about 31 s for a flick) is my choice of "tens of seconds": one constant, `M.TRAIL_TAU_MAX` in `midimap_settings.lua`. Old names become 1, 13, 23, 31 (within 3.5 per cent of the old time constants). Reversible: the constants and `TRAIL_OLD`.
 - ARC KEY and the mouse: three sources of key 1 with their own bits, down while any is set, each clears only its own (`arc_button.h`). The alternative (one shared latch) would let a mapped press undo the mouse's latch. A latch survives leaving the page, a held button does not.
 - ARC KEY CC threshold default 0 (a value above 0 is down), not 63 as for K1 to K3, as asked. The row has no default in any built-in preset; selecting a built-in preset leaves the mapping alone.
+
+## M63: touch release of an encoder trail (no gate)
+- A touch that ends within 0.20 s of the last turn is a release at the last turn; later is a hand that had stopped (no trail). 0.20 s is my choice from "the sensor is later than the knob": one constant, `ARC_TRAIL_TOUCH_GRACE` in `arc_trail.h`. If the owner's log lines show a longer delay, raise it there. Slow hands at 64 (no friction) still need 6 ticks/s at the last 70 ms to start.

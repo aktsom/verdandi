@@ -240,6 +240,38 @@ int main(void) {
         CHECK(a.active && !b.active && a.v > 0, "touch of one encoder starts or stops only its own trail");
     }
 
+    // M63: a controller's touch sensor says "finger lifted" later than the knob stops. the touch that ends 20 to 200 ms after the LAST TURN is a release at that last turn (the speed of the 70 ms up to it); the mouse is not changed
+    {
+        arc_trail_t tr;
+        double gaps[] = {0.0, 0.02, 0.05, 0.08, 0.12, 0.18, 0.19};
+        for (int g = 0; g < 7; g++) {
+            for (int step = 1; step <= ARC_TRAIL_FREE; step += 63) {   // number 1 and number 64
+                arc_trail_init(&tr);
+                arc_trail_touch(&tr, 0.0, step, 1);
+                double t = 0.1;
+                for (; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);  // 2000 ticks/s
+                double last = t - 0.007;
+                int r = arc_trail_touch(&tr, last + gaps[g], step, 0);
+                CHECK(r == 1 && tr.active && fabs(tr.v - 2000) < 300, "number %d, the touch ends %.0f ms after the last turn: the trail starts at the speed of the last turns (%.0f, started %d)", step, gaps[g] * 1000, tr.v, r);
+                CHECK(tr.dbg_why == ARC_TRAIL_WHY_STARTED && tr.dbg_turns > 30 && fabs(tr.dbg_gap - gaps[g]) < 1e-6, "and the log says so (why %d, turns %d, gap %.3f)", tr.dbg_why, tr.dbg_turns, tr.dbg_gap);
+            }
+        }
+        arc_trail_init(&tr);
+        for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
+        CHECK(arc_trail_touch(&tr, 0.4 + 0.3, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_LATE, "300 ms after the last turn the hand had stopped: no trail, and the log says too long ago (%d)", tr.dbg_why);
+        arc_trail_init(&tr);
+        for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
+        CHECK(arc_trail_release(&tr, 0.4 + 0.1, ARC_TRAIL_FREE) == 0, "the mouse is as before: a release 100 ms after the last motion has nothing in its 70 ms window: no trail");
+        arc_trail_init(&tr);
+        CHECK(arc_trail_touch(&tr, 0.5, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_NOTURNS, "no turn at all: the log says so (%d)", tr.dbg_why);
+        arc_trail_init(&tr);
+        for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
+        CHECK(arc_trail_touch(&tr, 0.4, 0, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_OFF, "OFF: the log says so (%d)", tr.dbg_why);
+        arc_trail_init(&tr);
+        for (double t = 0.1; t < 0.4; t += 0.05) arc_trail_sample(&tr, t, 0.05);   // 1 tick/s
+        CHECK(arc_trail_touch(&tr, 0.45, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_SLOW, "a hand that is too slow: the log says too slow (%d)", tr.dbg_why);
+    }
+
     printf(fails == 0 ? "arc_trail_test: all passed\n" : "arc_trail_test: %d failed\n", fails);
     return fails != 0;
 }

@@ -22,6 +22,7 @@
 #define ARC_TRAIL_CAP 6000.0    // ticks per second: the fastest a release can start (about 6 turns a second)
 #define ARC_TRAIL_REF_SPEED 3000.0 // ticks per second: a typical flick (about 3 turns a second), for the lengths below
 #define ARC_TRAIL_HIST 32
+#define ARC_TRAIL_TOUCH_GRACE 0.20 // M63: seconds. a controller's touch sensor says "finger lifted" LATER than the encoder stops (the knob has no mass: it is still the moment the hand left it). a touch that ends within this time of the LAST TURN counts as let go while it moved, and the speed is the speed of the 70 ms up to that last turn. later than this the hand had stopped first: no trail (as a mouse that is held still)
 
 // M62: the time constant of a number (seconds: the speed falls to 1/e in tau) is NOT here: the scale (1 = 0.035 s, spread evenly in feel up to 63 = ARC_TRAIL_TAU_MAX in core/midimap_settings.lua) is
 // in ONE place, M.TRAIL_TAU_MIN and M.TRAIL_TAU_MAX there, and the Lua hands the tau of the chosen number over (sdl_bridge_arc_trail_config) with the number. a flick of ARC_TRAIL_REF_SPEED stops after about
@@ -33,13 +34,28 @@ typedef struct {
     int active;
     double t[ARC_TRAIL_HIST], k[ARC_TRAIL_HIST]; // the last samples of the drag: time (s), ticks
     int n, head;
+    // M63: what the last release saw, for the log line (arc_trail_why)
+    int dbg_turns;       // turns noted since the touch began (or the drag)
+    double dbg_gap;      // seconds from the last turn to the release (-1: no turn)
+    double dbg_v;        // the release speed before the cut-offs, ticks per second
+    int dbg_why;         // ARC_TRAIL_WHY_*
 } arc_trail_t;
+
+#define ARC_TRAIL_WHY_STARTED 0
+#define ARC_TRAIL_WHY_OFF 1       // ARC TRAIL is OFF (or the number is out of range)
+#define ARC_TRAIL_WHY_NOTURNS 2   // no turn was noted since the touch began
+#define ARC_TRAIL_WHY_LATE 3      // the last turn was longer ago than the grace (touch) or the window (mouse): the hand had stopped
+#define ARC_TRAIL_WHY_SLOW 4      // the speed is under ARC_TRAIL_STOP
 
 static inline void arc_trail_init(arc_trail_t *tr) {
     tr->v = 0;
     tr->clock = 0;
     tr->active = 0;
     tr->n = tr->head = 0;
+    tr->dbg_turns = 0;
+    tr->dbg_gap = -1;
+    tr->dbg_v = 0;
+    tr->dbg_why = ARC_TRAIL_WHY_NOTURNS;
 }
 
 // the wheel is held again (a press, a new drag) or must stop for any other reason: no trail, no history
@@ -57,24 +73,38 @@ static inline void arc_trail_sample(arc_trail_t *tr, double now, double ticks) {
     if (tr->n < ARC_TRAIL_HIST) {
         tr->n++;
     }
+    tr->dbg_turns++;
 }
 
-// the button is let go at `now`: starts the trail at the speed of the last ARC_TRAIL_WINDOW seconds. returns 1 if a trail runs (step 0 and a speed under the stop speed give none)
-static inline int arc_trail_release(arc_trail_t *tr, double now, int step) {
+// the release at time `ref` (seconds): the speed of the turns of the ARC_TRAIL_WINDOW seconds up to `ref`. `now` is the real time of the release (only the log says how long ago the last turn was). returns 1 if a trail runs
+static inline int arc_trail_release_at(arc_trail_t *tr, double now, double ref, int step) {
     double sum = 0;
+    double last = tr->n > 0 ? tr->t[(tr->head - 1 + ARC_TRAIL_HIST) % ARC_TRAIL_HIST] : 0;
+    tr->dbg_gap = tr->n > 0 ? now - last : -1;
     for (int i = 0; i < tr->n; i++) {
         int j = (tr->head - 1 - i + 2 * ARC_TRAIL_HIST) % ARC_TRAIL_HIST;
-        if (now - tr->t[j] > ARC_TRAIL_WINDOW) {
+        if (ref - tr->t[j] > ARC_TRAIL_WINDOW) {
             break;
         }
         sum += tr->k[j];
     }
+    int had = tr->n;
     tr->n = tr->head = 0;
     double v = sum / ARC_TRAIL_WINDOW;
+    tr->dbg_v = v;
+    tr->active = 0;
+    tr->v = 0;
+    if (step <= 0 || step >= ARC_TRAIL_STEPS) {
+        tr->dbg_why = ARC_TRAIL_WHY_OFF;
+        return 0;
+    }
+    if (had == 0) {
+        tr->dbg_why = ARC_TRAIL_WHY_NOTURNS;
+        return 0;
+    }
     // (also at ARC_TRAIL_FREE a hand that is too slow at the release leaves nothing: the wheel is not "moving")
-    if (step <= 0 || step >= ARC_TRAIL_STEPS || fabs(v) < ARC_TRAIL_STOP) {
-        tr->active = 0;
-        tr->v = 0;
+    if (fabs(v) < ARC_TRAIL_STOP) {
+        tr->dbg_why = sum == 0 ? ARC_TRAIL_WHY_LATE : ARC_TRAIL_WHY_SLOW;
         return 0;
     }
     if (v > ARC_TRAIL_CAP) {
@@ -85,7 +115,13 @@ static inline int arc_trail_release(arc_trail_t *tr, double now, int step) {
     tr->v = v;
     tr->clock = 0;
     tr->active = 1;
+    tr->dbg_why = ARC_TRAIL_WHY_STARTED;
     return 1;
+}
+
+// the button is let go at `now`: starts the trail at the speed of the last ARC_TRAIL_WINDOW seconds. returns 1 if a trail runs (step 0 and a speed under the stop speed give none)
+static inline int arc_trail_release(arc_trail_t *tr, double now, int step) {
+    return arc_trail_release_at(tr, now, now, step);
 }
 
 // `elapsed` real seconds have passed: runs the whole fixed steps (the rest waits for the next call) and returns the ticks (fractional) of the trail over them. `tau` is the time constant of the number (seconds,
@@ -118,12 +154,15 @@ static inline double arc_trail_advance(arc_trail_t *tr, double elapsed, int step
     return out;
 }
 
-// M60: the touch signal of a controller's encoder (a Push 2's touch notes) is the hand on the wheel: down = 1 the touch begins (a running trail stops at once, no history), down = 0 it ends and is the release of
-// arc_trail_release (the speed of the last ARC_TRAIL_WINDOW seconds of turns that were sampled). returns 1 if a trail runs. a new turn is arc_trail_sample, which also ends a trail
+// M60: the touch signal of a controller's encoder (a Push 2's touch notes) is the hand on the wheel: down = 1 the touch begins (a running trail stops at once, no history), down = 0 it ends and is the release.
+// M63: the release is measured at the LAST TURN, not at the moment the touch note arrives: the sensor reports the lifted finger a little after the knob has stopped, so a 70 ms window that ends at the note
+// found no turns in it (speed 0, no trail, whatever the number). a touch that ends within ARC_TRAIL_TOUCH_GRACE of the last turn is a release at that last turn; a later one is a hand that had stopped. a new turn is arc_trail_sample, which also ends a trail. returns 1 if a trail runs
 static inline int arc_trail_touch(arc_trail_t *tr, double now, int step, int down) {
     if (down) {
         arc_trail_stop(tr);
         return 0;
     }
-    return arc_trail_release(tr, now, step);
+    double last = tr->n > 0 ? tr->t[(tr->head - 1 + ARC_TRAIL_HIST) % ARC_TRAIL_HIST] : now;
+    double ref = (now - last <= ARC_TRAIL_TOUCH_GRACE) ? last : now;
+    return arc_trail_release_at(tr, now, ref, step);
 }

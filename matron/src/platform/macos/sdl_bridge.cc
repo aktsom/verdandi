@@ -2701,7 +2701,20 @@ static void arc_trail_let_go(int n) {
 // M60: the touch of the encoder that drives ring n begins (the wheel is held again: no trail) or ends (the wheel is let go: the trail starts if it moves, as after the mouse)
 static void arc_trail_touched(int n, bool down) {
     arc_trail_setup();
-    if (arc_trail_touch(&arc_trails[n], arc_seconds(), arc_trail_step, down ? 1 : 0) && arc_trail_timer == 0) {
+    arc_trail_t *tr = &arc_trails[n];
+    bool was_running = tr->active != 0;
+    int started = arc_trail_touch(tr, arc_seconds(), arc_trail_step, down ? 1 : 0);
+    // M63: the log tells what the touch did, so a missing trail can be read from norns.log (the reason is the last line of the touch off)
+    if (down) {
+        fprintf(stderr, "arc trail: touch on, ring %d%s\n", n + 1, was_running ? " (a running trail stopped)" : "");
+    } else {
+        static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn since the touch began", "the last turn was too long before the touch ended (the hand had stopped)", "too slow"};
+        int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_SLOW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
+        fprintf(stderr, "arc trail: touch off, ring %d, number %d, %d turns noted, last turn %.0f ms before, release speed %.0f ticks/s: trail %s%s\n", n + 1, arc_trail_step, tr->dbg_turns,
+                tr->dbg_gap < 0 ? -1.0 : tr->dbg_gap * 1000.0, tr->dbg_v, started ? "STARTED" : "NOT started: ", started ? "" : why[w]);
+    }
+    fflush(stderr);
+    if (started && arc_trail_timer == 0) {
         arc_trail_last = SDL_GetPerformanceCounter();
         arc_trail_timer = SDL_AddTimer(5, arc_trail_cb, NULL);
     }
@@ -2715,6 +2728,10 @@ static void arc_trail_turn_in(int n, double ticks) {
     arc_trail_setup();
     if (arc_trails[n].active) {
         arc_trail_stop(&arc_trails[n]);
+    }
+    if (arc_trails[n].dbg_turns == 0) {
+        fprintf(stderr, "arc trail: first turn of ring %d (%.1f ticks), number %d\n", n + 1, ticks, arc_trail_step);
+        fflush(stderr);
     }
     arc_trail_note(n, ticks);
 }

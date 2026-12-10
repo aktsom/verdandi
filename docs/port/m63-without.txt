@@ -1,0 +1,25 @@
+M63: a touch that ends after the last turn, number 64, a steady 2000 ticks/s turn; the OLD tracker (the window ends at the touch note):
+touch ends   0 ms after the last turn: trail STARTS
+touch ends  20 ms after the last turn: trail STARTS
+touch ends  40 ms after the last turn: trail STARTS
+touch ends  60 ms after the last turn: trail STARTS
+touch ends  80 ms after the last turn: trail does NOT start
+touch ends 100 ms after the last turn: trail does NOT start
+touch ends 120 ms after the last turn: trail does NOT start
+touch ends 140 ms after the last turn: trail does NOT start
+touch ends 160 ms after the last turn: trail does NOT start
+touch ends 180 ms after the last turn: trail does NOT start
+touch ends 200 ms after the last turn: trail does NOT start
+
+the same with the new tracker (release measured at the last turn, grace 200 ms):
+touch ends   0 ms after the last turn: trail STARTS
+touch ends  20 ms after the last turn: trail STARTS
+touch ends  40 ms after the last turn: trail STARTS
+touch ends  60 ms after the last turn: trail STARTS
+touch ends  80 ms after the last turn: trail STARTS
+touch ends 100 ms after the last turn: trail STARTS
+touch ends 120 ms after the last turn: trail STARTS
+touch ends 140 ms after the last turn: trail STARTS
+touch ends 160 ms after the last turn: trail STARTS
+touch ends 180 ms after the last turn: trail STARTS
+touch ends 200 ms after the last turn: trail does NOT start

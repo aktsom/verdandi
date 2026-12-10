@@ -507,6 +507,44 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         time.sleep(3.0)
         d1, _k = sums()
         result("arc-push-no-touch-end", poff is not None and d1 is not None and d1[0] <= poff[0] * 1.15 + 20, "turns with no touch ending give no trail (%s ticks, the drag alone made %s)" % (d1 and d1[0], poff and poff[0]))
+        # M63: the touch sensor says "finger lifted" LATER than the knob stops: the note off comes 100 ms (and 150 ms) after the last turn. the trail starts all the same, from the speed of the last turns (the old window ended at
+        # the note and found no turn in it); a note off 0.35 s after the last turn is a hand that had stopped: no trail. the window's log says which (norns.log: "arc trail: touch off ... STARTED" or "NOT started: ...")
+        def trail_log():
+            try:
+                return re.findall(r"arc trail: touch off, ring 1, number (\d+), (\d+) turns noted, last turn (-?\d+) ms before, release speed (-?\d+) ticks/s: trail (STARTED|NOT started: [^\n]*)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
+            except Exception:
+                return []
+        def lag_case(lag_s, secs=3.0):
+            before = len(trail_log())
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end BW(%s) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n" % lag_s, "VT_PG sent", 15)
+            time.sleep(secs)
+            sm, _k = sums()
+            lines = []
+            for _ in range(20):
+                lines = trail_log()
+                if len(lines) > before:
+                    break
+                time.sleep(0.5)
+            return sm, (lines[before] if len(lines) > before else None)
+        run(SET % "longest", "VT_SET sent", 10)
+        time.sleep(1.0)
+        for lag in (0.1, 0.15):
+            sm, ln = lag_case(lag)
+            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and ln is not None and ln[4] == "STARTED" and int(ln[2]) >= int(lag * 1000) - 20, "Push 2 touch off %d ms after the last turn: the trail starts (%s ticks against %s for the drag alone), the log says %r" % (int(lag * 1000), sm and sm[0], poff and poff[0], ln))
+            time.sleep(4.0)
+        sm, ln = lag_case(0.35)
+        result("arc-push-lag-late", sm is not None and poff is not None and sm[0] <= poff[0] * 1.15 + 20 and ln is not None and ln[4].startswith("NOT started"), "Push 2 touch off 350 ms after the last turn: the hand had stopped, no trail (%s ticks, the drag alone made %s), the log says %r" % (sm and sm[0], poff and poff[0], ln))
+        # number 64 (no friction) with the same lag: it runs and goes on, until a new touch ends it
+        run("require('core/midimap_settings').set_arc_trail(64) require('core/midimap').changed() print('VT_SET sent')\n", "VT_SET sent", 10)
+        time.sleep(1.0)
+        sm, ln = lag_case(0.1, secs=1.5)
+        sm2 = sums()[0]
+        time.sleep(2.5)
+        sm3 = sums()[0]
+        result("arc-push-lag-64", sm is not None and sm2 is not None and sm3 is not None and sm3[0] > sm2[0] + 1000 and ln is not None and ln[4] == "STARTED", "number 64, touch off 100 ms after the last turn: the wheel goes on and on (%s then %s ticks 2.5 s later), the log says %r" % (sm2 and sm2[0], sm3 and sm3[0], ln))
+        run("mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        time.sleep(1.0)
+        run(SET % "off", "VT_SET sent", 10)
         # M62 (docs/port/phase-m62.md): ARC TRAIL as numbers. 1 is the shortest (0.035 s), 64 has no friction: the wheel turns until it is touched, turned, the window is closed, SHARE ARC changes or a script is loaded. the number
         # is set the way the menu's page does (S.set_arc_trail), the window gets it and its time constant at once
         run(SET % "1", "VT_SET sent", 10)
