@@ -190,35 +190,45 @@ print("PROBE n64b loaded")
 #sleep 3
 print("PROBE n64b after")
 S.set_arc_trail(0)
--- M63: the touch sensor of a Push 2 says "finger lifted" later than the knob stops: the touch note off comes 0.1 s after the last turn and the trail starts all the same; 0.5 s after it, the hand had stopped: no trail
+-- M65 (docs/port/phase-m65.md): the touch path is a flywheel. the wheel is let go when the TURNS stop (the touch note off is ignored: a Push 2 sends it 80 to 170 ms late): it coasts at once at the speed of the turns with the
+-- friction of the number, if the speed is over the minimum. a touch note ON stops it, a turn the other way reverses it
 mm = norns.midimap; S = require("core/midimap_settings") -- (a script was loaded above: its globals are gone)
 mm.enabled = true
 S.select_preset("PUSH 2")
 S.set_arc_trail(31)
 mm.changed()
 PUSHD = {name = "Ableton Push 2 Live Port", id = 77, port = 77}
+-- 1: a flick; the touch note off comes 0.1 s after the last turn and changes nothing: the coast began at the last turn
 mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
-print("PROBE m63 lag100 turned")
+print("PROBE m65 flick turned")
 #sleep 0.1
 mm.event(PUSHD, {0x80, 4, 0})
-print("PROBE m63 lag100 released")
+print("PROBE m65 flick released")
 #sleep 5
-print("PROBE m63 lag100 after")
-mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
+print("PROBE m65 flick after")
+-- 2: one small turn: under the minimum speed, no coast, no extra ticks
+mm.event(PUSHD, {0x90, 4, 127}); mm.event(PUSHD, {0xB0, 75, 1})
 #sleep 0.5
 mm.event(PUSHD, {0x80, 4, 0})
-print("PROBE m63 late released")
-#sleep 2
-print("PROBE m63 late after")
-S.set_arc_trail(0)
--- M64: the touch release takes the strongest recent speed and catches the gap up: a flick whose last tick is tiny still trails (the log line says the speed used), and the touch note 0.1 s after the last turn gives a catch-up
-S.set_arc_trail(31)
+print("PROBE m65 slow released")
+#sleep 1.5
+print("PROBE m65 slow after")
+-- 3: a touch on, 0.15 s after a flick, stops the coast at once
 mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
-#sleep 0.045
-mm.event(PUSHD, {0xB0, 75, 1})
-#sleep 0.1
+#sleep 0.15
+mm.event(PUSHD, {0x90, 4, 127})
+print("PROBE m65 grabbed")
+#sleep 0.5
+print("PROBE m65 grab settled")
+#sleep 2
+print("PROBE m65 grab after")
 mm.event(PUSHD, {0x80, 4, 0})
-print("PROBE m64 weak released")
-#sleep 5
-print("PROBE m64 weak after")
+-- 4: no touch notes at all (a controller without them): the same flick coasts, and a turn the other way, 0.15 s into the coast, reverses it
+for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
+#sleep 0.15
+print("PROBE m65 reversing")
+for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 123}) end
+print("PROBE m65 reversed")
+#sleep 4
+print("PROBE m65 reverse after")
 S.set_arc_trail(0)

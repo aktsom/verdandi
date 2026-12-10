@@ -25,12 +25,16 @@
 #define ARC_TRAIL_STOP 6.0      // ticks per second: below this the wheel has stopped
 #define ARC_TRAIL_CAP 6000.0    // ticks per second: the fastest a release can start (about 6 turns a second)
 #define ARC_TRAIL_REF_SPEED 3000.0 // ticks per second: a typical flick (about 3 turns a second), for the lengths below
-#define ARC_TRAIL_HIST 128      // M64: samples kept (a Push 2 sends a turn every few ms: the touch release looks 0.22 s back). the MOUSE release still looks at its last ARC_TRAIL_MOUSE_HIST samples only: its path is as in M58
+#define ARC_TRAIL_HIST 32       // samples kept for the MOUSE release (as in M58). the touch path (M65) keeps no history: it has a flywheel (arc_trail_fly_turn)
 #define ARC_TRAIL_MOUSE_HIST 32
-#define ARC_TRAIL_TOUCH_STRETCH 0.15 // M64: seconds. the touch release takes the STRONGEST of the 70 ms speeds whose window ends up to this long before the last turn (one small final tick must not give no trail; the owner measured 14, 943, 5529 and 7143 ticks/s for flicks that felt alike)
-#define ARC_TRAIL_TOUCH_CAP 4000.0    // M64: ticks per second: the fastest a TOUCH release starts at (a very hard flick gives this, not a wild speed). about 4 turns a second, under ARC_TRAIL_CAP of the mouse
-#define ARC_TRAIL_CATCHUP_TIME 0.04   // M64: seconds over which the distance the ring did not move while the touch note was on its way (the catch-up) is delivered, smoothly (half a sine: no jump at either end)
-#define ARC_TRAIL_TOUCH_GRACE 0.20 // M63: seconds. a controller's touch sensor says "finger lifted" LATER than the encoder stops (the knob has no mass: it is still the moment the hand left it). a touch that ends within this time of the LAST TURN counts as let go while it moved, and the speed is the speed of the 70 ms up to that last turn. later than this the hand had stopped first: no trail (as a mouse that is held still)
+
+// ---- M65: the touch path (a controller's encoder, e.g. a Push 2): a flywheel and a smooth follower. docs/port/phase-m65.md. WHERE TO TUNE BY FEEL, each one: which way to move it for which feel ----
+#define ARC_TRAIL_FLY_TIME 0.04    // seconds: the memory of the flywheel speed. the turns feed it, the speed at the last turn is the ticks of about the last ARC_TRAIL_FLY_TIME seconds. SMALLER: the coast follows the very last turns (more nervous, a slowing hand gives a weak trail). LARGER: a steadier speed that lags a hand that speeds up or slows down
+#define ARC_TRAIL_COAST_GAP 0.02   // seconds without a turn after which the wheel is "let go" and coasts. SMALLER: the coast begins sooner (no pause), but a gap between two turns of a slow hand (a Push 2 sends one every 2 to 15 ms) may start it by mistake. LARGER: a longer pause before the coast (the ring's follower covers about 25 ms of it)
+#define ARC_TRAIL_COAST_MIN 300.0  // ticks per second: under this speed at the last turn there is no coast, so a slow turn sends no extra ticks (300 is about a third of a turn a second). LOWER: a slow turn also coasts. HIGHER: only a real flick coasts
+#define ARC_TRAIL_FOLLOW_TIME 0.020 // seconds: how far the drawn ring is behind the turns while it turns steadily (the delay between a turn and the ring following it), and about how long it takes to brake when the scripts stop. SMALLER: more immediate but the stairs of the turns show more. LARGER: smoother, but lags more (keep it under 0.03 s)
+#define ARC_TRAIL_FRAME_MS 8       // milliseconds: the clock of the drawn ring (the window is drawn on each tick while the ring is in motion, at most as fast as a draw is done: the display's own rate). not a feel setting
+#define ARC_TRAIL_SETTLE_TICKS 0.02 // ticks: the drawn ring is "there" when it is this close to the script position and almost still: it then lands on the script position exactly
 
 // M62: the time constant of a number (seconds: the speed falls to 1/e in tau) is NOT here: the scale (1 = 0.035 s, spread evenly in feel up to 63 = ARC_TRAIL_TAU_MAX in core/midimap_settings.lua) is
 // in ONE place, M.TRAIL_TAU_MIN and M.TRAIL_TAU_MAX there, and the Lua hands the tau of the chosen number over (sdl_bridge_arc_trail_config) with the number. a flick of ARC_TRAIL_REF_SPEED stops after about
@@ -42,24 +46,21 @@ typedef struct {
     int active;
     double t[ARC_TRAIL_HIST], k[ARC_TRAIL_HIST]; // the last samples of the drag: time (s), ticks
     int n, head;
-    // M63: what the last release saw, for the log line (arc_trail_why)
-    int dbg_turns;       // turns noted since the touch began (or the drag)
-    double dbg_gap;      // seconds from the last turn to the release (-1: no turn)
-    double dbg_v;        // the release speed before the cut-offs, ticks per second
+    // M65: the flywheel of the touch path: the ticks of the turns, decayed with ARC_TRAIL_FLY_TIME (acc / FLY_TIME is the speed at the last turn). fly_on: turns noted and the wheel not yet "let go"
+    double fly_acc, fly_t;
+    int fly_on;
+    int touch;           // the running coast is a touch-path coast (the drawn ring follows it smoothly); 0: the mouse's trail (the drawn ring follows at once, as in M58)
+    int dbg_turns;       // turns noted since the wheel was last still (for the log)
+    double dbg_gap;      // (mouse release, for the log) seconds from the last turn to the release (-1: no turn)
     int dbg_why;         // ARC_TRAIL_WHY_*
-    // M64: the catch-up of a touch release (the ticks of the gap between the last turn and the touch note, delivered over ARC_TRAIL_CATCHUP_TIME) and what the log tells about it
-    double catch_total, catch_el;
-    double dbg_raw;      // the strongest 70 ms speed found (before the cap), ticks per second
-    double dbg_end;      // seconds before the last turn at which the chosen 70 ms window ended
-    double dbg_catch;    // the catch-up, ticks
-    double dbg_vstart;   // the speed the trail starts at (after the gap's decay), ticks per second
+    double dbg_v;        // the speed the coast started at, ticks per second
 } arc_trail_t;
 
 #define ARC_TRAIL_WHY_STARTED 0
 #define ARC_TRAIL_WHY_OFF 1       // ARC TRAIL is OFF (or the number is out of range)
-#define ARC_TRAIL_WHY_NOTURNS 2   // no turn was noted since the touch began
-#define ARC_TRAIL_WHY_LATE 3      // the last turn was longer ago than the grace (touch) or the window (mouse): the hand had stopped
-#define ARC_TRAIL_WHY_SLOW 4      // the speed is under ARC_TRAIL_STOP
+#define ARC_TRAIL_WHY_NOTURNS 2   // no turn was noted
+#define ARC_TRAIL_WHY_LATE 3      // (M63, mouse: the last turn was longer ago than the window)
+#define ARC_TRAIL_WHY_SLOW 4      // the speed is under the minimum (ARC_TRAIL_STOP for the mouse, ARC_TRAIL_COAST_MIN for the touch path)
 
 static inline void arc_trail_init(arc_trail_t *tr) {
     tr->v = 0;
@@ -70,8 +71,9 @@ static inline void arc_trail_init(arc_trail_t *tr) {
     tr->dbg_gap = -1;
     tr->dbg_v = 0;
     tr->dbg_why = ARC_TRAIL_WHY_NOTURNS;
-    tr->catch_total = tr->catch_el = 0;
-    tr->dbg_raw = tr->dbg_end = tr->dbg_catch = tr->dbg_vstart = 0;
+    tr->fly_acc = tr->fly_t = 0;
+    tr->fly_on = 0;
+    tr->touch = 0;
 }
 
 // the wheel is held again (a press, a new drag) or must stop for any other reason: no trail, no history
@@ -83,7 +85,6 @@ static inline void arc_trail_stop(arc_trail_t *tr) {
 static inline void arc_trail_sample(arc_trail_t *tr, double now, double ticks) {
     tr->active = 0; // a drag takes over from a trail
     tr->v = 0;
-    tr->catch_total = 0;
     tr->t[tr->head] = now;
     tr->k[tr->head] = ticks;
     tr->head = (tr->head + 1) % ARC_TRAIL_HIST;
@@ -130,6 +131,7 @@ static inline int arc_trail_release_at(arc_trail_t *tr, double now, double ref, 
         v = -ARC_TRAIL_CAP;
     }
     tr->v = v;
+    tr->touch = 0;
     tr->clock = 0;
     tr->active = 1;
     tr->dbg_why = ARC_TRAIL_WHY_STARTED;
@@ -148,14 +150,12 @@ static inline double arc_trail_advance(arc_trail_t *tr, double elapsed, int step
     if (!tr->active || step <= 0 || step >= ARC_TRAIL_STEPS) {
         tr->active = 0;
         tr->v = 0;
-        tr->catch_total = 0;
         return 0;
     }
     int free_run = step == ARC_TRAIL_FREE;
     if (!free_run && !(tau > 0)) {
         tr->active = 0;
         tr->v = 0;
-        tr->catch_total = 0;
         return 0;
     }
     double f = free_run ? 1.0 : exp(-ARC_TRAIL_DT / tau), out = 0;
@@ -170,129 +170,88 @@ static inline double arc_trail_advance(arc_trail_t *tr, double elapsed, int step
                 tr->v = 0;
             }
         }
-        if (tr->catch_total != 0) {
-            // M64: the catch-up is delivered with the shape of half a sine (0.5 * (1 - cos(pi s))): smooth at both ends, the whole distance in ARC_TRAIL_CATCHUP_TIME
-            double s0 = tr->catch_el / ARC_TRAIL_CATCHUP_TIME;
-            tr->catch_el += ARC_TRAIL_DT;
-            double s1 = tr->catch_el / ARC_TRAIL_CATCHUP_TIME;
-            if (s1 > 1.0) {
-                s1 = 1.0;
-            }
-            out += tr->catch_total * (0.5 * (1 - cos(M_PI * s1)) - 0.5 * (1 - cos(M_PI * s0)));
-            if (s1 >= 1.0) {
-                tr->catch_total = 0;
-            }
-        }
-        if (tr->v == 0 && tr->catch_total == 0) {
+        if (tr->v == 0) {
             tr->active = 0;
         }
     }
     return out;
 }
 
-// M60: the touch signal of a controller's encoder (a Push 2's touch notes) is the hand on the wheel: down = 1 the touch begins (a running trail stops at once, no history), down = 0 it ends and is the release.
-// M63: the release is measured at the LAST TURN, not at the moment the touch note arrives: the sensor reports the lifted finger a little after the knob has stopped (the owner measured 79 to 167 ms), so a 70 ms window that
-// ended at the note found no turns in it (speed 0, no trail). a touch that ends within ARC_TRAIL_TOUCH_GRACE of the last turn is a release at that last turn; a later one is a hand that had stopped.
-// M64: (A) the speed is the STRONGEST of the 70 ms speeds whose window ends up to ARC_TRAIL_TOUCH_STRETCH before the last turn, in the direction of the last motion, capped at ARC_TRAIL_TOUCH_CAP: an easy flick trails
-// reliably whatever its last tick was, a very hard one gives no wild speed. (B) the trail starts as if it had begun at the last turn: the ring did not move during the gap, so the distance it would have gone (v * the
-// decay of the gap) is the CATCH-UP, delivered over ARC_TRAIL_CATCHUP_TIME (half a sine) by arc_trail_advance, and the trail goes on from the speed decayed by the gap. no gap, no catch-up. at ARC_TRAIL_FREE
-// the speed does not decay: the catch-up is v * gap. a new turn is arc_trail_sample, which also ends a trail. `tau` is the time constant of the number (seconds). returns 1 if a trail runs
-static inline int arc_trail_touch(arc_trail_t *tr, double now, int step, double tau, int down) {
-    if (down) {
-        arc_trail_stop(tr);
+// M65: the touch path. there is NO touch-off logic: a controller's touch-off note comes 80 to 170 ms after the knob stopped (M63), too late to be useful, so it is ignored. the wheel is "let go" when the turns stop:
+// every turn feeds the flywheel (fly_acc = the ticks of the last ARC_TRAIL_FLY_TIME seconds, so the speed is fly_acc / FLY_TIME); when no turn has come for ARC_TRAIL_COAST_GAP seconds, arc_trail_fly_coast starts the coast
+// at once from that speed, if it is at least ARC_TRAIL_COAST_MIN, with the friction of the ARC TRAIL number (the clock starts at the last turn, so the gap's distance is part of the coast: no pause, no catch-up).
+// a turn while a coast runs ends the coast and the new speed starts from the coast's speed, so a turn the other way passes through zero smoothly. a touch note ON (arc_trail_stop) ends everything. returns 1 if a coast was stopped
+static inline int arc_trail_fly_turn(arc_trail_t *tr, double now, double ticks) {
+    int was = tr->active;
+    if (was) {
+        tr->fly_acc = tr->v * ARC_TRAIL_FLY_TIME;
+        tr->active = 0;
+        tr->v = 0;
+        tr->clock = 0;
+    } else if (tr->fly_on) {
+        tr->fly_acc *= exp(-(now - tr->fly_t) / ARC_TRAIL_FLY_TIME);
+    } else {
+        tr->fly_acc = 0;
+    }
+    tr->fly_acc += ticks;
+    tr->fly_t = now;
+    tr->fly_on = 1;
+    tr->dbg_turns++;
+    return was;
+}
+
+// the clock asks: the wheel has had no turn for ARC_TRAIL_COAST_GAP seconds: it is let go. returns 1 if a coast starts (tr->dbg_v is its speed); 0 if there is none (dbg_why says why). `tau`: the time constant of the number (seconds)
+static inline int arc_trail_fly_coast(arc_trail_t *tr, double now, int step, double tau) {
+    if (!tr->fly_on || tr->active) {
         return 0;
     }
-    int had = tr->n;
-    tr->dbg_raw = tr->dbg_end = tr->dbg_catch = tr->dbg_vstart = 0;
-    tr->dbg_v = 0;
-    tr->active = 0;
-    tr->v = 0;
-    tr->catch_total = tr->catch_el = 0;
+    double gap = now - tr->fly_t;
+    if (gap < ARC_TRAIL_COAST_GAP) {
+        return 0;
+    }
+    double v = tr->fly_acc / ARC_TRAIL_FLY_TIME; // the speed at the last turn
+    tr->fly_on = 0;
+    tr->fly_acc = 0;
+    tr->dbg_v = v;
+    tr->dbg_turns = 0;
     if (step <= 0 || step >= ARC_TRAIL_STEPS || (step != ARC_TRAIL_FREE && !(tau > 0))) {
-        tr->dbg_gap = had > 0 ? now - tr->t[(tr->head - 1 + ARC_TRAIL_HIST) % ARC_TRAIL_HIST] : -1;
-        tr->n = tr->head = 0;
         tr->dbg_why = ARC_TRAIL_WHY_OFF;
         return 0;
     }
-    if (had == 0) {
-        tr->dbg_gap = -1;
-        tr->dbg_why = ARC_TRAIL_WHY_NOTURNS;
-        return 0;
-    }
-    double last = tr->t[(tr->head - 1 + ARC_TRAIL_HIST) % ARC_TRAIL_HIST];
-    double gap = now - last;
-    tr->dbg_gap = gap;
-    // the direction of the last motion: the window that ends at the last turn, or the newest turn that moved
-    double dir = 0;
-    for (int i = 0; i < had && dir == 0; i++) {
-        int j = (tr->head - 1 - i + 2 * ARC_TRAIL_HIST) % ARC_TRAIL_HIST;
-        if (last - tr->t[j] > ARC_TRAIL_WINDOW && i > 0) {
-            break;
-        }
-        dir += tr->k[j];
-    }
-    if (dir == 0) {
-        for (int i = 0; i < had && dir == 0; i++) {
-            dir = tr->k[(tr->head - 1 - i + 2 * ARC_TRAIL_HIST) % ARC_TRAIL_HIST];
-        }
-    }
-    double best = 0, best_end = 0;
-    for (int i = 0; i < had; i++) {
-        int e = (tr->head - 1 - i + 2 * ARC_TRAIL_HIST) % ARC_TRAIL_HIST;
-        if (last - tr->t[e] > ARC_TRAIL_TOUCH_STRETCH) {
-            break;
-        }
-        double sum = 0;
-        for (int m = i; m < had; m++) {
-            int j = (tr->head - 1 - m + 2 * ARC_TRAIL_HIST) % ARC_TRAIL_HIST;
-            if (tr->t[e] - tr->t[j] > ARC_TRAIL_WINDOW) {
-                break;
-            }
-            sum += tr->k[j];
-        }
-        double v = sum / ARC_TRAIL_WINDOW;
-        if (v * dir > 0 && fabs(v) > fabs(best)) {
-            best = v;
-            best_end = last - tr->t[e];
-        }
-    }
-    tr->n = tr->head = 0;
-    tr->dbg_raw = best;
-    tr->dbg_end = best_end;
-    if (gap > ARC_TRAIL_TOUCH_GRACE) {
-        tr->dbg_why = ARC_TRAIL_WHY_LATE;
-        return 0;
-    }
-    double v0 = best;
-    if (v0 > ARC_TRAIL_TOUCH_CAP) {
-        v0 = ARC_TRAIL_TOUCH_CAP;
-    } else if (v0 < -ARC_TRAIL_TOUCH_CAP) {
-        v0 = -ARC_TRAIL_TOUCH_CAP;
-    }
-    tr->dbg_v = v0;
-    if (fabs(v0) < ARC_TRAIL_STOP) {
+    if (fabs(v) < ARC_TRAIL_COAST_MIN) {
         tr->dbg_why = ARC_TRAIL_WHY_SLOW;
         return 0;
     }
-    double vs, catchup;
-    if (step == ARC_TRAIL_FREE) {
-        vs = v0;
-        catchup = v0 * gap;
-    } else {
-        double f = exp(-gap / tau);
-        vs = v0 * f;
-        catchup = v0 * tau * (1.0 - f);
-        if (fabs(vs) < ARC_TRAIL_STOP) {
-            vs = 0;
-        }
+    if (v > ARC_TRAIL_CAP) {
+        v = ARC_TRAIL_CAP;
+    } else if (v < -ARC_TRAIL_CAP) {
+        v = -ARC_TRAIL_CAP;
     }
-    tr->v = vs;
-    tr->clock = 0;
-    tr->catch_total = catchup;
-    tr->catch_el = 0;
-    tr->dbg_catch = catchup;
-    tr->dbg_vstart = vs;
-    tr->active = (vs != 0 || catchup != 0) ? 1 : 0;
-    tr->dbg_why = tr->active ? ARC_TRAIL_WHY_STARTED : ARC_TRAIL_WHY_SLOW;
-    return tr->active;
+    tr->v = v;
+    tr->touch = 1;
+    tr->clock = gap > 0.05 ? 0.05 : gap; // the coast began at the last turn: the steps of the gap run at once
+    tr->active = 1;
+    tr->dbg_why = ARC_TRAIL_WHY_STARTED;
+    return 1;
+}
+
+// ---- M65: the drawn ring of the arc window. a critically damped follower of the script position (both in turns): no overshoot, no wobble, the same at any frame rate (the exact solution over dt). `lag` is the
+// delay behind a steadily moving target (ARC_TRAIL_FOLLOW_TIME). the script position is never changed by it: the drawn ring always converges on it and lands on it
+typedef struct {
+    double x; // the drawn angle, turns (sub-tick)
+    double w; // its speed, turns per second
+} arc_follow_t;
+
+static inline void arc_follow_step(arc_follow_t *f, double target, double dt, double lag) {
+    double om = 2.0 / lag;
+    double e = f->x - target;
+    double c = f->w + om * e;
+    double ex = exp(-om * dt);
+    f->x = target + (e + c * dt) * ex;
+    f->w = (f->w - om * c * dt) * ex;
+}
+
+// is the drawn ring there (under ARC_TRAIL_SETTLE_TICKS from the target and almost still)? ticks_per_turn: ARC_TICKS_PER_TURN
+static inline int arc_follow_settled(const arc_follow_t *f, double target, double ticks_per_turn) {
+    return fabs(f->x - target) * ticks_per_turn < ARC_TRAIL_SETTLE_TICKS && fabs(f->w) * ticks_per_turn < 1.0;
 }

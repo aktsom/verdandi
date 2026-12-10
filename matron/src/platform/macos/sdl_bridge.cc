@@ -2224,7 +2224,16 @@ static varc_geom_t arc_geom = {};
 #define ARC_HIT(g, x, y) varc_skin_hit(g, x, y)
 #define ARC_CENTER(g, n, x, y) varc_skin_center(g, n, x, y)
 #endif
-static double arc_turns[ARC_RINGS]; // how far each knob turned, for its knurl
+static double arc_turns[ARC_RINGS]; // how far each knob turned, for its knurl: the SCRIPT position (the whole ticks that were sent), in turns
+#ifdef NORNS_LINUX_DESKTOP
+// M65: what the window draws is a smoothed follower of the script position (arc_turns), only for turns that come from a controller's encoder (arc_turn with smooth = true). the mouse path snaps: the drawn knob is the script position
+// at once, as before. docs/port/phase-m65.md
+static double arc_shown[ARC_RINGS];      // the angle drawn (turns, sub-tick)
+static arc_follow_t arc_fol[ARC_RINGS];  // its follower (platform/linux/arc_trail.h)
+static bool arc_fol_on[ARC_RINGS];       // the drawn knob of this ring is still on its way to the script position
+static void arc_frame_kick(void);
+static bool arc_rec_on = false;          // CI hook: the drawn angle of one ring is recorded per frame
+#endif
 static int arc_pushed = 0;          // bit n: push button n held by the right button
 static int arc_drag = -1;           // knob turned by the left button
 static double arc_last = 0, arc_acc[ARC_RINGS];
@@ -2364,7 +2373,7 @@ static void arc_redraw_now(void) {
     }
 #endif
 #ifdef NORNS_LINUX_DESKTOP
-    varc_flat_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_turns, arc_pushed, arc_key_btn != 0);
+    varc_flat_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_shown, arc_pushed, arc_key_btn != 0);
 #else
     varc_skin_draw(cr, &arc_geom, arc_pane.w, arc_pane.h, ring, intensity, arc_turns, arc_pushed);
 #endif
@@ -2593,11 +2602,27 @@ static double turn_factor(void) {
     return 1;
 }
 
-static void arc_turn(int n, double ticks) {
+static void arc_turn(int n, double ticks, bool smooth = false) {
     int t = arc_input_take(&arc_acc[n], ticks);
     if (t != 0) {
         vgrid_enc(varc, n, t);
-        arc_turns[n] += t / ARC_TICKS_PER_TURN; // the drawn knob follows at once, whatever the window is drawn
+        arc_turns[n] += t / ARC_TICKS_PER_TURN; // the script position
+#ifdef NORNS_LINUX_DESKTOP
+        if (smooth) {
+            // M65: the scripts get the raw turn (above); the drawn knob follows it smoothly, on the frame clock (arc_frame_tick), not on the turn
+            arc_fol_on[n] = true;
+            arc_frame_kick();
+            if (arc_n_turns == 0) {
+                arc_first_sent = arc_event_sent != 0 ? arc_event_sent : SDL_GetTicks();
+            }
+            arc_n_turns++;
+            arc_last_sent = arc_event_sent != 0 ? arc_event_sent : SDL_GetTicks();
+            return;
+        }
+        arc_fol[n].x = arc_shown[n] = arc_turns[n]; // the mouse and the keys: the drawn knob follows at once, whatever the window is drawn
+        arc_fol[n].w = 0;
+#endif
+        (void)smooth;
         Uint32 now = arc_event_sent != 0 ? arc_event_sent : SDL_GetTicks();
         if (arc_n_turns == 0) {
             arc_first_sent = now;
@@ -2698,45 +2723,53 @@ static void arc_trail_let_go(int n) {
     }
 }
 
-// M60: the touch of the encoder that drives ring n begins (the wheel is held again: no trail) or ends (the wheel is let go: the trail starts if it moves, as after the mouse)
+// M65: the touch of the encoder that drives ring n. a touch ON is the hand on the wheel: a coast stops at once for the scripts (the drawn ring brakes in about ARC_TRAIL_FOLLOW_TIME, see arc_frame_tick) and the flywheel
+// starts from rest. a touch OFF is ignored (a controller reports it 80 to 170 ms after the knob stopped, too late to be useful; the wheel is "let go" when the turns stop, see arc_trail_tick): it only writes the log
 static void arc_trail_touched(int n, bool down) {
     arc_trail_setup();
     arc_trail_t *tr = &arc_trails[n];
-    bool was_running = tr->active != 0;
-    int started = arc_trail_touch(tr, arc_seconds(), arc_trail_step, (double)arc_trail_tau_us / 1e6, down ? 1 : 0);
-    // M63: the log tells what the touch did, so a missing trail can be read from norns.log (the reason is the last line of the touch off)
+    double err = (arc_fol[n].x - arc_turns[n]) * ARC_TICKS_PER_TURN; // how far the drawn ring is from the script position, ticks
     if (down) {
-        fprintf(stderr, "arc trail: touch on, ring %d%s\n", n + 1, was_running ? " (a running trail stopped)" : "");
+        bool was_running = tr->active != 0;
+        double v = tr->v;
+        arc_trail_stop(tr);
+        fprintf(stderr, "arc trail: touch on, ring %d%s, drawn ring %.1f ticks from the script position\n", n + 1, was_running ? " (a running coast stopped for the scripts)" : "", err);
+        if (was_running) {
+            fprintf(stderr, "arc trail: ring %d coast stopped by the touch at %.0f ticks/s\n", n + 1, v);
+        }
     } else {
-        static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn since the touch began", "the last turn was too long before the touch ended (the hand had stopped)", "too slow"};
-        int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_SLOW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
-        fprintf(stderr, "arc trail: touch off, ring %d, number %d, %d turns noted, last turn %.0f ms before, release speed %.0f ticks/s (the strongest 70 ms window within 150 ms of the last turn, it ended %.0f ms before it; used %.0f), catch-up %.1f ticks, speed at start %.0f ticks/s: trail %s%s\n", n + 1, arc_trail_step, tr->dbg_turns,
-                tr->dbg_gap < 0 ? -1.0 : tr->dbg_gap * 1000.0, tr->dbg_raw, tr->dbg_end * 1000.0, tr->dbg_v, tr->dbg_catch, tr->dbg_vstart, started ? "STARTED" : "NOT started: ", started ? "" : why[w]);
+        fprintf(stderr, "arc trail: touch off, ring %d (ignored), %s, speed at the lift %.0f ticks/s, drawn ring %.1f ticks from the script position\n", n + 1, tr->active ? "coasting" : (tr->fly_on ? "turning" : "not coasting"),
+                tr->active ? tr->v : (tr->fly_on ? tr->fly_acc / ARC_TRAIL_FLY_TIME : 0.0), err);
     }
     fflush(stderr);
-    if (started && arc_trail_timer == 0) {
+}
+
+static void arc_trail_timer_start(void) {
+    if (arc_trail_timer == 0) {
         arc_trail_last = SDL_GetPerformanceCounter();
         arc_trail_timer = SDL_AddTimer(5, arc_trail_cb, NULL);
     }
 }
 
-// M60: a turn from outside the window (a mapped encoder) reaches ring n: a trail that runs on it stops (the hand is on the knob again), and the turn is noted for the speed of the next release
+// M60/M65: a turn from outside the window (a mapped encoder) reaches ring n: it feeds the flywheel, and a coast that runs on the ring ends (the hand is on the knob again; the new speed starts from the coast's speed)
 static void arc_trail_turn_in(int n, double ticks) {
     if (n < 0 || n >= ARC_RINGS) {
         return;
     }
     arc_trail_setup();
-    if (arc_trails[n].active) {
-        arc_trail_stop(&arc_trails[n]);
+    arc_trail_t *tr = &arc_trails[n];
+    if (arc_trail_step <= 0) {
+        return; // ARC TRAIL OFF: the turns go to the scripts and the drawn ring only
     }
-    if (arc_trails[n].dbg_turns == 0) {
+    if (tr->dbg_turns == 0 && !tr->active) {
         fprintf(stderr, "arc trail: first turn of ring %d (%.1f ticks), number %d\n", n + 1, ticks, arc_trail_step);
         fflush(stderr);
     }
-    arc_trail_note(n, ticks);
+    arc_trail_fly_turn(tr, arc_seconds(), ticks);
+    arc_trail_timer_start();
 }
 
-// event 31: the clock ticked. the real time since the last tick (at most 0.1 s: after a stall the trail does not jump) is run in fixed steps
+// event 31: the clock ticked. the real time since the last tick (at most 0.1 s: after a stall the coast does not jump) is run in fixed steps. a wheel whose turns stopped for ARC_TRAIL_COAST_GAP is let go: it coasts
 static void arc_trail_tick(void) {
     __atomic_store_n(&arc_trail_pending, 0, __ATOMIC_RELEASE);
     Uint64 now = SDL_GetPerformanceCounter();
@@ -2745,22 +2778,118 @@ static void arc_trail_tick(void) {
     if (elapsed > 0.1) {
         elapsed = 0.1;
     }
+    int step = __atomic_load_n(&arc_trail_step, __ATOMIC_ACQUIRE);
+    double tau = (double)__atomic_load_n(&arc_trail_tau_us, __ATOMIC_ACQUIRE) / 1e6;
     bool any = false;
     for (int n = 0; n < ARC_RINGS; n++) {
-        if (!arc_trails[n].active) {
+        arc_trail_t *tr = &arc_trails[n];
+        if (varc == NULL) {
+            arc_trail_stop(tr);
             continue;
         }
-        double k = varc != NULL ? arc_trail_advance(&arc_trails[n], elapsed, __atomic_load_n(&arc_trail_step, __ATOMIC_ACQUIRE), (double)__atomic_load_n(&arc_trail_tau_us, __ATOMIC_ACQUIRE) / 1e6) : 0;
-        if (varc == NULL) {
-            arc_trail_stop(&arc_trails[n]);
+        double el = elapsed;
+        if (tr->fly_on && !tr->active) {
+            double gap = arc_seconds() - tr->fly_t;
+            int started = arc_trail_fly_coast(tr, arc_seconds(), step, tau);
+            static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn", "late", "under the minimum speed"};
+            int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_SLOW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
+            if (started || (!tr->fly_on && !tr->active)) {
+                fprintf(stderr, "arc trail: let go, ring %d, number %d, %.0f ms after the last turn, flywheel speed %.0f ticks/s (minimum %.0f): %s\n", n + 1, step, gap * 1000.0, tr->dbg_v, ARC_TRAIL_COAST_MIN, started ? "COAST started" : why[w]);
+                fflush(stderr);
+            }
+            if (started) {
+                el = 0; // the coast's clock already holds the gap
+            }
         }
-        if (k != 0) {
-            arc_turn(n, k);
+        if (tr->active) {
+            double k = arc_trail_advance(tr, el, step, tau);
+            if (k != 0) {
+                arc_turn(n, k, tr->touch != 0);
+            }
         }
-        any = any || arc_trails[n].active;
+        any = any || tr->active || tr->fly_on;
     }
     if (!any) {
         arc_trail_timer_stop();
+    }
+}
+
+// ---- M65: the frame clock of the drawn ring. every ARC_TRAIL_FRAME_MS (at most as fast as a draw is done) each ring that is on its way to the script position steps its follower by the REAL time that passed (the exact
+// critically damped solution: the same at any frame rate) and the window is drawn with the sub-tick angle. nothing here changes what the scripts get
+static SDL_TimerID arc_frame_timer = 0;
+static int arc_frame_pending = 0;
+static Uint64 arc_frame_last = 0;
+#define ARC_REC_MAX 4096
+static struct {
+    int ring, n;
+    Uint64 t0;
+    float ms[ARC_REC_MAX], shown[ARC_REC_MAX], script[ARC_REC_MAX];
+} arc_rec;
+
+static Uint32 arc_frame_cb(Uint32 interval, void *param) {
+    (void)param;
+    if (!__atomic_exchange_n(&arc_frame_pending, 1, __ATOMIC_ACQ_REL)) {
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = toast_event_type;
+        ev.user.code = 32;
+        SDL_PushEvent(&ev);
+    }
+    return interval;
+}
+
+static void arc_frame_kick(void) {
+    if (arc_frame_timer == 0) {
+        arc_frame_last = SDL_GetPerformanceCounter();
+        arc_frame_timer = SDL_AddTimer(ARC_TRAIL_FRAME_MS, arc_frame_cb, NULL);
+    }
+}
+
+static void arc_frame_stop(void) {
+    if (arc_frame_timer != 0) {
+        SDL_RemoveTimer(arc_frame_timer);
+        arc_frame_timer = 0;
+    }
+    __atomic_store_n(&arc_frame_pending, 0, __ATOMIC_RELEASE);
+}
+
+static void arc_frame_tick(void) {
+    __atomic_store_n(&arc_frame_pending, 0, __ATOMIC_RELEASE);
+    Uint64 now = SDL_GetPerformanceCounter();
+    double dt = (double)(now - arc_frame_last) / (double)SDL_GetPerformanceFrequency();
+    arc_frame_last = now;
+    if (dt > 0.1) {
+        dt = 0.1;
+    } else if (dt < 0) {
+        dt = 0;
+    }
+    bool moving = false;
+    for (int n = 0; n < ARC_RINGS; n++) {
+        if (!arc_fol_on[n]) {
+            continue;
+        }
+        arc_follow_step(&arc_fol[n], arc_turns[n], dt, ARC_TRAIL_FOLLOW_TIME);
+        if (varc == NULL || arc_follow_settled(&arc_fol[n], arc_turns[n], ARC_TICKS_PER_TURN)) {
+            arc_fol[n].x = arc_turns[n]; // lands on the script position exactly
+            arc_fol[n].w = 0;
+            arc_fol_on[n] = false;
+        } else {
+            moving = true;
+        }
+        arc_shown[n] = arc_fol[n].x;
+    }
+    if (arc_rec_on && arc_rec.n < ARC_REC_MAX) {
+        if (arc_rec.n == 0) {
+            arc_rec.t0 = now;
+        }
+        int i = arc_rec.n++;
+        arc_rec.ms[i] = (float)((double)(now - arc_rec.t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
+        arc_rec.shown[i] = (float)(arc_shown[arc_rec.ring] * ARC_TICKS_PER_TURN);
+        arc_rec.script[i] = (float)(arc_turns[arc_rec.ring] * ARC_TICKS_PER_TURN);
+    }
+    arc_redraw();
+    if (!moving) {
+        arc_frame_stop();
     }
 }
 
@@ -3300,6 +3429,29 @@ static int arc_test(int what, int n, int value) {
         fprintf(stderr, "arc test: state rot %d key_btn %d keys_sent %d trailing %d\n", arc_rot, arc_key_btn, arc_ring_sent, arc_trail_running());
         fflush(stderr);
         return 1;
+    case 14: // M65: where the drawn ring of ring n is, in ticks: the script position (the whole ticks sent), the drawn one and its speed
+        fprintf(stderr, "arc test: pos ring %d script %.0f shown %.3f ticks speed %.1f ticks/s following %d\n", n + 1, arc_turns[n] * ARC_TICKS_PER_TURN, arc_shown[n] * ARC_TICKS_PER_TURN, arc_fol[n].w * ARC_TICKS_PER_TURN, arc_fol_on[n] ? 1 : 0);
+        fflush(stderr);
+        return 1;
+    case 15: // M65: starts the record of the drawn angle of ring n, one entry per frame
+        arc_rec.ring = n;
+        arc_rec.n = 0;
+        arc_rec_on = true;
+        return 1;
+    case 16: { // M65: ends it and writes it to the log: "arc test: rec ring N frames F" and lines "arc test: rec ms shown script;..." (ms from the first frame, drawn ticks, script ticks)
+        arc_rec_on = false;
+        fprintf(stderr, "arc test: rec ring %d frames %d\n", arc_rec.ring + 1, arc_rec.n);
+        for (int i = 0; i < arc_rec.n; i += 16) {
+            fprintf(stderr, "arc test: rec");
+            for (int j = i; j < arc_rec.n && j < i + 16; j++) {
+                fprintf(stderr, " %.2f,%.3f,%.0f;", arc_rec.ms[j], arc_rec.shown[j], arc_rec.script[j]);
+            }
+            fprintf(stderr, "\n");
+        }
+        fprintf(stderr, "arc test: rec end\n");
+        fflush(stderr);
+        return 1;
+    }
     case 4: { // the window's picture, <home>/arc_window_<value>.png (HOME is the norns home of the run)
         const char *home = getenv("HOME");
         if (home == NULL || arc_pane.canvas == NULL) {
@@ -5103,7 +5255,7 @@ static void handle_show(int kind, int n, int value) {
             arc_event_sent = enc_last_timestamp; // when the turn was pushed (the time stamp SDL put on its event), for the report
             // M60: a turn that comes in (a mapped encoder) ends a trail that was running on the ring and is noted for the speed of its release (the trail itself comes out through arc_turn below this, not through here)
             arc_trail_turn_in(n - 1, value);
-            arc_turn(n - 1, value);
+            arc_turn(n - 1, value, true); // M65: the scripts get the turn as it is, the drawn knob follows it smoothly
             arc_event_sent = 0;
         }
         return;
@@ -5468,6 +5620,8 @@ void sdl_bridge_run(void) {
 #ifdef NORNS_LINUX_DESKTOP
             } else if (ev.user.code == 31) {
                 arc_trail_tick(); // M58: the clock of the trailing wheel
+            } else if (ev.user.code == 32) {
+                arc_frame_tick(); // M65: the frame clock of the drawn ring
 #endif
 #ifdef VGRID_SHARE
             } else if (ev.user.code == 30) {

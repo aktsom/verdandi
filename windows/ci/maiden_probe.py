@@ -503,70 +503,167 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         time.sleep(4.0)
         c1, _k = sums()
         result("arc-push-trail-other-touch", pon is not None and c1 is not None and c1[0] >= 0.8 * pon[0], "the touch of another encoder (note 5, A2) leaves A1's trail alone: %s ticks (the control had %s)" % (c1 and c1[0], pon and pon[0]))
-        push_gesture(touch_off=False)
-        time.sleep(3.0)
+        # M65 (docs/port/phase-m65.md): a controller that sends NO touch notes still coasts (the wheel is let go when the turns stop; the touch notes only grab). this replaces M60's "arc-push-no-touch-end" (turns with no touch
+        # note off gave no trail): that rule is gone, the touch off is ignored. the gesture has no touch note on and none off
+        def push_bare(then_="", turns=15):
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') for i = 1, %d do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end " % turns + then_ + " print('VT_PG sent')\n", "VT_PG sent", 15)
+        run(SET % "longest", "VT_SET sent", 10)
+        time.sleep(1.0)
+        push_bare()
+        time.sleep(4.0)
         d1, _k = sums()
-        result("arc-push-no-touch-end", poff is not None and d1 is not None and d1[0] <= poff[0] * 1.15 + 20, "turns with no touch ending give no trail (%s ticks, the drag alone made %s)" % (d1 and d1[0], poff and poff[0]))
-        # M63: the touch sensor says "finger lifted" LATER than the knob stops: the note off comes 100 ms (and 150 ms) after the last turn. the trail starts all the same, from the speed of the last turns (the old window ended at
-        # the note and found no turn in it); a note off 0.35 s after the last turn is a hand that had stopped: no trail. the window's log says which (norns.log: "arc trail: touch off ... STARTED" or "NOT started: ...")
-        def trail_log():
+        result("arc-push-no-touch-notes", poff is not None and d1 is not None and d1[0] > poff[0] + 150, "a controller with no touch notes: the turns coast all the same (%s ticks, the drag alone made %s)" % (d1 and d1[0], poff and poff[0]))
+        # the window's log (norns.log) tells what the wheel did: "arc trail: let go, ring 1, number N, T ms after the last turn, flywheel speed V ticks/s (minimum M): COAST started | under the minimum speed", and for the touch notes "touch on ..." and
+        # "touch off, ring 1 (ignored), ..."
+        def logtext():
             try:
-                return re.findall(r"arc trail: touch off, ring 1, number (\d+), (\d+) turns noted, last turn (-?\d+) ms before, release speed (-?\d+) ticks/s \(the strongest 70 ms window within 150 ms of the last turn, it ended (-?\d+) ms before it; used (-?\d+)\), catch-up (-?[\d.]+) ticks, speed at start (-?\d+) ticks/s: trail (STARTED|NOT started: [^\n]*)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
+                return open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read()
             except Exception:
-                return []
-        def lag_case(lag_s, secs=3.0, weak_tail=False):
-            before = len(trail_log())
-            # weak_tail: the flick ends in one small tick 45 ms after the last strong turn (the owner's 14 ticks/s), the touch note off comes lag_s after that tick
-            tail = "BW(0.045) mm.event(PUSHD, {0xB0, 75, 1}) " if weak_tail else ""
-            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end " + tail + "BW(%s) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n" % lag_s, "VT_PG sent", 15)
-            time.sleep(secs)
-            sm, _k = sums()
-            lines = []
+                return ""
+        def coast_lines():
+            return re.findall(r"arc trail: let go, ring 1, number (\d+), (\d+) ms after the last turn, flywheel speed (-?\d+) ticks/s \(minimum (\d+)\): (COAST started|[^\n]*)", logtext())
+        def off_lines():
+            return re.findall(r"arc trail: touch off, ring 1 \(ignored\), ([^,\n]*), speed at the lift (-?\d+) ticks/s, drawn ring (-?[\d.]+) ticks from the script position", logtext())
+        # the drawn ring, frame by frame (the window's own record, CI hook arc_test 15/16): per frame the time in ms, the drawn angle and the script position, both in ticks (sub-tick for the drawn one)
+        def rec_start():
+            run("_norns.arc_test(15, 1, 0) print('VT_RS sent')\n", "VT_RS sent", 10)
+        def rec_stop():
+            run("_norns.arc_test(16, 1, 0) print('VT_RE sent')\n", "VT_RE sent", 10)
+            pts = []
             for _ in range(20):
-                lines = trail_log()
-                if len(lines) > before:
+                txt = logtext()
+                i = txt.rfind("arc test: rec ring")
+                seg = txt[i:] if i >= 0 else ""
+                j = seg.find("arc test: rec end")
+                if j >= 0:
+                    pts = [(float(a), float(b), float(c)) for a, b, c in re.findall(r"(-?[\d.]+),(-?[\d.]+),(-?[\d.]+);", seg[:j])]
                     break
                 time.sleep(0.5)
-            return sm, (lines[before] if len(lines) > before else None)
-        run(SET % "longest", "VT_SET sent", 10)
+            return pts
+        def analyse(pts):
+            # the speed between frames in ticks/s (frames closer than 2 ms are not used), its biggest change from frame to frame, the biggest step, how far the drawn ring was ever AHEAD of the script position (forward motion)
+            t = [q[0] for q in pts]
+            x = [q[1] for q in pts]
+            sc = [q[2] for q in pts]
+            v = []
+            for i in range(1, len(pts)):
+                if t[i] - t[i - 1] >= 2.0:
+                    v.append((t[i], (x[i] - x[i - 1]) / (t[i] - t[i - 1]) * 1000.0, i))
+            peak = max([abs(w[1]) for w in v] or [0.0])
+            dv = max([abs(v[i][1] - v[i - 1][1]) for i in range(1, len(v))] or [0.0])
+            gaps = [t[i] - t[i - 1] for i in range(1, len(pts))]
+            return {"n": len(pts), "v": v, "peak": peak, "maxdv": dv, "x": x, "s": sc, "t": t, "maxgap": max(gaps or [0.0]), "end_err": (x[-1] - sc[-1]) if pts else 999.0}
+        run(SET % "31", "VT_SET sent", 10)
         time.sleep(1.0)
-        for lag in (0.1, 0.15):
-            sm, ln = lag_case(lag)
-            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and ln is not None and ln[8] == "STARTED" and int(ln[2]) >= int(lag * 1000) - 20, "Push 2 touch off %d ms after the last turn: the trail starts (%s ticks against %s for the drag alone), the log says %r" % (int(lag * 1000), sm and sm[0], poff and poff[0], ln))
-            time.sleep(4.0)
-        sm, ln = lag_case(0.35)
-        result("arc-push-lag-late", sm is not None and poff is not None and sm[0] <= poff[0] * 1.15 + 20 and ln is not None and ln[8].startswith("NOT started"), "Push 2 touch off 350 ms after the last turn: the hand had stopped, no trail (%s ticks, the drag alone made %s), the log says %r" % (sm and sm[0], poff and poff[0], ln))
-        # M64: the touch release is steadier and does not stick. the strongest 70 ms speed within 150 ms of the last turn is used (capped), the ring is brought to where it would be if the trail had begun at the last turn (the
-        # catch-up, over about 40 ms), and the trail goes on from the speed the gap decayed. so the whole run is as long whatever the gap: the drag plus v * tau (less the stop speed's cut). the numbers come from the log line
-        TAU31 = 0.035 * (5.0 / 0.035) ** (30.0 / 62.0)
-        def m64_case(lag, name, weak_tail=False):
-            sm, ln = lag_case(lag, secs=4.0, weak_tail=weak_tail)
-            ok = sm is not None and poff is not None and ln is not None and ln[8] == "STARTED"
-            if ok:
-                used, catch, gap_ms = int(ln[5]), float(ln[6]), int(ln[2])
-                expect = poff[0] + abs(used) * TAU31 - 6.0 * TAU31
-                want_catch = abs(used) * TAU31 * (1.0 - math.exp(-gap_ms / 1000.0 / TAU31))
-                result("arc-push-m64-" + name, abs(sm[0] - expect) <= 0.2 * expect + 40 and abs(catch - want_catch) <= 0.1 * want_catch + 2, "touch off %d ms after the last turn: the catch-up is %.1f ticks (wanted %.1f), and the whole run is %s ticks (the drag alone %s, wanted about %.0f from speed %d), the log says %r" % (gap_ms, catch, want_catch, sm[0], poff[0], expect, used, ln))
-            else:
-                result("arc-push-m64-" + name, False, "no trail or no log line: ticks %s, the log says %r" % (sm and sm[0], ln))
-            time.sleep(4.0)
-            return sm
-        run(SET % "longest", "VT_SET sent", 10)
-        time.sleep(1.0)
-        m100 = m64_case(0.1, "100")
-        m160 = m64_case(0.16, "160")
-        result("arc-push-m64-same-length", m100 is not None and m160 is not None and abs(m100[0] - m160[0]) <= 0.25 * max(m100[0], m160[0]), "a gap of 100 ms and one of 160 ms give about the same whole run (%s and %s ticks): the gap does not shorten the trail" % (m100 and m100[0], m160 and m160[0]))
-        sm_w, ln_w = lag_case(0.1, secs=4.0, weak_tail=True)
-        result("arc-push-m64-weak", sm_w is not None and poff is not None and ln_w is not None and ln_w[8] == "STARTED" and int(ln_w[3]) > 800 and sm_w[0] > poff[0] + 300, "a flick that ends in one small tick still trails normally: %s ticks against %s for the drag alone, the log says %r" % (sm_w and sm_w[0], poff and poff[0], ln_w))
-        time.sleep(4.0)
-        # number 64 (no friction) with the same lag: it runs and goes on, until a new touch ends it
+        # 1: a Push 2 flick and the lift, the touch note off at once. the drawn ring is smooth all the way: the frames come at the display's rate, the speed never dips at the last turn (no seam: the coast begins at the last turn), the ring
+        # is never ahead of the script position, and ends exactly on it, which is the sum of the ticks the scripts got
+        n0 = len(coast_lines())
+        rec_start()
+        push_gesture()
+        time.sleep(4.5)
+        pts = rec_stop()
+        smf, _k = sums()
+        A = analyse(pts)
+        cl = coast_lines()[n0:]
+        # the dip: from the moment the speed first passes 80% of the peak, 30 to 250 ms later it stays over 40% of the peak (the coast of tau 0.39 s is 53% after 250 ms, so a rest gap of 100 ms would show as a dip to nothing)
+        tp = next((w[0] for w in A["v"] if abs(w[1]) >= 0.8 * A["peak"]), None)
+        dip = min([abs(w[1]) for w in A["v"] if tp is not None and tp + 30 <= w[0] <= tp + 250] or [0.0])
+        result("arc-push-smooth-flick", A["n"] >= 40 and smf is not None and A["peak"] > 500 and tp is not None and dip >= 0.4 * A["peak"] and A["maxdv"] <= 0.6 * A["peak"] and max(a - b for a, b in zip(A["x"], A["s"])) <= 0.05 and all(A["v"][i][1] >= -0.02 * A["peak"] for i in range(len(A["v"]))),
+               "the drawn ring through a flick and its coast: %d frames (largest gap %.0f ms), peak speed %.0f ticks/s, slowest 30 to 250 ms after the peak %.0f, biggest change between two frames %.0f, never ahead of the script by more than %.3f ticks, never backwards; the log: %r" % (A["n"], A["maxgap"], A["peak"], dip, A["maxdv"], max([a - b for a, b in zip(A["x"], A["s"])] or [0]), cl[:2]))
+        result("arc-push-smooth-final", A["n"] > 0 and smf is not None and abs(A["end_err"]) < 0.01 and abs(A["s"][-1] - smf[0]) < 0.5, "the drawn ring ends on the script position, which is the sum of the ticks the scripts got: drawn %.3f, script %.0f, the script's own count %s" % (A["x"][-1] if A["n"] else -1, A["s"][-1] if A["n"] else -1, smf and smf[0]))
+        result("arc-push-log-lines", len(cl) >= 1 and cl[0][4] == "COAST started" and len(off_lines()) >= 1, "the log has the let go line (%r) and the ignored touch off line (%r)" % (cl[:1], off_lines()[-1:]))
+        # 2: the touch note off comes late (100, 160 and 350 ms after the last turn): the same coast, no rest gap, nothing changes with the note (it is ignored)
+        def late_case(lag, secs=4.5):
+            before = len(off_lines())
+            rec_start()
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end BW(%s) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n" % lag, "VT_PG sent", 15)
+            time.sleep(secs)
+            pts = rec_stop()
+            sm, _k = sums()
+            an = analyse(pts)
+            tp = next((w[0] for w in an["v"] if abs(w[1]) >= 0.8 * an["peak"]), None)
+            dip = min([abs(w[1]) for w in an["v"] if tp is not None and tp + 30 <= w[0] <= tp + 250] or [0.0])
+            return sm, an, dip, len(off_lines()) > before
+        lates = {}
+        for lag in (0.1, 0.16, 0.35):
+            sm, an, dip, saw = late_case(lag)
+            lates[lag] = sm
+            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and an["peak"] > 500 and dip >= 0.4 * an["peak"] and an["maxdv"] <= 0.6 * an["peak"] and abs(an["end_err"]) < 0.01 and saw,
+                   "Push 2 touch off %d ms after the last turn: it coasts all the same (%s ticks against %s for the drag alone), no rest gap (slowest 30 to 250 ms after the peak %.0f of %.0f), the drawn ring ends on the script position (error %.3f), the touch off is in the log (%s)" % (int(lag * 1000), sm and sm[0], poff and poff[0], dip, an["peak"], an["end_err"], saw))
+            time.sleep(1.0)
+        result("arc-push-m65-same-length", all(lates.get(k) for k in (0.1, 0.16, 0.35)) and max(lates[k][0] for k in lates) - min(lates[k][0] for k in lates) <= 0.25 * max(lates[k][0] for k in lates), "the touch off does not change the coast: %s ticks for touch offs 100, 160 and 350 ms after the last turn" % ([lates[k] and lates[k][0] for k in (0.1, 0.16, 0.35)],))
+        # 3: a flick that ends in one small tick still coasts normally
+        n0 = len(coast_lines())
+        run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end BW(0.045) mm.event(PUSHD, {0xB0, 75, 1}) BW(0.1) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n", "VT_PG sent", 15)
+        time.sleep(4.5)
+        sm_w, _k = sums()
+        result("arc-push-m65-weak", sm_w is not None and poff is not None and sm_w[0] > poff[0] + 300, "a flick that ends in one small tick still coasts: %s ticks against %s for the drag alone" % (sm_w and sm_w[0], poff and poff[0]))
+        # 4: a held, still finger starts nothing. touch on, no turn for 1.5 s: no frame, no tick, no log line of a coast; and one small turn is under the minimum speed: no coast, no extra ticks
+        n0 = len(coast_lines())
+        rec_start()
+        run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) BW(1.5) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n", "VT_PG sent", 15)
+        time.sleep(0.5)
+        pts = rec_stop()
+        sh, _k = sums()
+        result("arc-push-held-still", sh == [0, 0, 0, 0] and len(pts) <= 2 and len(coast_lines()) == n0, "a finger held still for 1.5 s gives no trail: sums %s, %d frames drawn, %d coast lines" % (sh, len(pts), len(coast_lines()) - n0))
+        run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0xB0, 75, 1}) BW(0.3) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n", "VT_PG sent", 15)
+        time.sleep(1.5)
+        sl, _k = sums()
+        cl = coast_lines()[n0:]
+        result("arc-push-slow-no-coast", sl is not None and abs(sl[0]) <= 12 and len(cl) >= 1 and cl[-1][4] != "COAST started", "one small turn: it gives its own ticks only (%s) and no coast: the log says %r" % (sl and sl[0], cl[-1:]))
+        # 5: grab. a flick, 0.15 s into the coast a touch note ON: the scripts stop at once (no more ticks, ever), the drawn ring brakes without going past the script position, without a bounce, and lands on it
+        rec_start()
+        push_gesture("BW(0.15) mm.event(PUSHD, {0x90, 4, 127})", touch_off=False)
+        time.sleep(2.0)
+        g1, _k = sums()
+        time.sleep(2.0)
+        g2, _k = sums()
+        pts = rec_stop()
+        G = analyse(pts)
+        # after the script position stops, the drawn speed only falls (no bounce): find the last frame at which the script moved
+        last_move = max([i for i in range(1, len(pts)) if pts[i][2] != pts[i - 1][2]] or [0])
+        after = [w for w in G["v"] if w[2] > last_move]
+        bounce = max([after[i][1] - after[i - 1][1] for i in range(1, len(after))] or [0.0])
+        result("arc-push-grab", g1 is not None and g2 is not None and g1[0] == g2[0] and pon is not None and pon[0] - g1[0] >= 100 and max(a - b for a, b in zip(G["x"], G["s"])) <= 0.05 and abs(G["end_err"]) < 0.01 and bounce <= 0.05 * G["peak"] and G["maxdv"] <= 0.6 * G["peak"],
+               "a touch on 0.15 s into the coast: the scripts stop at %s ticks (the whole coast makes %s), nothing after (%s); the drawn ring never passes the script position (ahead by at most %.3f ticks), brakes without a bounce (speed up by at most %.0f of %.0f), no jump (biggest change %.0f), ends on it (error %.3f)" % (g1 and g1[0], pon and pon[0], g2 and g2[0], max([a - b for a, b in zip(G["x"], G["s"])] or [0]), bounce, G["peak"], G["maxdv"], G["end_err"]))
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        time.sleep(0.5)
+        # 6: grab and reverse. a flick, 0.15 s later the touch note on and 15 turns the other way: the speed passes through zero (one change of direction, no stutter, no jump) and the wheel then coasts the other way; the final
+        # position is the script total
+        rec_start()
+        push_gesture("BW(0.15) mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 123}) BW(0.007) end", touch_off=False)
+        time.sleep(5.0)
+        r1, _k = sums()
+        pts = rec_stop()
+        R = analyse(pts)
+        sig = [w[1] for w in R["v"] if abs(w[1]) > 0.03 * R["peak"]]
+        flips = sum(1 for i in range(1, len(sig)) if (sig[i] > 0) != (sig[i - 1] > 0))
+        peak_pos = max(R["s"] or [0])
+        result("arc-push-reverse", r1 is not None and R["n"] > 40 and flips == 1 and R["maxdv"] <= 0.75 * R["peak"] and abs(R["end_err"]) < 0.01 and r1[0] < peak_pos - 20 and abs(R["s"][-1] - r1[0]) < 0.5,
+               "grab and reverse: the drawn speed changes direction %d time (1 wanted, a stutter would be more), biggest change between two frames %.0f of the peak %.0f, the script went up to %.0f and ended at %s, the drawn ring ends %.3f from it" % (flips, R["maxdv"], R["peak"], peak_pos, r1 and r1[0], R["end_err"]))
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        time.sleep(0.5)
+        # 7: a turn that arrives BEFORE the touch note on. a flick, 0.15 s later one turn the other way, 3 ms after it the touch on: the coast is over for the scripts at the turn, nothing is sent after it
+        rec_start()
+        push_gesture("BW(0.15) mm.event(PUSHD, {0xB0, 75, 123}) BW(0.003) mm.event(PUSHD, {0x90, 4, 127})", touch_off=False)
+        time.sleep(2.0)
+        t1, _k = sums()
+        time.sleep(2.0)
+        t2, _k = sums()
+        pts = rec_stop()
+        T = analyse(pts)
+        result("arc-push-turn-before-touch", t1 is not None and t2 is not None and t1[0] == t2[0] and pon is not None and pon[0] - t1[0] >= 100 and abs(T["end_err"]) < 0.01 and T["maxdv"] <= 0.6 * T["peak"],
+               "a turn the other way before the touch note on: the scripts stop at %s ticks (the whole coast makes %s) and nothing comes after it (%s), the drawn ring ends %.3f from the script position, biggest change between two frames %.0f of the peak %.0f" % (t1 and t1[0], pon and pon[0], t2 and t2[0], T["end_err"], T["maxdv"], T["peak"]))
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        time.sleep(0.5)
+        # number 64 (no friction): it runs on and on until a new touch ends it (the touch off 100 ms after the last turn changes nothing)
         run("require('core/midimap_settings').set_arc_trail(64) require('core/midimap').changed() print('VT_SET sent')\n", "VT_SET sent", 10)
         time.sleep(1.0)
-        sm, ln = lag_case(0.1, secs=1.5)
+        sm, an, dip, saw = late_case(0.1, secs=1.5)
         sm2 = sums()[0]
         time.sleep(2.5)
         sm3 = sums()[0]
-        result("arc-push-lag-64", sm is not None and sm2 is not None and sm3 is not None and sm3[0] > sm2[0] + 1000 and ln is not None and ln[8] == "STARTED", "number 64, touch off 100 ms after the last turn: the wheel goes on and on (%s then %s ticks 2.5 s later), the log says %r" % (sm2 and sm2[0], sm3 and sm3[0], ln))
+        result("arc-push-lag-64", sm is not None and sm2 is not None and sm3 is not None and sm3[0] > sm2[0] + 1000 and saw, "number 64, touch off 100 ms after the last turn: the wheel goes on and on (%s then %s ticks 2.5 s later), the touch off is in the log (%s)" % (sm2 and sm2[0], sm3 and sm3[0], saw))
         run("mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
         time.sleep(1.0)
         run(SET % "off", "VT_SET sent", 10)

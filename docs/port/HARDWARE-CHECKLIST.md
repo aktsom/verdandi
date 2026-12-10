@@ -1,3 +1,7 @@
+## M65: Push 2 encoder motion fluid like a real arc (owner, by hand, Windows)
+- Easy flick, hard flick, slow turn, a held still finger, number 64, grab and reverse a spinning wheel, and the mouse drag, one at a time (the steps are in the M65 report). Look at the ring while turning (smooth, no steps), at the lift (no cut or seam), and at a grab (it brakes, no snap or bounce). Read the lines `arc trail: let go ...` and `arc trail: touch off ... (ignored)` in `%USERPROFILE%\Verdandi\logs\norns.log` if anything feels wrong, and say the numbers (speed, ms after the last turn).
+- Not measurable here: the display's frame rate and the draw time of the arc window on the owner's PC; if the ring still steps, the follow time and the frame clock are the first things to move (`arc_trail.h`).
+
 # Hardware checklist for the owner
 
 Things that cannot be tested in the build sandbox. Filled in as phases go.

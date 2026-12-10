@@ -1,3 +1,7 @@
+## M65: touch-free lift (answered by the owner; no gate left)
+- The owner chose: the touch note off is ignored; the wheel is let go when the turns stop and coasts at once from the flywheel speed with the ARC TRAIL friction, over a minimum speed; a touch on or a turn the other way grabs. My choices inside that: `ARC_TRAIL_FLY_TIME` 0.04 s, `ARC_TRAIL_COAST_GAP` 0.02 s, `ARC_TRAIL_COAST_MIN` 300 ticks/s, `ARC_TRAIL_FOLLOW_TIME` 0.020 s (one place each, `arc_trail.h`, comments say which way to move them).
+- Consequence to know: a hand that turns fast and stops dead with the finger still down coasts (there is no held-finger friction; the owner asked for no hold-brake). The grab is a touch on or a turn. The old M60 rule "turns with no touch end give no trail" is gone.
+
 # DECISIONS
 
 ## GATE A: fork vs upstream-as-platform-folders (DECIDED: option 1, by the owner)
