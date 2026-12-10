@@ -1173,6 +1173,16 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
             ok, tail = run("print('VT_VL ' .. tostring((_norns.test_vgrid_leds())))\n", "VT_VL", 10)
             m = re.search(r"VT_VL (-?\d+)", tail)
             return int(m.group(1)) if m else -9
+        def wait_lit(want_v=None, want_128=None, secs=10):
+            # the picture follows the script's redraw: ask again for up to `secs` seconds (the runner can be slow) until it is as wanted
+            t0 = time.time()
+            while True:
+                v = vleds(); l = led_lines(1)
+                if (want_v is None or v == want_v) and (want_128 is None or (l and l[-1] == want_128)):
+                    return
+                if time.time() - t0 > secs:
+                    return
+                time.sleep(1)
         def toggle():
             run("_norns.window_action('grid') print('VT_TG')\n", "VT_TG", 10)
         # the virtual grid is open now: close it, then the script goes on the real 128 in slot 1
@@ -1202,6 +1212,7 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         result("vgrid-w3-slots", so == want and po == base, "open: the virtual grid is in slot 1, the 256 stays in slot 2, the 128 moved to slot 3 (%s); the saved names are unchanged (%s)" % (so, po))
         k1 = swkeys()
         result("vgrid-w3-keyup", k0 == "3,3:1" and k1 == "3,3:1 3,3:0", "the key held on the 128 was let go for the script when the grid was switched (%r then %r)" % (k0, k1))
+        wait_lit(want_v=8, want_128=0)
         l128 = led_lines(1)
         result("vgrid-w3-leds", vleds() == 8 and l128 and l128[-1] == 0 and len(led_lines(2)) == n256_before, "the script's picture is on the virtual grid (%d lit), the 128 that was left is dark (%s), nothing was written to the 256" % (vleds(), l128[-1] if l128 else "?"))
         click(5, 5); time.sleep(1)
@@ -1215,6 +1226,7 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         run("SW.keys = {} print('VT_C3')\n", "VT_C3", 10)
         toggle(); time.sleep(3)
         sc, pc = slots()
+        wait_lit(want_128=8)
         l128 = led_lines(1)
         run("_norns.fake_grid_key(1, 0, 0, true) _norns.fake_grid_key(1, 0, 0, false) print('VT_K3')\n", "VT_K3", 10)
         time.sleep(1)
@@ -1282,6 +1294,7 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         result("vgrid-w4-open", sc == base and s4 == want4 and p4 == base, "setting 2, virtual grid opened: slot 1 is untouched (the real 128 and the script stay), the virtual grid is in slot 2, the 256 of slot 2 moved to slot 3 (%s); the saved names are unchanged (%s)" % (s4, p4))
         lst_open = param_listing()
         result("vgrid-w4-visible-open", "virtual grid slot" not in lst_open.split(" / ") and len(lst_open) > 5, "and with it OPEN: " + lst_open[:200])
+        wait_lit(want_v=0, want_128=8)
         l128 = led_lines(1)
         result("vgrid-w4-nocopy", vleds() == 0 and l128 and l128[-1] == 8, "no LED copy for slot 2: the virtual grid has %d lit keys, the real 128 in slot 1 still has its picture (%s lit)" % (vleds(), l128[-1] if l128 else "?"))
         click(5, 5)
