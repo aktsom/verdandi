@@ -2617,6 +2617,9 @@ static void arc_turn(int n, double ticks, bool smooth = false) {
             }
             arc_n_turns++;
             arc_last_sent = arc_event_sent != 0 ? arc_event_sent : SDL_GetTicks();
+            if (!arc_throttle) {
+                arc_redraw(); // VERDANDI_ARC_THROTTLE=0 (a measuring mode): a full draw for every turn, as before M65
+            }
             return;
         }
         arc_fol[n].x = arc_shown[n] = arc_turns[n]; // the mouse and the keys: the drawn knob follows at once, whatever the window is drawn
