@@ -2703,15 +2703,15 @@ static void arc_trail_touched(int n, bool down) {
     arc_trail_setup();
     arc_trail_t *tr = &arc_trails[n];
     bool was_running = tr->active != 0;
-    int started = arc_trail_touch(tr, arc_seconds(), arc_trail_step, down ? 1 : 0);
+    int started = arc_trail_touch(tr, arc_seconds(), arc_trail_step, (double)arc_trail_tau_us / 1e6, down ? 1 : 0);
     // M63: the log tells what the touch did, so a missing trail can be read from norns.log (the reason is the last line of the touch off)
     if (down) {
         fprintf(stderr, "arc trail: touch on, ring %d%s\n", n + 1, was_running ? " (a running trail stopped)" : "");
     } else {
         static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn since the touch began", "the last turn was too long before the touch ended (the hand had stopped)", "too slow"};
         int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_SLOW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
-        fprintf(stderr, "arc trail: touch off, ring %d, number %d, %d turns noted, last turn %.0f ms before, release speed %.0f ticks/s: trail %s%s\n", n + 1, arc_trail_step, tr->dbg_turns,
-                tr->dbg_gap < 0 ? -1.0 : tr->dbg_gap * 1000.0, tr->dbg_v, started ? "STARTED" : "NOT started: ", started ? "" : why[w]);
+        fprintf(stderr, "arc trail: touch off, ring %d, number %d, %d turns noted, last turn %.0f ms before, release speed %.0f ticks/s (the strongest 70 ms window within 150 ms of the last turn, it ended %.0f ms before it; used %.0f), catch-up %.1f ticks, speed at start %.0f ticks/s: trail %s%s\n", n + 1, arc_trail_step, tr->dbg_turns,
+                tr->dbg_gap < 0 ? -1.0 : tr->dbg_gap * 1000.0, tr->dbg_raw, tr->dbg_end * 1000.0, tr->dbg_v, tr->dbg_catch, tr->dbg_vstart, started ? "STARTED" : "NOT started: ", started ? "" : why[w]);
     }
     fflush(stderr);
     if (started && arc_trail_timer == 0) {

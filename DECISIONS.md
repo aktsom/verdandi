@@ -143,3 +143,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## M63: touch release of an encoder trail (no gate)
 - A touch that ends within 0.20 s of the last turn is a release at the last turn; later is a hand that had stopped (no trail). 0.20 s is my choice from "the sensor is later than the knob": one constant, `ARC_TRAIL_TOUCH_GRACE` in `arc_trail.h`. If the owner's log lines show a longer delay, raise it there. Slow hands at 64 (no friction) still need 6 ticks/s at the last 70 ms to start.
+
+## M64: touch trail constants (no gate)
+- `ARC_TRAIL_TOUCH_STRETCH` 0.15 s, `ARC_TRAIL_TOUCH_CAP` 4000 ticks/s, `ARC_TRAIL_CATCHUP_TIME` 0.04 s (half-sine): my choices, in `arc_trail.h`, one place each. The mouse constants are untouched. Alternative for the speed: the mean over the stretch (calmer, but an easy flick would then often be too slow): not taken.

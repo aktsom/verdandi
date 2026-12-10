@@ -1083,3 +1083,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## M63: Push 2 touch trail (owner, by hand, Windows)
 - Open norns.log after the test: the lines `arc trail: touch off ... last turn N ms before, release speed V ticks/s: trail STARTED` or `NOT started: <reason>` show the real delay of the Push 2's touch note off and the speed. If N is above 200 the trail will not start (raise `ARC_TRAIL_TOUCH_GRACE` in `arc_trail.h`).
+
+## M64: Push 2 touch trail feel (owner, by hand, Windows)
+- Flick an encoder at ARC TRAIL 31 and 64: the ring should start moving at once at the lift (no still gap), an easy flick should trail every time, and a very hard flick should not run away. Read the new `arc trail: touch off` line in norns.log (speed used, catch-up, speed at start). If it still feels slow to start, `ARC_TRAIL_CATCHUP_TIME` is the number; if hard flicks are too tame or too wild, `ARC_TRAIL_TOUCH_CAP`; if easy flicks sometimes miss, `ARC_TRAIL_TOUCH_STRETCH`.

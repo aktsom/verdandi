@@ -138,10 +138,10 @@ int main(void) {
         CHECK(!tr.active && arc_trail_advance(&tr, 1.0, ARC_TRAIL_FREE, 0) == 0, "64: a press stops it at once");
         arc_trail_t t2; arc_trail_init(&t2);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&t2, t, 20.0);
-        arc_trail_touch(&t2, 0.31, ARC_TRAIL_FREE, 0);
+        arc_trail_touch(&t2, 0.31, ARC_TRAIL_FREE, tau_of(ARC_TRAIL_FREE), 0);
         CHECK(t2.active, "64: a touch end starts it");
         arc_trail_advance(&t2, 5.0, ARC_TRAIL_FREE, 0);
-        CHECK(arc_trail_touch(&t2, 6.0, ARC_TRAIL_FREE, 1) == 0 && !t2.active, "64: a new touch stops it");
+        CHECK(arc_trail_touch(&t2, 6.0, ARC_TRAIL_FREE, tau_of(ARC_TRAIL_FREE), 1) == 0 && !t2.active, "64: a new touch stops it");
         arc_trail_init(&t2);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&t2, t, 20.0);
         arc_trail_release(&t2, 0.31, ARC_TRAIL_FREE);
@@ -212,31 +212,31 @@ int main(void) {
         double ticks = 0;
         arc_trail_init(&tr);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0); // a turn of 2000 ticks/s, the touch is on
-        CHECK(arc_trail_touch(&tr, 0.31, OLD[4], 0) == 1 && tr.active, "touch end: the trail starts at the speed of the last turns (%.0f)", tr.v);
+        CHECK(arc_trail_touch(&tr, 0.31, OLD[4], tau_of(OLD[4]), 0) == 1 && tr.active, "touch end: the trail starts at the speed of the last turns (%.0f)", tr.v);
         CHECK(fabs(tr.v - 2000) < 350, "and it starts at about the speed of the turn (the last sample was 10 ms before the touch ended) (%.0f)", tr.v);
         for (int i = 0; i < 40; i++) ticks += arc_trail_advance(&tr, 0.005, OLD[4], tau_of(OLD[4]));
         CHECK(ticks > 100 && tr.active, "it runs on by itself (%.0f ticks in 0.2 s)", ticks);
-        CHECK(arc_trail_touch(&tr, 0.6, OLD[4], 1) == 0 && !tr.active && tr.v == 0, "a new touch stops the trail at once");
+        CHECK(arc_trail_touch(&tr, 0.6, OLD[4], tau_of(OLD[4]), 1) == 0 && !tr.active && tr.v == 0, "a new touch stops the trail at once");
         CHECK(arc_trail_advance(&tr, 0.1, OLD[4], tau_of(OLD[4])) == 0, "and nothing more comes out");
         arc_trail_init(&tr);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
-        arc_trail_touch(&tr, 0.31, OLD[4], 0);
+        arc_trail_touch(&tr, 0.31, OLD[4], tau_of(OLD[4]), 0);
         CHECK(tr.active, "the trail runs again");
         arc_trail_sample(&tr, 0.35, 3.0);
         CHECK(!tr.active && arc_trail_advance(&tr, 0.1, OLD[4], tau_of(OLD[4])) == 0, "a new turn stops the trail at once");
         arc_trail_init(&tr);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
-        CHECK(arc_trail_touch(&tr, 0.31, OLD[0], 0) == 0 && !tr.active, "OFF: the end of a touch gives no trail");
+        CHECK(arc_trail_touch(&tr, 0.31, OLD[0], tau_of(OLD[0]), 0) == 0 && !tr.active, "OFF: the end of a touch gives no trail");
         arc_trail_init(&tr);
         for (double t = 0; t < 0.3; t += 0.01) arc_trail_sample(&tr, t, 20.0);
-        CHECK(arc_trail_touch(&tr, 0.7, OLD[4], 0) == 0, "a touch let go after the turn had stopped for 400 ms: no trail");
+        CHECK(arc_trail_touch(&tr, 0.7, OLD[4], tau_of(OLD[4]), 0) == 0, "a touch let go after the turn had stopped for 400 ms: no trail");
         arc_trail_init(&tr);
-        CHECK(arc_trail_touch(&tr, 0.1, OLD[4], 1) == 0 && arc_trail_touch(&tr, 0.2, OLD[4], 0) == 0, "a touch without a turn: no trail");
+        CHECK(arc_trail_touch(&tr, 0.1, OLD[4], tau_of(OLD[4]), 1) == 0 && arc_trail_touch(&tr, 0.2, OLD[4], tau_of(OLD[4]), 0) == 0, "a touch without a turn: no trail");
         arc_trail_t a, b;
         arc_trail_init(&a); arc_trail_init(&b);
         for (double t = 0; t < 0.3; t += 0.01) { arc_trail_sample(&a, t, 20.0); arc_trail_sample(&b, t, -10.0); }
-        arc_trail_touch(&a, 0.31, OLD[4], 0);
-        arc_trail_touch(&b, 0.31, OLD[4], 1);
+        arc_trail_touch(&a, 0.31, OLD[4], tau_of(OLD[4]), 0);
+        arc_trail_touch(&b, 0.31, OLD[4], tau_of(OLD[4]), 1);
         CHECK(a.active && !b.active && a.v > 0, "touch of one encoder starts or stops only its own trail");
     }
 
@@ -247,29 +247,130 @@ int main(void) {
         for (int g = 0; g < 7; g++) {
             for (int step = 1; step <= ARC_TRAIL_FREE; step += 63) {   // number 1 and number 64
                 arc_trail_init(&tr);
-                arc_trail_touch(&tr, 0.0, step, 1);
+                arc_trail_touch(&tr, 0.0, step, tau_of(step), 1);
                 double t = 0.1;
                 for (; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);  // 2000 ticks/s
                 double last = t - 0.007;
-                int r = arc_trail_touch(&tr, last + gaps[g], step, 0);
-                CHECK(r == 1 && tr.active && fabs(tr.v - 2000) < 300, "number %d, the touch ends %.0f ms after the last turn: the trail starts at the speed of the last turns (%.0f, started %d)", step, gaps[g] * 1000, tr.v, r);
+                int r = arc_trail_touch(&tr, last + gaps[g], step, tau_of(step), 0);
+                CHECK(r == 1 && tr.active && fabs(tr.dbg_v - 2000) < 300 && fabs(tr.v - tr.dbg_v * (step == ARC_TRAIL_FREE ? 1.0 : exp(-gaps[g] / tau_of(step)))) < 1.0, "number %d, the touch ends %.0f ms after the last turn: the trail starts at the speed of the last turns, decayed by the gap (%.0f from %.0f, started %d)", step, gaps[g] * 1000, tr.v, tr.dbg_v, r);
                 CHECK(tr.dbg_why == ARC_TRAIL_WHY_STARTED && tr.dbg_turns > 30 && fabs(tr.dbg_gap - gaps[g]) < 1e-6, "and the log says so (why %d, turns %d, gap %.3f)", tr.dbg_why, tr.dbg_turns, tr.dbg_gap);
             }
         }
         arc_trail_init(&tr);
         for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
-        CHECK(arc_trail_touch(&tr, 0.4 + 0.3, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_LATE, "300 ms after the last turn the hand had stopped: no trail, and the log says too long ago (%d)", tr.dbg_why);
+        CHECK(arc_trail_touch(&tr, 0.4 + 0.3, ARC_TRAIL_FREE, tau_of(ARC_TRAIL_FREE), 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_LATE, "300 ms after the last turn the hand had stopped: no trail, and the log says too long ago (%d)", tr.dbg_why);
         arc_trail_init(&tr);
         for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
         CHECK(arc_trail_release(&tr, 0.4 + 0.1, ARC_TRAIL_FREE) == 0, "the mouse is as before: a release 100 ms after the last motion has nothing in its 70 ms window: no trail");
         arc_trail_init(&tr);
-        CHECK(arc_trail_touch(&tr, 0.5, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_NOTURNS, "no turn at all: the log says so (%d)", tr.dbg_why);
+        CHECK(arc_trail_touch(&tr, 0.5, ARC_TRAIL_FREE, tau_of(ARC_TRAIL_FREE), 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_NOTURNS, "no turn at all: the log says so (%d)", tr.dbg_why);
         arc_trail_init(&tr);
         for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, 14.0);
-        CHECK(arc_trail_touch(&tr, 0.4, 0, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_OFF, "OFF: the log says so (%d)", tr.dbg_why);
+        CHECK(arc_trail_touch(&tr, 0.4, 0, tau_of(0), 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_OFF, "OFF: the log says so (%d)", tr.dbg_why);
         arc_trail_init(&tr);
         for (double t = 0.1; t < 0.4; t += 0.05) arc_trail_sample(&tr, t, 0.05);   // 1 tick/s
-        CHECK(arc_trail_touch(&tr, 0.45, ARC_TRAIL_FREE, 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_SLOW, "a hand that is too slow: the log says too slow (%d)", tr.dbg_why);
+        CHECK(arc_trail_touch(&tr, 0.45, ARC_TRAIL_FREE, tau_of(ARC_TRAIL_FREE), 0) == 0 && tr.dbg_why == ARC_TRAIL_WHY_SLOW, "a hand that is too slow: the log says too slow (%d)", tr.dbg_why);
+    }
+
+    // M64: the touch release takes the strongest recent speed (A) and the catch-up of the gap is delivered smoothly, the trail going on from the decayed speed (B)
+    {
+        const int step = 31;
+        const double tau = tau_of(step), v = 2000.0;
+        double gaps2[] = {0.08, 0.10, 0.128, 0.16, 0.19};
+        for (int g = 0; g < 5; g++) {
+            arc_trail_t tr;
+            arc_trail_init(&tr);
+            arc_trail_touch(&tr, 0.0, step, tau, 1);
+            double t = 0.1;
+            for (; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            double last = t - 0.007, now = last + gaps2[g];
+            int r = arc_trail_touch(&tr, now, step, tau, 0);
+            double want_catch = v * tau * (1.0 - exp(-gaps2[g] / tau));
+            CHECK(r == 1 && fabs(tr.dbg_catch - want_catch) < 0.03 * want_catch, "gap %.0f ms: the catch-up is the distance the ring would have gone (%.1f, wanted %.1f)", gaps2[g] * 1000, tr.dbg_catch, want_catch);
+            // run it on the fixed clock: the whole run is v * tau long from the last turn (less what the stop speed cuts off)
+            double total = 0, first40 = 0, maxstep = 0, t_run = 0;
+            double smooth_cap = fabs(tr.catch_total) * M_PI / (2.0 * ARC_TRAIL_CATCHUP_TIME) * ARC_TRAIL_DT + fabs(tr.v) * ARC_TRAIL_DT * 1.01;
+            for (int i = 0; i < 100000 && tr.active; i++) {
+                double k = arc_trail_advance(&tr, ARC_TRAIL_DT, step, tau);
+                total += k;
+                t_run += ARC_TRAIL_DT;
+                if (t_run <= ARC_TRAIL_CATCHUP_TIME + 1e-9) first40 += k;
+                if (fabs(k) > maxstep) maxstep = fabs(k);
+            }
+            double expect = v * tau - ARC_TRAIL_STOP * tau;
+            CHECK(fabs(total - expect) < 0.03 * expect, "gap %.0f ms: catch-up and trail together go as far as a trail begun at the last turn (%.1f, wanted %.1f)", gaps2[g] * 1000, total, expect);
+            CHECK(maxstep <= smooth_cap * 1.02, "gap %.0f ms: the catch-up has no jump (biggest 5 ms step %.2f, the smooth bound %.2f)", gaps2[g] * 1000, maxstep, smooth_cap);
+            CHECK(first40 >= want_catch, "gap %.0f ms: the catch-up is in within about 40 ms (%.1f ticks in the first 40 ms, catch-up %.1f)", gaps2[g] * 1000, first40, want_catch);
+        }
+        // number 64: no decay: the catch-up is v * gap, and the trail goes on at v
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            double now = 0.4 - 0.007 + 0.12;
+            CHECK(arc_trail_touch(&tr, now, ARC_TRAIL_FREE, 0, 0) == 1 && fabs(tr.dbg_catch - v * 0.12) < 0.03 * v * 0.12 && fabs(tr.v - tr.dbg_v) < 1e-9, "64: the catch-up is speed * gap (%.1f) and the trail starts at the full speed (%.0f)", tr.dbg_catch, tr.v);
+            double after = 0;
+            for (int i = 0; i < 4000; i++) after += arc_trail_advance(&tr, ARC_TRAIL_DT, ARC_TRAIL_FREE, 0);
+            CHECK(tr.active && after > v * 19.0, "64: it goes on and on (%.0f ticks in 20 s)", after);
+        }
+        // a weak last turn: a flick whose last tick is tiny (the owner's 14 ticks/s) still trails, from the strong part just before it
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            double t = 0.1;
+            for (; t < 0.34; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            arc_trail_sample(&tr, t + 0.045, 0.2);   // the one small final tick, 45 ms after the flick
+            double last = t + 0.045;
+            int r = arc_trail_touch(&tr, last + 0.1, step, tau, 0);
+            CHECK(r == 1 && tr.dbg_raw > 1500 && tr.dbg_end > 0.03, "a weak last tick still trails from the strong turns before it (raw %.0f, window ended %.0f ms before the last turn)", tr.dbg_raw, tr.dbg_end * 1000);
+        }
+        // a very hard flick is capped; a hard flick and an easy one start alike enough
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            for (double t = 0.1; t < 0.3; t += 0.004) arc_trail_sample(&tr, t, 9000.0 * 0.004);
+            arc_trail_touch(&tr, 0.3 + 0.1, step, tau, 0);
+            CHECK(fabs(tr.dbg_raw) > 8000 && fabs(tr.dbg_v - ARC_TRAIL_TOUCH_CAP) < 1e-6, "a very hard flick (raw %.0f) starts at the cap %.0f, used %.0f", tr.dbg_raw, ARC_TRAIL_TOUCH_CAP, tr.dbg_v);
+        }
+        // the direction is the last motion's: a turn back at the end is not trailed the old way round
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            double t = 0.1;
+            for (; t < 0.3; t += 0.007) arc_trail_sample(&tr, t, 2000.0 * 0.007);
+            for (; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, -1000.0 * 0.007);
+            arc_trail_touch(&tr, t - 0.007 + 0.05, step, tau, 0);
+            CHECK(tr.dbg_v < 0, "the trail goes the way the hand went last (%.0f)", tr.dbg_v);
+        }
+        // stops: a new turn, a new touch and a press end it, the catch-up with it
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            arc_trail_touch(&tr, 0.4 + 0.1, step, tau, 0);
+            double k = arc_trail_advance(&tr, 0.01, step, tau);
+            CHECK(k > 0 && tr.active, "it runs (%.1f)", k);
+            arc_trail_sample(&tr, 0.52, 3.0);
+            CHECK(!tr.active && tr.catch_total == 0 && arc_trail_advance(&tr, 0.1, step, tau) == 0, "a new turn stops the trail and its catch-up at once");
+            arc_trail_init(&tr);
+            for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            arc_trail_touch(&tr, 0.4 + 0.1, step, tau, 0);
+            arc_trail_touch(&tr, 0.51, step, tau, 1);
+            CHECK(!tr.active && tr.catch_total == 0 && arc_trail_advance(&tr, 0.1, step, tau) == 0, "a new touch stops it at once");
+            arc_trail_init(&tr);
+            for (double t = 0.1; t < 0.4; t += 0.007) arc_trail_sample(&tr, t, v * 0.007);
+            arc_trail_touch(&tr, 0.4 + 0.1, step, tau, 0);
+            arc_trail_stop(&tr);
+            CHECK(!tr.active && arc_trail_advance(&tr, 0.1, step, tau) == 0, "a press stops it at once");
+        }
+        // a finger that is held and still starts nothing: a touch on, no turn, a touch off
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            arc_trail_touch(&tr, 0.0, step, tau, 1);
+            CHECK(arc_trail_touch(&tr, 1.0, step, tau, 0) == 0 && !tr.active, "held and still: no trail");
+        }
+        // the mouse path is as before: its release looks only at the last 32 samples
+        {
+            arc_trail_t tr; arc_trail_init(&tr);
+            for (int i = 0; i < 100; i++) arc_trail_sample(&tr, 0.001 * i, 1.0);
+            arc_trail_release(&tr, 0.1, step);
+            CHECK(fabs(tr.dbg_v - 32.0 / ARC_TRAIL_WINDOW) < 1.0, "mouse: the release sees the last 32 samples only, as in M58 (%.0f)", tr.dbg_v);
+        }
     }
 
     printf(fails == 0 ? "arc_trail_test: all passed\n" : "arc_trail_test: %d failed\n", fails);

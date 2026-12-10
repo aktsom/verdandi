@@ -211,3 +211,14 @@ print("PROBE m63 late released")
 #sleep 2
 print("PROBE m63 late after")
 S.set_arc_trail(0)
+-- M64: the touch release takes the strongest recent speed and catches the gap up: a flick whose last tick is tiny still trails (the log line says the speed used), and the touch note 0.1 s after the last turn gives a catch-up
+S.set_arc_trail(31)
+mm.event(PUSHD, {0x90, 4, 127}); for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) end
+#sleep 0.045
+mm.event(PUSHD, {0xB0, 75, 1})
+#sleep 0.1
+mm.event(PUSHD, {0x80, 4, 0})
+print("PROBE m64 weak released")
+#sleep 5
+print("PROBE m64 weak after")
+S.set_arc_trail(0)

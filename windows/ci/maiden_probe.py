@@ -3,7 +3,7 @@
    1. maiden answers on 127.0.0.1:5000 (API and web app)  2. a script is installed from a zip over HTTP (an accented, spaced name) and lands in dust/code  3. the norns console (websocket 5555) runs a line of Lua
    4. a page from another site is refused by the console  5. the sclang console (5556) evaluates a line.
    every result is a line 'PROBE <name> ok|FAIL <what>' in OUT. stdlib only."""
-import base64, http.server, json, os, socket, sys, threading, time, urllib.request, urllib.error, zipfile, tempfile
+import base64, math, re, http.server, json, os, socket, sys, threading, time, urllib.request, urllib.error, zipfile, tempfile
 
 HOME, OUT = sys.argv[1], sys.argv[2]
 PORT = int(os.environ.get("NORNS_MAIDEN_PORT", "5000"))
@@ -511,12 +511,14 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         # the note and found no turn in it); a note off 0.35 s after the last turn is a hand that had stopped: no trail. the window's log says which (norns.log: "arc trail: touch off ... STARTED" or "NOT started: ...")
         def trail_log():
             try:
-                return re.findall(r"arc trail: touch off, ring 1, number (\d+), (\d+) turns noted, last turn (-?\d+) ms before, release speed (-?\d+) ticks/s: trail (STARTED|NOT started: [^\n]*)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
+                return re.findall(r"arc trail: touch off, ring 1, number (\d+), (\d+) turns noted, last turn (-?\d+) ms before, release speed (-?\d+) ticks/s \(the strongest 70 ms window within 150 ms of the last turn, it ended (-?\d+) ms before it; used (-?\d+)\), catch-up (-?[\d.]+) ticks, speed at start (-?\d+) ticks/s: trail (STARTED|NOT started: [^\n]*)", open(os.path.join(HOME, "logs", "norns.log"), errors="replace").read())
             except Exception:
                 return []
-        def lag_case(lag_s, secs=3.0):
+        def lag_case(lag_s, secs=3.0, weak_tail=False):
             before = len(trail_log())
-            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end BW(%s) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n" % lag_s, "VT_PG sent", 15)
+            # weak_tail: the flick ends in one small tick 45 ms after the last strong turn (the owner's 14 ticks/s), the touch note off comes lag_s after that tick
+            tail = "BW(0.045) mm.event(PUSHD, {0xB0, 75, 1}) " if weak_tail else ""
+            run("ARCP.sum = {0, 0, 0, 0} ARCP.b = {} ARCP.t0 = nil local mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) for i = 1, 15 do mm.event(PUSHD, {0xB0, 75, 5}) BW(0.007) end " + tail + "BW(%s) mm.event(PUSHD, {0x80, 4, 0}) print('VT_PG sent')\n" % lag_s, "VT_PG sent", 15)
             time.sleep(secs)
             sm, _k = sums()
             lines = []
@@ -530,10 +532,33 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         time.sleep(1.0)
         for lag in (0.1, 0.15):
             sm, ln = lag_case(lag)
-            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and ln is not None and ln[4] == "STARTED" and int(ln[2]) >= int(lag * 1000) - 20, "Push 2 touch off %d ms after the last turn: the trail starts (%s ticks against %s for the drag alone), the log says %r" % (int(lag * 1000), sm and sm[0], poff and poff[0], ln))
+            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and ln is not None and ln[8] == "STARTED" and int(ln[2]) >= int(lag * 1000) - 20, "Push 2 touch off %d ms after the last turn: the trail starts (%s ticks against %s for the drag alone), the log says %r" % (int(lag * 1000), sm and sm[0], poff and poff[0], ln))
             time.sleep(4.0)
         sm, ln = lag_case(0.35)
-        result("arc-push-lag-late", sm is not None and poff is not None and sm[0] <= poff[0] * 1.15 + 20 and ln is not None and ln[4].startswith("NOT started"), "Push 2 touch off 350 ms after the last turn: the hand had stopped, no trail (%s ticks, the drag alone made %s), the log says %r" % (sm and sm[0], poff and poff[0], ln))
+        result("arc-push-lag-late", sm is not None and poff is not None and sm[0] <= poff[0] * 1.15 + 20 and ln is not None and ln[8].startswith("NOT started"), "Push 2 touch off 350 ms after the last turn: the hand had stopped, no trail (%s ticks, the drag alone made %s), the log says %r" % (sm and sm[0], poff and poff[0], ln))
+        # M64: the touch release is steadier and does not stick. the strongest 70 ms speed within 150 ms of the last turn is used (capped), the ring is brought to where it would be if the trail had begun at the last turn (the
+        # catch-up, over about 40 ms), and the trail goes on from the speed the gap decayed. so the whole run is as long whatever the gap: the drag plus v * tau (less the stop speed's cut). the numbers come from the log line
+        TAU31 = 0.035 * (5.0 / 0.035) ** (30.0 / 62.0)
+        def m64_case(lag, name, weak_tail=False):
+            sm, ln = lag_case(lag, secs=4.0, weak_tail=weak_tail)
+            ok = sm is not None and poff is not None and ln is not None and ln[8] == "STARTED"
+            if ok:
+                used, catch, gap_ms = int(ln[5]), float(ln[6]), int(ln[2])
+                expect = poff[0] + abs(used) * TAU31 - 6.0 * TAU31
+                want_catch = abs(used) * TAU31 * (1.0 - math.exp(-gap_ms / 1000.0 / TAU31))
+                result("arc-push-m64-" + name, abs(sm[0] - expect) <= 0.2 * expect + 40 and abs(catch - want_catch) <= 0.1 * want_catch + 2, "touch off %d ms after the last turn: the catch-up is %.1f ticks (wanted %.1f), and the whole run is %s ticks (the drag alone %s, wanted about %.0f from speed %d), the log says %r" % (gap_ms, catch, want_catch, sm[0], poff[0], expect, used, ln))
+            else:
+                result("arc-push-m64-" + name, False, "no trail or no log line: ticks %s, the log says %r" % (sm and sm[0], ln))
+            time.sleep(4.0)
+            return sm
+        run(SET % "longest", "VT_SET sent", 10)
+        time.sleep(1.0)
+        m100 = m64_case(0.1, "100")
+        m160 = m64_case(0.16, "160")
+        result("arc-push-m64-same-length", m100 is not None and m160 is not None and abs(m100[0] - m160[0]) <= 0.25 * max(m100[0], m160[0]), "a gap of 100 ms and one of 160 ms give about the same whole run (%s and %s ticks): the gap does not shorten the trail" % (m100 and m100[0], m160 and m160[0]))
+        sm_w, ln_w = lag_case(0.1, secs=4.0, weak_tail=True)
+        result("arc-push-m64-weak", sm_w is not None and poff is not None and ln_w is not None and ln_w[8] == "STARTED" and int(ln_w[3]) > 800 and sm_w[0] > poff[0] + 300, "a flick that ends in one small tick still trails normally: %s ticks against %s for the drag alone, the log says %r" % (sm_w and sm_w[0], poff and poff[0], ln_w))
+        time.sleep(4.0)
         # number 64 (no friction) with the same lag: it runs and goes on, until a new touch ends it
         run("require('core/midimap_settings').set_arc_trail(64) require('core/midimap').changed() print('VT_SET sent')\n", "VT_SET sent", 10)
         time.sleep(1.0)
@@ -541,7 +566,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         sm2 = sums()[0]
         time.sleep(2.5)
         sm3 = sums()[0]
-        result("arc-push-lag-64", sm is not None and sm2 is not None and sm3 is not None and sm3[0] > sm2[0] + 1000 and ln is not None and ln[4] == "STARTED", "number 64, touch off 100 ms after the last turn: the wheel goes on and on (%s then %s ticks 2.5 s later), the log says %r" % (sm2 and sm2[0], sm3 and sm3[0], ln))
+        result("arc-push-lag-64", sm is not None and sm2 is not None and sm3 is not None and sm3[0] > sm2[0] + 1000 and ln is not None and ln[8] == "STARTED", "number 64, touch off 100 ms after the last turn: the wheel goes on and on (%s then %s ticks 2.5 s later), the log says %r" % (sm2 and sm2[0], sm3 and sm3[0], ln))
         run("mm = require('core/midimap') mm.event(PUSHD, {0x90, 4, 127}) mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
         time.sleep(1.0)
         run(SET % "off", "VT_SET sent", 10)

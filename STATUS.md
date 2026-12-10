@@ -877,3 +877,7 @@ Decisions (owner): option D (one instance with a clear message, a settable bridg
 ## M63: the Push 2 touch trail never started (bug fix)
 - Cause (`phase-m63.md`): the release speed is the turns of the last 70 ms before the release. A Push 2's touch note off arrives later than the knob stops, so the window held no turn: speed 0, no trail, at every number. The mouse was fine (its release is exact). Fix: a touch release is measured at the last turn (grace 0.20 s, `ARC_TRAIL_TOUCH_GRACE`); later than that the hand had stopped, no trail. Log lines in norns.log (`arc trail: touch on / first turn / touch off ... STARTED or NOT started: reason`).
 - Tested here: `arc_trail_test.c`, the Linux real-window probe (`probe_arc_drag.lua`, touch off 0.1 s and 0.5 s after the last turn), Windows CI probes `arc-push-lag-*` (not run here). NOT measured: the real delay of a Push 2's note off (the new log line shows it: "last turn N ms before").
+
+## M64: the Push 2 touch trail feels fluid
+- Built and tested here (`phase-m64.md`): the touch release takes the strongest 70 ms speed within 150 ms of the last turn (cap 4000 ticks/s), brings the ring to where a trail begun at the last turn would be (catch-up over 40 ms, half-sine) and goes on from the decayed speed; the touch off log line says the window used, the catch-up and the start speed. The mouse path is unchanged.
+- NOT verified: the feel on a real Push 2 (constants are mine, in `arc_trail.h`); the Windows probes run in CI.
