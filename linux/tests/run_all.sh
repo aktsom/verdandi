@@ -167,6 +167,8 @@ run "lua:SYSTEM > DEVICES > GRID on Windows: the same" env NORNS_PLATFORM=window
 run "lua:SYSTEM > DEVICES > GRID on the Mac: unchanged, no setting (M50 stage 4)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_grid_virtual_test.lua
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_colours_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsc" 2> "$T/vsc.err" || cat "$T/vsc.err"
 run "c:M66 GRID LEDS and GRID tint the grid skin (the default colours draw exactly the old picture, a plate colour and a lit colour show, the levels stay)" "$T/vsc"
+cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_levels_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsl" 2> "$T/vsl.err" || cat "$T/vsl.err"
+run "c:M67 the unlit grid key is light and milky and the same on every plate, the default grid is as before, levels 1 to 11 as on the M66 build, levels 12 to 15 stronger (a whiter core, a stronger glow) and still the LED colour" "$T/vsl"
 run "c:vgrid window code compiles without VGRID_WINDOW (M43: the Mac and Windows view of sdl_bridge.cc; the Windows CI found a macro that only the Linux build had)" bash linux/tests/vgrid_no_rotate_build_test.sh
 run "midi:vgrid guard (M41: ROTATE and the multi-press are Linux desktop only: not in the Mac build, not on Windows)" bash linux/tests/vgrid_view_guard_test.sh
 # libmonome's write to a port that is slow to take data: no message cut in the middle (linux/patches/libmonome-write-retry.patch)
@@ -2036,6 +2038,7 @@ PY
             chk "the file keeps what the owner left" 'grep -q "^x=20000" "$WH/probe.marks.gridconf_far"' 'cat "$WH/probe.marks.gridconf_far"'
             chk "after a restart the arc window opens where it was left and the grid window is on the screen" '[ "$(fld 11 arc | cut -d, -f1,2)" = "433,301" ] && [ "$(fld 11 grid | cut -d, -f1)" -lt 1280 ]' 'rep 11'
             chk "RESET WINDOWS: nothing saved, no files, the windows are not where the owner left the arc" '[ "$(fld 12 grid_saved)" = "-" ] && [ "$(fld 12 arc_saved)" = "-" ] && [ "$(cat "$WH/probe.marks.confcount")" = "0" ] && [ "$(fld 12 arc | cut -d, -f1,2)" != "433,301" ]' 'rep 12; cat "$WH/probe.marks.confcount"'
+            chk "M67 RESET WINDOWS keeps the sizes the owner made (grid 920x600, arc 640x380) and the key count, only the corners go back" '[ "$(fld 13 grid | cut -d, -f3)" = "920x600" ] && [ "$(fld 13 arc | cut -d, -f3)" = "640x380" ] && [ "$(fld 12 grid | cut -d, -f3)" = "920x600" ] && [ "$(fld 12 arc | cut -d, -f3)" = "640x380" ] && [ "$(fld 12 gridkeys)" = "$(fld 13 gridkeys)" ] && [ "$(fld 12 gridkeys)" -gt 0 ] && [ "$(fld 12 arc | cut -d, -f1,2)" != "$(fld 13 arc | cut -d, -f1,2)" ]' 'rep 13; rep 12'
             return "$bad"
         }
         run "window:M66 window places (saved per window, put back, off-screen moved back, kept over a restart, RESET WINDOWS)" pos_ok

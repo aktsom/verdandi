@@ -6,6 +6,12 @@ _norns.grid_window("arc")
 #sleep 3
 _norns.pane_test(3, 0, 0, 11)
 #sleep 1
+# M67: the owner makes the windows larger, then RESET WINDOWS: the places go, the sizes and the key count stay
+_norns.pane_test(6, 920, 600, 0)
+_norns.pane_test(7, 640, 380, 0)
+#sleep 2
+_norns.pane_test(3, 0, 0, 13)
+#sleep 1
 _norns.windows_reset()
 #sleep 3
 _norns.pane_test(3, 0, 0, 12)

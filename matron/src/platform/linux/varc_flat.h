@@ -37,10 +37,14 @@ extern "C" {
 #define VF_UNLIT 0.06    // the strength of a led that is off (M66: 6 %, was 9 %)
 #define VF_LIT_BASE 0.38 // M66: a lit led (level 1 .. 15) is VF_LIT_BASE + VF_LIT_SPAN x level / 15 of the led colour
 #define VF_LIT_SPAN 0.62
-#define VF_CORE_FROM 12  // M66: from this level up the led colour is mixed towards white
-#define VF_CORE_MAX 0.38 // ... up to this much at level 15
 #define VF_GLOW_ALPHA 0.46
 #define VF_GLOW_FROM 6   // leds above this level (from level 7 up) get a small glow
+// M67: the top levels. every number that sets how the brightest leds look is in this block; levels 1 to 11 are not touched by any of them. "top" grows from 1/4 at level 12 to 1 at level 15.
+// raise a number for a stronger top, lower it for a calmer one (VF_CORE_MAX 0.38 and the two VF_TOP_GLOW numbers 0 give the M66 look); the colour must stay the chosen LED colour, so keep VF_CORE_MAX below about 0.7
+#define VF_CORE_FROM 12        // from this level up the led colour is mixed towards white
+#define VF_CORE_MAX 0.60       // ... up to this much white at level 15 (M66: 0.38). higher: a whiter core
+#define VF_TOP_GLOW_ALPHA 0.30 // added to the glow's strength at level 15 (M66: 0). higher: a brighter glow
+#define VF_TOP_GLOW_REACH 5.0  // added to the glow's radius of 11 at level 15 (M66: 0). higher: a larger glow
 
 typedef struct {
     int rings;

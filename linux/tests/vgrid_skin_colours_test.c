@@ -65,7 +65,7 @@ int main(void) {
     px(c, 60, 60, &r, &g, &bl); // key (1,1), level 1: dim; key (8,8) level 15 below
     int r15, g15, b15;
     px(c, 18 + 26 + 7 * 44 + 15, 18 + 26 + 7 * 44 + 15, &r15, &g15, &b15); // key (8,8)... 8 columns on a 16 x 8: the 8th row, 8th column: level 15
-    CHECK(g15 >= 200 && r15 <= 60, "a level 15 key is the GRID LEDS colour with a lighter core (%d %d %d)", r15, g15, b15);
+    CHECK(g15 >= 200 && r15 <= 140 && r15 < g15 - 90, "a level 15 key is the GRID LEDS colour with a lighter core (M67: a whiter core, still green) (%d %d %d)", r15, g15, b15);
     int r3, g3, b3;
     px(c, 18 + 26 + 2 * 44 + 15, 18 + 26 + 2 * 44 + 15, &r3, &g3, &b3); // key (3,3), level 5
     CHECK(g3 < g15 && g3 > 60, "a lower level is darker but lit (%d against %d)", g3, g15);

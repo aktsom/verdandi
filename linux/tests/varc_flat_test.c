@@ -156,7 +156,7 @@ int main(void) {
     ux = (int)lround(cx2);
     uy = (int)lround(cy2 - 61 * g0.s);
     p = px + uy * stride + ux * 4;
-    CHECK(p[2] > 240 && near(p[1], 176, 6) && near(p[0], 206, 6), "a level 15 led is the lit colour with the lighter core (%d %d %d)", p[2], p[1], p[0]);
+    CHECK(p[2] > 240 && near(p[1], 127 + 128 * VF_CORE_MAX, 6) && near(p[0], 176 + 79 * VF_CORE_MAX, 6), "a level 15 led is the lit colour with the lighter core (%d %d %d)", p[2], p[1], p[0]);
 
     // M66: the punchier curve, on its own picture: box #17121C, leds #FF7FB0, ring 1 holds levels 0, 1, 6, 8, 11, 12, 15 on leds 0 .. 6
     {
@@ -179,13 +179,57 @@ int main(void) {
             int x = (int)lround(cx2 + cos(a) * 61 * g0.s), y = (int)lround(cy2 + sin(a) * 61 * g0.s);
             unsigned char *px2 = q + y * st2 + x * 4;
             double f = lv[i] == 0 ? 0.06 : 0.38 + 0.62 * lv[i] / 15.0;
-            double wh = lv[i] >= 12 ? 0.38 * (lv[i] - 11) / 4.0 : 0;
+            double wh = lv[i] >= 12 ? VF_CORE_MAX * (lv[i] - 11) / 4.0 : 0;
             double er = bx[0] + (led[0] + (255 - led[0]) * wh - bx[0]) * f;
             double eg = bx[1] + (led[1] + (255 - led[1]) * wh - bx[1]) * f;
             CHECK(near(px2[2], er, 4) && near(px2[1], eg, 4), "level %d: R %d (want %.0f) G %d (want %.0f)", lv[i], px2[2], er, px2[1], eg);
         }
         cairo_destroy(c2);
         cairo_surface_destroy(s2);
+    }
+    // M67: the top levels are stronger, the mid levels are as they were. one led (ring 1, led 0) at a level on the same colours (box #17121C, leds #FF7FB0); the numbers for levels 1 to 11 were measured
+    // on the M66 build (the middle of the led, and a point just past the led's outer end, in the glow), the top levels are checked against them
+    {
+        static const int lvs[9] = {1, 6, 7, 8, 11, 12, 13, 14, 15};
+        static const int gold_mid[9][3] = {{121, 64, 90}, {169, 86, 121}, {178, 91, 127}, {188, 95, 133}, {217, 109, 152}, {227, 124, 164}, {236, 140, 178}, {246, 158, 192}, {255, 176, 206}}; // M66, R G B
+        static const int gold_out[9][3] = {{23, 18, 28}, {23, 18, 28}, {25, 19, 29}, {27, 20, 30}, {31, 21, 33}, {33, 22, 34}, {35, 23, 36}, {36, 24, 36}, {38, 25, 37}};
+        int top_mid_g15 = 0, top_out15 = 0, prev_out = 0, prev_g = 0;
+        varc_flat_set_colours(255, 127, 176, 0x17, 0x12, 0x1C);
+        for (int k = 0; k < 9; k++) {
+            cairo_surface_t *s3 = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+            cairo_t *c3 = cairo_create(s3);
+            uint8_t r3[VARC_RINGS][VARC_LEDS];
+            memset(r3, 0, sizeof r3);
+            r3[0][0] = (uint8_t)lvs[k];
+            double t3[VARC_RINGS] = {0, 0, 0, 0};
+            varc_flat_draw(c3, &g0, w, h, r3, 15, t3, 0, 0);
+            cairo_surface_flush(s3);
+            unsigned char *d3 = cairo_image_surface_get_data(s3);
+            int st3 = cairo_image_surface_get_stride(s3);
+            double a = varc_flat_led_angle(&g0, 0);
+            varc_flat_center(&g0, 0, &cx2, &cy2);
+            int xm = (int)lround(cx2 + cos(a) * 61 * g0.s), ym = (int)lround(cy2 + sin(a) * 61 * g0.s);
+            int xo = (int)lround(cx2 + cos(a) * 71 * g0.s), yo = (int)lround(cy2 + sin(a) * 71 * g0.s);
+            unsigned char *pm = d3 + ym * st3 + xm * 4, *po = d3 + yo * st3 + xo * 4;
+            if (lvs[k] <= 11) {
+                CHECK(near(pm[2], gold_mid[k][0], 1) && near(pm[1], gold_mid[k][1], 1) && near(pm[0], gold_mid[k][2], 1), "level %d is drawn as in M66 (%d %d %d, want %d %d %d)", lvs[k], pm[2], pm[1], pm[0], gold_mid[k][0], gold_mid[k][1], gold_mid[k][2]);
+                CHECK(near(po[2], gold_out[k][0], 1) && near(po[1], gold_out[k][1], 1), "the glow of level %d is as in M66 (%d %d, want %d %d)", lvs[k], po[2], po[1], gold_out[k][0], gold_out[k][1]);
+            } else {
+                CHECK(pm[1] >= gold_mid[k][1] + 4 && pm[0] >= gold_mid[k][2] + 3, "level %d has a whiter core than in M66 (%d %d %d against %d %d %d)", lvs[k], pm[2], pm[1], pm[0], gold_mid[k][0], gold_mid[k][1], gold_mid[k][2]);
+                CHECK(po[2] > gold_out[k][0] + 5, "level %d has a stronger glow than in M66 (%d against %d)", lvs[k], po[2], gold_out[k][0]);
+                CHECK(po[2] > prev_out && pm[1] > prev_g, "the top levels still rise step by step (level %d: glow %d after %d, core G %d after %d)", lvs[k], po[2], prev_out, pm[1], prev_g);
+                CHECK(pm[2] >= 220 && pm[1] < pm[2] && pm[0] < pm[2] && pm[1] <= 235, "level %d is still the LED colour, pink and not a white blob (%d %d %d)", lvs[k], pm[2], pm[1], pm[0]);
+            }
+            prev_out = po[2];
+            prev_g = pm[1];
+            if (lvs[k] == 15) {
+                top_mid_g15 = pm[1];
+                top_out15 = po[2];
+            }
+            cairo_destroy(c3);
+            cairo_surface_destroy(s3);
+        }
+        CHECK(top_mid_g15 > 190 && top_out15 > 80, "level 15 is clearly stronger than M66 (core G %d against 176, glow %d against 38)", top_mid_g15, top_out15);
     }
     cairo_destroy(cr);
     cairo_surface_destroy(sf);

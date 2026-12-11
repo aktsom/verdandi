@@ -1599,7 +1599,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
                 if m: out[name] = tuple(int(v) for v in m.groups())
                 else:
                     m = re.match(r"(-?\d+),(-?\d+)$", a)
-                    out[name] = tuple(int(v) for v in m.groups()) if m else None
+                    out[name] = tuple(int(v) for v in m.groups()) if m else ((int(a),) if re.match(r"\d+$", a) else None)
         return out
     def conf(name):
         try:
@@ -1728,6 +1728,54 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         r8 = report(8)
         result("m66-pos-rot", r7.get("arc") is not None and r8.get("arc") is not None and r8["arc"][:2] == r7["arc"][:2] == (60, 40) and r8["arc"][2:] != r7["arc"][2:], "ROT keeps the top left corner and changes the size: %r then %r" % (r7.get("arc"), r8.get("arc")))
         run("_norns.arc_test(10, 1, 0) _norns.arc_test(10, 1, 0) _norns.arc_test(10, 1, 0) print('VT_ROT4 sent')\n", "VT_ROT4 sent", 10)
+        time.sleep(3)
+
+        # ---- M67 (docs/port/phase-m67.md), in the same run: the unlit key, the top levels, RESET WINDOWS keeps the sizes ----
+        # (key c, r, counted from 0, is in the middle at 59 + 44 c, 59 + 44 r of the 780 x 478 units; its glow is read 22 units to the right, in the gap)
+        def kx(c): return 59 + 44 * c
+        # the unlit key: nothing lit; the default colours give the grey the grid always had
+        run("local g = grid.connect(GP.port) g:all(0) g:refresh() print('VT_DARK sent')\n", "VT_DARK sent", 10)
+        time.sleep(2)
+        pu = grid_png(71)
+        u0 = grid_at(pu, kx(3), kx(0))
+        result("m67-unlit-default", near(u0, (198, 200, 202), 7) and min(u0) >= 170, "the unlit key with the default colours is the light grey it always was: %r (about 198 200 202)" % (u0,))
+        # a dark plate: the unlit key stays the same light grey and the plate is dark
+        run("require('core/ui_settings').set_look('grid_box', '101014') print('VT_DP sent')\n", "VT_DP sent", 10)
+        time.sleep(2)
+        pd = grid_png(72)
+        ud, plate = grid_at(pd, kx(3), kx(0)), grid_at(pd, 31, 214)
+        result("m67-unlit-dark-plate", near(ud, u0, 7) and min(ud) >= 170 and near(plate, hexc("101014"), 6), "on a dark GRID plate (#101014, plate %r) the unlit key is still light and milky: %r (default plate: %r)" % (plate, ud, u0))
+        # a slight tint of the LED colour: blue LEDs make it bluer, and it stays light
+        run("local u = require('core/ui_settings') u.set_look('grid_box', 'DEDFE1') u.set_look('grid_leds', '2060FF') print('VT_BL sent')\n", "VT_BL sent", 10)
+        time.sleep(2)
+        pb = grid_png(73)
+        ub = grid_at(pb, kx(3), kx(0))
+        result("m67-unlit-tint", (ub[2] - ub[0]) >= (u0[2] - u0[0]) + 30 and min(ub) >= 160 and max(abs(a - b) for a, b in zip(ub, u0)) <= 60, "GRID LEDS #2060FF tint the unlit key slightly blue and it stays light: %r (default %r)" % (ub, u0))
+        run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') print('VT_BK sent')\n", "VT_BK sent", 10)
+        time.sleep(2)
+        # the levels on row 5: 11 at column 1, 15 at column 3, 12 at column 5, 9 at column 7 (counted from 0), the glow read 22 units right of each key's middle
+        run("local g = grid.connect(GP.port) g:all(0) g:led(2, 5, 11) g:led(4, 5, 15) g:led(6, 5, 12) g:led(8, 5, 9) g:refresh() print('VT_LV sent')\n", "VT_LV sent", 10)
+        time.sleep(2)
+        pl_ = grid_png(74)
+        k11, k15, k12, k9 = (grid_at(pl_, kx(c), kx(4)) for c in (1, 3, 5, 7))
+        n11, n15 = grid_at(pl_, kx(1) + 22, kx(4)), grid_at(pl_, kx(3) + 22, kx(4))
+        result("m67-mid-levels", near(k11, (249, 230, 128), 10) and near(k9, (244, 225, 131), 10) and near(n11, (233, 215, 164), 10), "levels 9 and 11 are as in M66: %r %r (about 244 225 131, 249 230 128), the glow of 11: %r (about 233 215 164)" % (k9, k11, n11))
+        result("m67-top-levels", k15[0] >= 245 and k15[2] >= 175 and k15[2] > k12[2] > k11[2] and k12[2] >= 133 and n15[2] <= 105 and k15[1] < 255, "levels 12 and 15 are stronger than in M66 and still amber: 12 %r, 15 %r (blue was 136, now about 199), the glow of 15 %r (blue was 141, now about 89)" % (k12, k15, n15))
+        # RESET WINDOWS keeps the sizes and the key count: the 64-key grid, both windows made larger, the grid moved by the owner, then RESET WINDOWS
+        run("print('VT_S64 ' .. tostring(_norns.grid_test(3, 1, 0, 0)))\n", "VT_S64", 10)
+        time.sleep(3)
+        rA = report(21)
+        run("print('VT_RS1 ' .. tostring(_norns.pane_test(6, 700, 520, 0)) .. tostring(_norns.pane_test(7, 640, 380, 0)) .. tostring(_norns.pane_test(1, 250, 180, 0)))\n", "VT_RS1", 10)
+        time.sleep(3)
+        rB = report(22)
+        run("print('VT_RW2 ' .. tostring(_norns.windows_reset()))\n", "VT_RW2", 10)
+        time.sleep(3)
+        rC = report(23)
+        gB, gC, aB, aC = rB.get("grid"), rC.get("grid"), rB.get("arc"), rC.get("arc")
+        result("m67-reset-size", gB is not None and gC is not None and aB is not None and aC is not None and gB[2:] != (rA.get("grid") or (0, 0, 0, 0))[2:] and gC[2:] == gB[2:] and aC[2:] == aB[2:] and rC.get("grid_saved") is None and rC.get("arc_saved") is None and conf("grid-window.conf") is None and gC[:2] != gB[:2],
+               "RESET WINDOWS: the windows keep the sizes the owner made (grid %r then %r, arc %r then %r), the places go (grid %r then %r, nothing saved)" % (gB, gC, aB, aC, gB and gB[:2], gC and gC[:2]))
+        result("m67-reset-keys", rA.get("gridkeys") == (64,) and rB.get("gridkeys") == (64,) and rC.get("gridkeys") == (64,), "the key count stays 64 through the resize and RESET WINDOWS: %r %r %r" % (rA.get("gridkeys"), rB.get("gridkeys"), rC.get("gridkeys")))
+        run("print('VT_S128 ' .. tostring(_norns.grid_test(3, 2, 0, 0)))\n", "VT_S128", 10)
         time.sleep(3)
     except Exception as e:
         result("m66-error", False, "%s" % e)

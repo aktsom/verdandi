@@ -1366,6 +1366,8 @@ static void place_moved(pane_t *p, int x, int y, bool force) {
     SDL_AddTimer(600, place_save_timer, (void *)(intptr_t)((pl->gen << 1) | (p == &arc_pane ? 1 : 0)));
 }
 // RESET WINDOWS (THEME): the files go, the windows go back to the automatic place
+// M67: RESET WINDOWS clears the places only. the grid and arc windows keep the width and height they have (the owner's own window scale); only their top left corner goes back to the automatic place
+static bool place_keep_size = false;
 static void arrange_windows(void);
 static void place_reset(void) {
     for (pane_t *p : {&grid_pane, &arc_pane}) {
@@ -1375,7 +1377,9 @@ static void place_reset(void) {
         pl->gen++;
         remove(place_path(p).c_str());
     }
+    place_keep_size = true;
     arrange_windows();
+    place_keep_size = false;
 }
 #endif
 
@@ -1447,7 +1451,15 @@ static void arrange_windows(void) {
                     pp_fit(&ox, &oy, out[i].w, out[i].h, title_height(the_window), sc, ns);
                 }
             }
-            SDL_SetWindowSize(open[i]->window, out[i].w, out[i].h);
+            if (place_keep_size && place_of(open[i]) != NULL) {
+                // M67: RESET WINDOWS: the size stays; the automatic corner is moved just enough that the window as it is now fits on a screen
+                int kw = out[i].w, kh = out[i].h;
+                SDL_GetWindowSize(open[i]->window, &kw, &kh);
+                pp_screen_t sc2[8];
+                pp_fit(&ox, &oy, kw, kh, title_height(the_window), sc2, place_screens(sc2, 8));
+            } else {
+                SDL_SetWindowSize(open[i]->window, out[i].w, out[i].h);
+            }
             place_set(open[i], ox, oy);
             SDL_RaiseWindow(open[i]->window);
         }
@@ -3038,6 +3050,10 @@ static void pane_test(int op, int x, int y, int token) {
         place_moved(panes[op - 1], x, y, true);
         return;
     }
+    if ((op == 6 || op == 7) && panes[op - 6]->window != NULL) {
+        SDL_SetWindowSize(panes[op - 6]->window, x, y); // M67: the owner drags the window larger or smaller (op 6 the grid, op 7 the arc)
+        return;
+    }
     if (op == 4 || op == 5) {
         if (op == 4) {
             toggle_grid();
@@ -3070,6 +3086,7 @@ static void pane_test(int op, int x, int y, int token) {
             n += snprintf(line + n, sizeof line - n, " %s_saved=-", name);
         }
     }
+    n += snprintf(line + n, sizeof line - n, " gridkeys=%d", grid_size > 0 ? vgrid_sizes[grid_size][0] * vgrid_sizes[grid_size][1] : 0); // M67: the key count (64, 128, 256)
     fprintf(stderr, "%s\n", line);
     fflush(stderr);
     const char *home = getenv("HOME");
