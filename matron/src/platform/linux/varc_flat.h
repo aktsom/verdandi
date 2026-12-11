@@ -34,8 +34,13 @@ extern "C" {
 #define VF_ROT_W 88.0    // the ROT button (as the grid's: 88 x 26)
 #define VF_ROT_H 26.0
 #define VF_ROT_GAP 6.0   // between the box and the ROT button
-#define VF_UNLIT 0.09    // the strength of a led that is off
-#define VF_GLOW_FROM 9   // leds above this level get a small glow
+#define VF_UNLIT 0.06    // the strength of a led that is off (M66: 6 %, was 9 %)
+#define VF_LIT_BASE 0.38 // M66: a lit led (level 1 .. 15) is VF_LIT_BASE + VF_LIT_SPAN x level / 15 of the led colour
+#define VF_LIT_SPAN 0.62
+#define VF_CORE_FROM 12  // M66: from this level up the led colour is mixed towards white
+#define VF_CORE_MAX 0.38 // ... up to this much at level 15
+#define VF_GLOW_ALPHA 0.46
+#define VF_GLOW_FROM 6   // leds above this level (from level 7 up) get a small glow
 
 typedef struct {
     int rings;

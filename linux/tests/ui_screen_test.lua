@@ -94,7 +94,7 @@ check(ui.select_preset("YELLOW"), "select YELLOW")
 check(ui.state.tint == "FFD000" and ui.state.preset == "YELLOW" and ui.state.brightness == 0.7 and ui.state.contrast == 0.7, "choosing a preset keeps brightness and contrast")
 check(#calls == 1 and calls[1][1] == 0.7 and calls[1][2] == 255 and calls[1][3] == 208 and calls[1][4] == 0, "applied live to the screen with the unchanged brightness")
 check(box_calls == 0, "a screen preset never touches the box look (no _norns.box_look call)")
-check(slurp("/home/we/ui.conf") == "brightness=0.7\npreset=YELLOW\ntint=FFD000\ncontrast=0.7\nfile_dialog=0\n" .. ((os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows") and "screensaver=0\narc_leds=FF7FB0\narc_box=231C2B\nnudge_step=normal\n" or ""), "saved as current: " .. tostring(slurp("/home/we/ui.conf")))
+check(slurp("/home/we/ui.conf") == "brightness=0.7\npreset=YELLOW\ntint=FFD000\ncontrast=0.7\nfile_dialog=0\n" .. ((os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows") and "screensaver=0\narc_leds=FF7FB0\narc_box=17121C\nnudge_step=normal\n" or ""), "saved as current: " .. tostring(slurp("/home/we/ui.conf")))
 local before = {box.state.style, box.state.colours.box, box.state.preset}
 ui.select_preset("PINK")
 check(box.state.style == before[1] and box.state.colours.box == before[2] and box.state.preset == before[3], "the box style and the THEME colours are as they were")

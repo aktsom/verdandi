@@ -99,11 +99,11 @@ end
 -- ---- the rows, under COLOUR and together with it
 fresh()
 check(names():find("PRESET,COLOUR,ARC LEDS,ARC BOX,BRIGHTNESS", 1, true) ~= nil, "ARC LEDS and ARC BOX sit right under COLOUR: " .. names())
-check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "231C2B", "defaults: the Verdandi pink and #231C2B")
+check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "17121C", "defaults: the Verdandi pink and #17121C")
 goto_row("ARC LEDS"); look.redraw()
 check(shown("ARC LEDS") and shown("#FF7FB0"), "the row shows its colour code")
 goto_row("ARC BOX"); look.redraw()
-check(shown("ARC BOX") and shown("#231C2B"), "ARC BOX shows its colour code")
+check(shown("ARC BOX") and shown("#17121C"), "ARC BOX shows its colour code")
 check(look.selected() == "ui", "the rows are in the SCREEN section")
 
 -- ---- E3 nudges the lightness, saved at once, the window told
@@ -121,7 +121,7 @@ for _, case in ipairs({{"ARC LEDS", "arc_leds", "leds"}, {"ARC BOX", "arc_box", 
   check((slurp("/home/we/ui.conf") or ""):find(key .. "=" .. after, 1, true) ~= nil, row .. ": saved in ui.conf at once")
   turn(-1); turn(-1)
   check(lightness(ui.state[key]) < lightness(before), row .. ": E3 left is darker")
-  if which == "leds" then check(arcs[#arcs].box == "231C2B", "the other colour is sent as it is") else check(arcs[#arcs].leds == "FF7FB0", "the other colour is sent as it is") end
+  if which == "leds" then check(arcs[#arcs].box == "17121C", "the other colour is sent as it is") else check(arcs[#arcs].leds == "FF7FB0", "the other colour is sent as it is") end
   check(ui.state.tint == "FFFFFF", row .. ": the screen colour is not touched")
   -- the Ctrl step sizes: the same for every colour row
   ctrl_down = true
@@ -189,14 +189,14 @@ ui.load()
 check(ui.state.arc_leds == "11AA22" and ui.state.arc_box == "334455", "read back")
 put("/home/we/ui.conf", "arc_leds=banana\narc_box=12\n")
 ui.load()
-check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "231C2B", "damaged values are the defaults")
+check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "17121C", "damaged values are the defaults")
 put("/home/we/ui.conf", "arc_leds=abc\narc_box=#def\n")
 ui.load()
 check(ui.state.arc_leds == "AABBCC" and ui.state.arc_box == "DDEEFF", "3 digits are doubled, # is accepted")
 -- a file from before M59 (no arc keys): the defaults, nothing logged as unknown
 put("/home/we/ui.conf", "brightness=0.7\npreset=PINK\ntint=FF80B8\ncontrast=0.5\n")
 ui.load()
-check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "231C2B" and #ui.state.extra == 0, "an old ui.conf: the defaults")
+check(ui.state.arc_leds == "FF7FB0" and ui.state.arc_box == "17121C" and #ui.state.extra == 0, "an old ui.conf: the defaults")
 -- the colours are applied at start (load_and_apply tells the window)
 put("/home/we/ui.conf", "arc_leds=11AA22\narc_box=334455\n")
 arcs = {}

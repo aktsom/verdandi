@@ -2209,7 +2209,7 @@ static varc_flat_geom_t arc_geom = {};
 static int arc_rot = 0; // 0-3 x 90 degrees clockwise, visual only (the program sees the same rings and directions)
 static bool arc_rot_loaded = false;
 static int arc_key_btn = 0;   // the key button: bit 0 the left mouse button holds it, bit 1 a right click latched it
-static volatile unsigned arc_look_leds = 0xFF7FB0, arc_look_box = 0x231C2B; // ARC LEDS and ARC BOX (sdl_bridge_arc_look)
+static volatile unsigned arc_look_leds = 0xFF7FB0, arc_look_box = 0x17121C; // ARC LEDS and ARC BOX (sdl_bridge_arc_look)
 static int arc_rot_down = 0;   // the left button went down on ROT (it acts on the release over it)
 static int arc_key_mouse = 0; // the left button went down on the key button (its release is ours, wherever the pointer is)
 static int arc_ring_sent = 0; // bit n: the program was told that ring n's key is down

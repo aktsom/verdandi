@@ -156,7 +156,37 @@ int main(void) {
     ux = (int)lround(cx2);
     uy = (int)lround(cy2 - 61 * g0.s);
     p = px + uy * stride + ux * 4;
-    CHECK(p[2] > 240 && near(p[1], 127, 6) && near(p[0], 176, 6), "a level 15 led is the lit colour (%d %d %d)", p[2], p[1], p[0]);
+    CHECK(p[2] > 240 && near(p[1], 176, 6) && near(p[0], 206, 6), "a level 15 led is the lit colour with the lighter core (%d %d %d)", p[2], p[1], p[0]);
+
+    // M66: the punchier curve, on its own picture: box #17121C, leds #FF7FB0, ring 1 holds levels 0, 1, 6, 8, 11, 12, 15 on leds 0 .. 6
+    {
+        cairo_surface_t *s2 = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+        cairo_t *c2 = cairo_create(s2);
+        uint8_t r2[VARC_RINGS][VARC_LEDS];
+        memset(r2, 0, sizeof r2);
+        static const int lv[7] = {0, 1, 6, 8, 11, 12, 15};
+        for (int i = 0; i < 7; i++) r2[0][i * 8] = (uint8_t)lv[i];
+        double t2[VARC_RINGS] = {0, 0, 0, 0};
+        varc_flat_set_colours(255, 127, 176, 0x17, 0x12, 0x1C);
+        varc_flat_draw(c2, &g0, w, h, r2, 15, t2, 0, 0);
+        cairo_surface_flush(s2);
+        unsigned char *q = cairo_image_surface_get_data(s2);
+        int st2 = cairo_image_surface_get_stride(s2);
+        double bx[3] = {0x17, 0x12, 0x1C}, led[3] = {255, 127, 176};
+        varc_flat_center(&g0, 0, &cx2, &cy2);
+        for (int i = 0; i < 7; i++) {
+            double a = varc_flat_led_angle(&g0, i * 8);
+            int x = (int)lround(cx2 + cos(a) * 61 * g0.s), y = (int)lround(cy2 + sin(a) * 61 * g0.s);
+            unsigned char *px2 = q + y * st2 + x * 4;
+            double f = lv[i] == 0 ? 0.06 : 0.38 + 0.62 * lv[i] / 15.0;
+            double wh = lv[i] >= 12 ? 0.38 * (lv[i] - 11) / 4.0 : 0;
+            double er = bx[0] + (led[0] + (255 - led[0]) * wh - bx[0]) * f;
+            double eg = bx[1] + (led[1] + (255 - led[1]) * wh - bx[1]) * f;
+            CHECK(near(px2[2], er, 4) && near(px2[1], eg, 4), "level %d: R %d (want %.0f) G %d (want %.0f)", lv[i], px2[2], er, px2[1], eg);
+        }
+        cairo_destroy(c2);
+        cairo_surface_destroy(s2);
+    }
     cairo_destroy(cr);
     cairo_surface_destroy(sf);
 

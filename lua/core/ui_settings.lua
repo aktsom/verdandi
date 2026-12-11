@@ -10,7 +10,7 @@
 --   colour=custom, custom=FF8800   the old keys of the colour (white, yellow, pink or custom plus its hex): still read when preset and tint are not there
 --                     (custom becomes the current colour, an unsaved look), never written
 --   arc_leds=FF7FB0   M59 (Windows and Linux): the lit colour of the four rings of the virtual arc window (SYSTEM > LOOK > ARC LEDS), 6 hex digits, default the Verdandi pink
---   arc_box=231C2B    M59: the colour of the arc window's box (ARC BOX); its knob and button are a lighter tone of it. black is allowed
+--   arc_box=17121C    M59: the colour of the arc window's box (ARC BOX); its knob and button are a lighter tone of it. black is allowed
 -- unknown keys are ignored with a log line (and kept when the file is written again), missing keys take their defaults, a damaged value
 -- falls back to its own default with a log line. one call, _norns.ui_look(brightness, r, g, b, gamma), tells the window; it exists on the
 -- Linux desktop only, elsewhere nothing here applies or writes anything.
@@ -176,7 +176,7 @@ local SETTINGS = {
     range = "a hex colour",
   },
   {
-    key = "arc_box", default = "231C2B", desktop_only = true,
+    key = "arc_box", default = "17121C", desktop_only = true,
     parse = function(text)
       local t = tostring(text or ""):match("^%s*(.-)%s*$")
       if t:sub(1, 1) == "#" then t = t:sub(2) end
@@ -334,7 +334,7 @@ end
 function M.apply_arc(leds, box)
   if _norns == nil or _norns.arc_look == nil then return end
   local lr, lg, lb = rgb_of(leds or M.state.arc_leds, 0xFF7FB0)
-  local br, bg, bb = rgb_of(box or M.state.arc_box, 0x231C2B)
+  local br, bg, bb = rgb_of(box or M.state.arc_box, 0x17121C)
   _norns.arc_look(lr, lg, lb, br, bg, bb)
 end
 

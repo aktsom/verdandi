@@ -8,7 +8,7 @@
 #include "varc_flat.h"
 
 static double col_led[3] = {1.0, 127 / 255.0, 176 / 255.0};
-static double col_box[3] = {0x23 / 255.0, 0x1C / 255.0, 0x2B / 255.0};
+static double col_box[3] = {0x17 / 255.0, 0x12 / 255.0, 0x1C / 255.0};
 static int lit_ring = -1;
 
 void varc_flat_set_colours(int lr, int lg, int lb, int br, int bg, int bb) {
@@ -227,15 +227,23 @@ static void draw_ring(cairo_t *cr, const varc_flat_geom_t *g, int n, const uint8
     for (int i = 0; i < VARC_LEDS; i++) {
         double lv = leds[i] > 15 ? 15 : leds[i];
         // the same colour at 16 strengths: level 0 is off but stays faintly visible (9 %), 15 is full; the device's brightness scales the lit part
-        double st = VF_UNLIT + (1.0 - VF_UNLIT) * (lv / 15.0) * scale;
-        double c[3];
-        mix(col_box, col_led, st, c);
+        double st = VF_UNLIT;
+        if (lv > 0) {
+            st = VF_UNLIT + (VF_LIT_BASE + VF_LIT_SPAN * lv / 15.0 - VF_UNLIT) * scale;
+        }
+        double c[3], led[3];
+        const double *lc = col_led;
+        if (lv >= VF_CORE_FROM && scale > 0) { // M66: a lighter core on the brightest leds
+            mix(col_led, WHITE, VF_CORE_MAX * (lv - VF_CORE_FROM + 1) / (15.0 - VF_CORE_FROM + 1) * scale, led);
+            lc = led;
+        }
+        mix(col_box, lc, st, c);
         double a = varc_flat_led_angle(g, i);
         if (lv > VF_GLOW_FROM && scale > 0) {
             double mid = (VF_LED_R0 + VF_LED_R1) / 2, gx = cx + cos(a) * mid, gy = cy + sin(a) * mid;
             double k = (lv - VF_GLOW_FROM) / (15.0 - VF_GLOW_FROM) * scale;
             cairo_pattern_t *p = cairo_pattern_create_radial(gx, gy, 2, gx, gy, 11);
-            cairo_pattern_add_color_stop_rgba(p, 0, col_led[0], col_led[1], col_led[2], 0.38 * k);
+            cairo_pattern_add_color_stop_rgba(p, 0, col_led[0], col_led[1], col_led[2], VF_GLOW_ALPHA * k);
             cairo_pattern_add_color_stop_rgba(p, 1, col_led[0], col_led[1], col_led[2], 0);
             cairo_set_source(cr, p);
             cairo_arc(cr, gx, gy, 11, 0, 2 * M_PI);
