@@ -180,11 +180,12 @@ static inline double arc_trail_advance(arc_trail_t *tr, double elapsed, int step
 // M65: the touch path. there is NO touch-off logic: a controller's touch-off note comes 80 to 170 ms after the knob stopped (M63), too late to be useful, so it is ignored. the wheel is "let go" when the turns stop:
 // every turn feeds the flywheel (fly_acc = the ticks of the last ARC_TRAIL_FLY_TIME seconds, so the speed is fly_acc / FLY_TIME); when no turn has come for ARC_TRAIL_COAST_GAP seconds, arc_trail_fly_coast starts the coast
 // at once from that speed, if it is at least ARC_TRAIL_COAST_MIN, with the friction of the ARC TRAIL number (the clock starts at the last turn, so the gap's distance is part of the coast: no pause, no catch-up).
-// a turn while a coast runs ends the coast and the new speed starts from the coast's speed, so a turn the other way passes through zero smoothly. a touch note ON (arc_trail_stop) ends everything. returns 1 if a coast was stopped
+// a turn while a coast runs ends the coast: the same way, the new speed starts from the coast's speed (a push); the other way, from rest (a grab: precise, the wheel can be stopped and set to a point). a touch note ON (arc_trail_stop) ends everything. returns 1 if a coast was stopped
 static inline int arc_trail_fly_turn(arc_trail_t *tr, double now, double ticks) {
     int was = tr->active;
     if (was) {
-        tr->fly_acc = tr->v * ARC_TRAIL_FLY_TIME;
+        // the same way: a push on the wheel, the speed goes on from the coast's. the other way: the hand takes the wheel, it stops for the scripts at once (the drawn ring brakes smoothly, see arc_follow_step) and the new motion starts from rest
+        tr->fly_acc = (tr->v * ticks < 0) ? 0 : tr->v * ARC_TRAIL_FLY_TIME;
         tr->active = 0;
         tr->v = 0;
         tr->clock = 0;

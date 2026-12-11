@@ -270,7 +270,8 @@ int main(void) {
         arc_trail_stop(&tr);
         CHECK(!tr.active && arc_trail_advance(&tr, 1.0, ARC_TRAIL_FREE, 0) == 0, "64: a touch on (arc_trail_stop) stops it at once");
     }
-    // grab and reverse: a turn while the coast runs ends it for the scripts, and the new speed starts from the coast's speed, so a turn the other way passes through zero: no jump, no stall
+    // a turn while the coast runs ends it for the scripts. the same way: a push, the flywheel goes on from the coast's speed. the other way: a grab, it starts from rest (the wheel can be stopped and set to a point), and
+    // 15 turns the other way then run it up the other way with steps of one turn's worth: the drawn ring does the smooth part (arc_follow_step, below)
     {
         int step = OLD[4];
         double tau = tau_of(step);
@@ -279,26 +280,34 @@ int main(void) {
         arc_trail_fly_coast(&tr, 0.3, step, tau);
         for (int i = 0; i < 20; i++) arc_trail_advance(&tr, 0.005, step, tau);
         double vc = tr.v;
-        CHECK(arc_trail_fly_turn(&tr, 0.4, -1.0) == 1 && !tr.active && tr.v == 0, "a turn during a coast ends it at once (it reports that it did)");
+        CHECK(arc_trail_fly_turn(&tr, 0.4, 1.0) == 1 && !tr.active && tr.v == 0, "a turn during a coast ends it at once (it reports that it did)");
         double sp = tr.fly_acc / ARC_TRAIL_FLY_TIME;
-        CHECK(sp > 0 && fabs(sp - vc * 1.0) < vc * 0.2, "and the speed goes on from the coast's speed, not from zero (%.0f of %.0f)", sp, vc);
-        // reversing: turns of -14 every 7 ms: the speed passes through zero with steps no bigger than one turn's worth (14 ticks / 60 ms), and ends negative
-        double prev = sp, maxjump = 0;
-        double now = 0.4;
-        int crossed = 0;
+        CHECK(sp > 0 && fabs(sp - vc) < vc * 0.1, "the same way: a push, the speed goes on from the coast's speed (%.0f of %.0f)", sp, vc);
+        // the other way: from rest
+        arc_trail_init(&tr);
+        BURST(tr, 0.0, 29, 14.0, 0.007);
+        arc_trail_fly_coast(&tr, 0.3, step, tau);
+        for (int i = 0; i < 20; i++) arc_trail_advance(&tr, 0.005, step, tau);
+        CHECK(arc_trail_fly_turn(&tr, 0.4, -1.0) == 1 && !tr.active && tr.v == 0 && fabs(tr.fly_acc + 1.0) < 1e-9, "the other way: the coast is over for the scripts and the flywheel starts from rest (%.2f)", tr.fly_acc);
+        // a slow turn against a fast wheel stops it and no coast follows (under the minimum speed): the wheel can be set to a point
+        CHECK(arc_trail_fly_coast(&tr, 0.4 + 0.03, step, tau) == 0 && !tr.active && tr.dbg_why == ARC_TRAIL_WHY_SLOW, "a slow turn against a fast wheel stops it and leaves no coast (%.0f ticks/s)", tr.dbg_v);
+        // 15 turns of -14 after the grab: the speed grows one turn's worth at a time and ends the new way
+        arc_trail_init(&tr);
+        BURST(tr, 0.0, 29, 14.0, 0.007);
+        arc_trail_fly_coast(&tr, 0.3, step, tau);
+        arc_trail_fly_turn(&tr, 0.4, -14.0);
+        double prev = tr.fly_acc / ARC_TRAIL_FLY_TIME, maxjump = 0, now = 0.4;
         for (int i = 0; i < 40; i++) {
             now += 0.007;
             arc_trail_fly_turn(&tr, now, -14.0);
             double v = tr.fly_acc / ARC_TRAIL_FLY_TIME;
             if (fabs(v - prev) > maxjump) maxjump = fabs(v - prev);
-            if (prev > 0 && v <= 0) crossed = 1;
             prev = v;
         }
-        CHECK(crossed && prev < -1000 && maxjump <= 14.0 / ARC_TRAIL_FLY_TIME + 2300.0 * (1.0 - exp(-0.007 / ARC_TRAIL_FLY_TIME)) + 5, "reversing: the speed passes through zero without a jump (biggest step %.0f: one turn's worth and the fade of the old speed over 7 ms), and ends the new way (%.0f)", maxjump, prev);
+        CHECK(prev < -1000 && maxjump <= 14.0 / ARC_TRAIL_FLY_TIME + 5, "after the grab the new speed builds one turn's worth at a time (biggest step %.0f) and ends the new way (%.0f)", maxjump, prev);
         // a touch ON (the hand): the flywheel starts from rest
         arc_trail_stop(&tr);
         CHECK(!tr.active && !tr.fly_on && tr.fly_acc == 0, "a touch on starts the flywheel from rest");
-        // the first turns after the touch count in the new direction
         arc_trail_fly_turn(&tr, 1.0, -3.0);
         CHECK(tr.fly_acc < 0, "the first turn after the touch counts: %.1f", tr.fly_acc);
     }

@@ -658,6 +658,17 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
                "a turn the other way before the touch note on: the scripts stop at %s ticks (the whole coast makes %s) and nothing comes after it (%s), the drawn ring ends %.3f from the script position, biggest change between two frames %.0f of the peak %.0f" % (t1 and t1[0], pon and pon[0], t2 and t2[0], T["end_err"], T["maxdv"], T["peak"]))
         run("local mm = require('core/midimap') mm.event(PUSHD, {0x80, 4, 0}) print('VT_ST sent')\n", "VT_ST sent", 10)
         time.sleep(0.5)
+        # 7b: a turn the other way with no touch note at all takes the wheel: the scripts stop at the turn (the new speed is under the minimum, so no coast follows) and the drawn ring brakes smoothly onto the script position
+        rec_start()
+        push_bare("BW(0.15) mm.event(PUSHD, {0xB0, 75, 123})")
+        time.sleep(2.0)
+        u1, _k = sums()
+        time.sleep(2.0)
+        u2, _k = sums()
+        pts = rec_stop()
+        U = analyse(pts)
+        result("arc-push-grab-by-turn", u1 is not None and u2 is not None and u1[0] == u2[0] and pon is not None and pon[0] - u1[0] >= 100 and max(a - b for a, b in zip(U["x"], U["s"])) <= 0.05 and abs(U["end_err"]) < 0.01 and U["maxdv"] <= 0.6 * U["peak"],
+               "a turn the other way, no touch notes: the scripts stop at %s ticks (the whole coast makes %s), nothing after (%s), the drawn ring is never ahead of the script position (by at most %.3f ticks) and ends %.3f from it, biggest change between two frames %.0f of the peak %.0f" % (u1 and u1[0], pon and pon[0], u2 and u2[0], max([a - b for a, b in zip(U["x"], U["s"])] or [0]), U["end_err"], U["maxdv"], U["peak"]))
         # number 64 (no friction): it runs on and on until a new touch ends it (the touch off 100 ms after the last turn changes nothing)
         run("require('core/midimap_settings').set_arc_trail(64) require('core/midimap').changed() print('VT_SET sent')\n", "VT_SET sent", 10)
         time.sleep(1.0)
@@ -716,6 +727,9 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         time.sleep(2.0)
         pb, _k = sums()
         result("arc-trail64-push-on", pa is not None and pb is not None and pb[0] > pa[0] + 1000, "number 64, a new turn the same way: the wheel goes on running (%s then %s ticks 2 s later)" % (pa and pa[0], pb and pb[0]))
+        # and a turn the OTHER way takes the wheel (at 64 too): it stops, nothing more comes, so it can be set to a point
+        run("local mm = require('core/midimap') mm.event(PUSHD, {0xB0, 75, 123}) print('VT_ST sent')\n", "VT_ST sent", 10)
+        stopped("arc-trail64-stop-by-turn", "a turn of the Push 2 encoder the other way", 1.0)
         flick(cfg=False)
         time.sleep(2.0)
         run("_norns.window_action('arc') print('VT_ST sent')\n", "VT_ST sent", 10)
