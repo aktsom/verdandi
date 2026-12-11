@@ -247,8 +247,8 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
             cairo_pattern_destroy(p);
             // the silicone key: light grey, towards a glowing yellow with its led
             double base = down ? 0.70 : 0.775;
-            double rr = TP(0, base) + (TL(0, 1.00) - TP(0, base)) * l, gg = TP(1, base + 0.005) + (TL(1, 0.80) - TP(1, base + 0.005)) * l,
-                   bb = TP(2, base + 0.015) + (TL(2, 0.16) - TP(2, base + 0.015)) * l;
+            double rr = TP(0, base) + (TL(0, 1.00) - TP(0, base)) * l, gg = TP(1, base) + 0.005 + (TL(1, 0.80) - TP(1, base)) * l,
+                   bb = TP(2, base) + 0.015 + (TL(2, 0.16) - TP(2, base) - 0.015) * l;
             double in = down ? 0.8 : 0;
             rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
             p = cairo_pattern_create_linear(0, y, 0, y + KEY);

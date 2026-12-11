@@ -1298,6 +1298,8 @@ typedef struct {
     ws_t saved;
     bool loaded;
     Uint32 ignore_until;
+    bool has_set; // the place the program put the window in last: a move event that reports it is ours, however late it comes
+    int set_x, set_y;
     int gen;
 } pane_place_t;
 static pane_place_t place_grid, place_arc;
@@ -1333,6 +1335,9 @@ static void place_set(pane_t *p, int x, int y) {
     pane_place_t *pl = place_of(p);
     if (pl != NULL) {
         pl->ignore_until = SDL_GetTicks() + 500;
+        pl->has_set = true;
+        pl->set_x = x;
+        pl->set_y = y;
     }
     SDL_SetWindowPosition(p->window, x, y);
 }
@@ -1350,7 +1355,7 @@ static void place_moved(pane_t *p, int x, int y, bool force) {
     if (pl == NULL || p->window == NULL || (SDL_GetWindowFlags(p->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP))) {
         return;
     }
-    if (!force && SDL_GetTicks() < pl->ignore_until) {
+    if (!force && (SDL_GetTicks() < pl->ignore_until || (pl->has_set && x == pl->set_x && y == pl->set_y))) {
         return;
     }
     pl->loaded = true;
@@ -1572,11 +1577,13 @@ static int grid_size = 0;                        // 1-3: 64, 128, 256 (vgrid_siz
 #endif
 static int grid_mouse_c = -1, grid_mouse_r = -1; // key held by the left button
 static int grid_pending = 0;
+#ifdef NORNS_LINUX_DESKTOP
+static volatile unsigned grid_look_leds = 0xFFC21A, grid_look_plate = 0xDEDFE1; // M66: GRID LEDS and GRID (sdl_bridge_grid_look)
+#endif
 #ifdef VGRID_WINDOW
 // M41 (docs/port/phase-m41.md): the device turned in the window (0-3 x 90 degrees clockwise; scripts do not see it) and shift multi-press (vgrid_view.h)
 static int grid_rot = 0;
 static bool grid_rot_loaded = false;
-static volatile unsigned grid_look_leds = 0xFFC21A, grid_look_plate = 0xDEDFE1; // M66: GRID LEDS and GRID (sdl_bridge_grid_look)
 static vgv_t grid_multi;
 #endif
 

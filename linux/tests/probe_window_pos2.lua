@@ -10,5 +10,5 @@ _norns.windows_reset()
 #sleep 3
 _norns.pane_test(3, 0, 0, 12)
 #sleep 1
-#sh ls "$NORNS_HOME" | grep -c -e '-window.conf' > "$MARKS.confcount"
+#sh ls "$NORNS_HOME" | grep -c -e '^grid-window.conf' -e '^arc-window.conf' > "$MARKS.confcount"
 print("PROBE pos2 done")

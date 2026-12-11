@@ -165,6 +165,8 @@ run "lua:M53 C1 on the Mac (nothing changes: skipped)" env NORNS_PLATFORM=macos 
 run "lua:SYSTEM > DEVICES > GRID: choosing the virtual grid for a slot is the setting (M50 stage 4), Linux and Windows" env NORNS_PLATFORM=linux lua5.3 linux/tests/devices_grid_virtual_test.lua
 run "lua:SYSTEM > DEVICES > GRID on Windows: the same" env NORNS_PLATFORM=windows lua5.3 linux/tests/devices_grid_virtual_test.lua
 run "lua:SYSTEM > DEVICES > GRID on the Mac: unchanged, no setting (M50 stage 4)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_grid_virtual_test.lua
+cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_colours_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsc" 2> "$T/vsc.err" || cat "$T/vsc.err"
+run "c:M66 GRID LEDS and GRID tint the grid skin (the default colours draw exactly the old picture, a plate colour and a lit colour show, the levels stay)" "$T/vsc"
 run "c:vgrid window code compiles without VGRID_WINDOW (M43: the Mac and Windows view of sdl_bridge.cc; the Windows CI found a macro that only the Linux build had)" bash linux/tests/vgrid_no_rotate_build_test.sh
 run "midi:vgrid guard (M41: ROTATE and the multi-press are Linux desktop only: not in the Mac build, not on Windows)" bash linux/tests/vgrid_view_guard_test.sh
 # libmonome's write to a port that is slow to take data: no message cut in the middle (linux/patches/libmonome-write-retry.patch)
