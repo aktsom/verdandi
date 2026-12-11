@@ -10,7 +10,7 @@ page = require "core/menu/box"
 box = require "core/box_settings"
 pk = require "core/menu/picker"
 col = require "core/colour"
-page.pos = 2
+page.pos = 6
 _menu.redraw()
 print("PROBE start look", box.state.pixel_look)
 #sleep 2
@@ -35,12 +35,12 @@ page.key(3, 1) -- keep RETRO
 #sleep 1
 box.select_look("COLOUR")
 page.init()
-page.pos = 2
+page.pos = 6
 _menu.redraw()
 #sleep 2
 print("PROBE colour look", box.state.pixel_look, box.state.preset)
 #shot @home/rt-retro-colour.png
-page.pos = 5
+page.pos = 9
 page.key(3, 1)
 for i = 1, 6 do pk.enc(3, 1) end
 #sleep 2
@@ -48,7 +48,7 @@ print("PROBE picker live", col.value_hex(pk.val), box.state.pixel_look)
 #shot @home/rt-picker-live.png
 pk.key(2, 1)
 #sleep 1
-page.pos = 2
+page.pos = 6
 page.enc(3, 1)
 page.key(3, 1) -- keep 8-BIT
 #sleep 1
