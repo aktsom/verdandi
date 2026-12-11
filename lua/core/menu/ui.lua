@@ -15,16 +15,11 @@ local m = {pos = 1, top = 1, msg = nil, mode = "rows", lpos = 1, confirm = nil}
 local VISIBLE = 5 -- the strip of the 16 grey levels is below them
 local platform = os.getenv("NORNS_PLATFORM")
 local has_screensaver = platform == "windows" or platform == "linux" -- macOS keeps its screensaver always on: no row there
-local has_arc = has_screensaver -- M59: the arc window's two colours (ARC LEDS, ARC BOX) exist on Windows and Linux only (the Mac keeps its silver arc)
 
--- the colour rows: what each one shows, reads, sets and previews. COLOUR is the screen's; the two arc rows are M59's (min: the lowest lightness the nudge may reach, 1 = never pure black)
+-- the colour rows: what each one shows, reads, sets and previews. COLOUR is the screen's (M66: the arc rows moved to the THEME page, core/menu/box.lua) (min: the lowest lightness the nudge may reach, 1 = never pure black)
 local COLOURS = {
   COLOUR = {label = "SCREEN COLOUR", get = function() return ui.state.tint end, set = function(hex) return (ui.set_custom(hex)) end, min = 1,
             preview = function(hex) ui.preview_custom(hex) end},
-  ["ARC LEDS"] = {label = "ARC LEDS", get = function() return ui.state.arc_leds end, set = function(hex) return (ui.set_arc("leds", hex)) end, min = 1,
-                  preview = function(hex) ui.preview_arc("leds", hex) end},
-  ["ARC BOX"] = {label = "ARC BOX", get = function() return ui.state.arc_box end, set = function(hex) return (ui.set_arc("box", hex)) end, min = 0,
-                 preview = function(hex) ui.preview_arc("box", hex) end},
 }
 
 local function in_use_preset()
@@ -36,7 +31,6 @@ end
 --- the rows of the page, in order (DELETE only for one of his own presets)
 function m.rows()
   local r = {"PRESET", "COLOUR"}
-  if has_arc then r[#r + 1] = "ARC LEDS"; r[#r + 1] = "ARC BOX" end -- (M59: right under COLOUR, the colour rows together)
   r[#r + 1] = "BRIGHTNESS"; r[#r + 1] = "CONTRAST"
   if has_screensaver then r[#r + 1] = "SCREENSAVER" end
   r[#r + 1] = "SAVE"

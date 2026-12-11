@@ -152,6 +152,28 @@ static void rounded_rect(cairo_t *cr, double x, double y, double w, double h, do
     cairo_close_path(cr);
 }
 
+#ifdef VGRID_WINDOW
+// M66: GRID LEDS and GRID. the skin keeps its aluminium look; the two colours shift it. every drawn colour is its old value plus the distance of the chosen colour from the default one
+// (so the default colours give exactly the old picture, and the bevel, the shadows and the 16 levels stay)
+static const double GRID_REF_LED[3] = {255 / 255.0, 194 / 255.0, 26 / 255.0};  // #FFC21A: the amber of the glow
+static const double GRID_REF_PLATE[3] = {222 / 255.0, 223 / 255.0, 225 / 255.0}; // #DEDFE1: the middle of the silver plate
+static double grid_dl[3] = {0, 0, 0}, grid_dp[3] = {0, 0, 0};
+
+void vgrid_skin_set_colours(int lr, int lg, int lb, int pr, int pg, int pb) {
+    double l[3] = {lr / 255.0, lg / 255.0, lb / 255.0}, p[3] = {pr / 255.0, pg / 255.0, pb / 255.0};
+    for (int i = 0; i < 3; i++) {
+        grid_dl[i] = l[i] - GRID_REF_LED[i];
+        grid_dp[i] = p[i] - GRID_REF_PLATE[i];
+    }
+}
+static double cl01(double v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+#define TL(i, v) cl01((v) + grid_dl[i]) // a colour of the lit keys
+#define TP(i, v) cl01((v) + grid_dp[i]) // a colour of the plate
+#else
+#define TL(i, v) (v)
+#define TP(i, v) (v)
+#endif
+
 static void draw_plate(cairo_t *cr, const vgrid_geom_t *g) {
     double w = plate_w(g->scols), h = plate_h(g->srows);
     // shadow on the desk
@@ -162,8 +184,8 @@ static void draw_plate(cairo_t *cr, const vgrid_geom_t *g) {
     }
     rounded_rect(cr, MARGIN, MARGIN, w, h, 10);
     cairo_pattern_t *p = cairo_pattern_create_linear(0, MARGIN, 0, MARGIN + h);
-    cairo_pattern_add_color_stop_rgb(p, 0, 0.905, 0.910, 0.918);
-    cairo_pattern_add_color_stop_rgb(p, 1, 0.835, 0.840, 0.850);
+    cairo_pattern_add_color_stop_rgb(p, 0, TP(0, 0.905), TP(1, 0.910), TP(2, 0.918));
+    cairo_pattern_add_color_stop_rgb(p, 1, TP(0, 0.835), TP(1, 0.840), TP(2, 0.850));
     cairo_set_source(cr, p);
     cairo_fill(cr);
     cairo_pattern_destroy(p);
@@ -193,8 +215,8 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
 #endif
                 double cx = key_x(sc) + KEY / 2, cy = key_y(sr) + KEY / 2;
                 cairo_pattern_t *gl = cairo_pattern_create_radial(cx, cy, KEY * 0.3, cx, cy, KEY * 1.2);
-                cairo_pattern_add_color_stop_rgba(gl, 0, 1.0, 0.76, 0.10, 0.75 * l);
-                cairo_pattern_add_color_stop_rgba(gl, 1, 1.0, 0.76, 0.10, 0);
+                cairo_pattern_add_color_stop_rgba(gl, 0, TL(0, 1.0), TL(1, 0.76), TL(2, 0.10), 0.75 * l);
+                cairo_pattern_add_color_stop_rgba(gl, 1, TL(0, 1.0), TL(1, 0.76), TL(2, 0.10), 0);
                 cairo_set_source(cr, gl);
                 cairo_rectangle(cr, cx - KEY * 1.25, cy - KEY * 1.25, KEY * 2.5, KEY * 2.5);
                 cairo_fill(cr);
@@ -218,15 +240,15 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
             // the cut-out in the plate: a dark seam, heavier at the top
             rounded_rect(cr, x - 1.1, y - 1.1, KEY + 2.2, KEY + 2.2, 5.0);
             cairo_pattern_t *p = cairo_pattern_create_linear(0, y - 1.1, 0, y + KEY + 1.1);
-            cairo_pattern_add_color_stop_rgb(p, 0, 0.40, 0.41, 0.43);
-            cairo_pattern_add_color_stop_rgb(p, 1, 0.60, 0.61, 0.63);
+            cairo_pattern_add_color_stop_rgb(p, 0, TP(0, 0.40), TP(1, 0.41), TP(2, 0.43));
+            cairo_pattern_add_color_stop_rgb(p, 1, TP(0, 0.60), TP(1, 0.61), TP(2, 0.63));
             cairo_set_source(cr, p);
             cairo_fill(cr);
             cairo_pattern_destroy(p);
             // the silicone key: light grey, towards a glowing yellow with its led
             double base = down ? 0.70 : 0.775;
-            double rr = base + (1.00 - base) * l, gg = base + 0.005 + (0.80 - base) * l,
-                   bb = base + 0.015 + (0.16 - base - 0.015) * l;
+            double rr = TP(0, base) + (TL(0, 1.00) - TP(0, base)) * l, gg = TP(1, base + 0.005) + (TL(1, 0.80) - TP(1, base + 0.005)) * l,
+                   bb = TP(2, base + 0.015) + (TL(2, 0.16) - TP(2, base + 0.015)) * l;
             double in = down ? 0.8 : 0;
             rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
             p = cairo_pattern_create_linear(0, y, 0, y + KEY);
@@ -239,8 +261,8 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
                 // the led behind the silicone: brightest in the middle
                 double cx = x + KEY / 2, cy = y + KEY / 2;
                 p = cairo_pattern_create_radial(cx, cy, 0, cx, cy, KEY * 0.62);
-                cairo_pattern_add_color_stop_rgba(p, 0, 1, 0.97, 0.62, 0.85 * l);
-                cairo_pattern_add_color_stop_rgba(p, 1, 1, 0.92, 0.40, 0);
+                cairo_pattern_add_color_stop_rgba(p, 0, TL(0, 1), TL(1, 0.97), TL(2, 0.62), 0.85 * l);
+                cairo_pattern_add_color_stop_rgba(p, 1, TL(0, 1), TL(1, 0.92), TL(2, 0.40), 0);
                 cairo_set_source(cr, p);
                 rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
                 cairo_fill(cr);

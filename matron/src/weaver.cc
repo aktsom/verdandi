@@ -448,6 +448,7 @@ static int _arc_trail_stop(lua_State *l);
 static int _arc_key(lua_State *l);
 static int _arc_touch(lua_State *l);
 static int _arc_look(lua_State *l);
+static int _grid_look(lua_State *l);
 static int _arc_keys_block(lua_State *l);
 static int _midimap_show(lua_State *l);
 static int _window_action(lua_State *l);
@@ -900,6 +901,7 @@ void w_init(void) {
     lua_register_norns("arc_key", &_arc_key); // M62
     lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
     lua_register_norns("arc_look", &_arc_look); // M59: ARC LEDS and ARC BOX
+    lua_register_norns("grid_look", &_grid_look); // M66: GRID LEDS and GRID
     lua_register_norns("arc_keys_block", &_arc_keys_block);
     lua_register_norns("midimap_show", &_midimap_show);
     lua_register_norns("window_action", &_window_action);
@@ -4736,6 +4738,18 @@ int _arc_keys_config(lua_State *l) {
 int _arc_look(lua_State *l) {
     sdl_bridge_arc_look((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), (int)luaL_checkinteger(l, 4), (int)luaL_checkinteger(l, 5),
                         (int)luaL_checkinteger(l, 6));
+    return 0;
+}
+
+/***
+ * Linux and Windows desktop (M66): the colours of the virtual grid window (THEME: GRID LEDS, GRID)
+ * @function grid_look
+ * @tparam integer led_r, led_g, led_b the lit colour of the keys, 0-255
+ * @tparam integer plate_r, plate_g, plate_b the colour of the plate
+ */
+int _grid_look(lua_State *l) {
+    sdl_bridge_grid_look((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), (int)luaL_checkinteger(l, 4), (int)luaL_checkinteger(l, 5),
+                         (int)luaL_checkinteger(l, 6));
     return 0;
 }
 

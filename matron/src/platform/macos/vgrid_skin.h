@@ -59,6 +59,8 @@ extern int vgrid_skin_hit_size(const vgrid_geom_t *g, double x, double y);
 // the same for a device turned rot x 90 degrees clockwise: the window units, the geometry; vgrid_skin_hit then gives the DEVICE key under the pointer
 extern void vgrid_skin_units_rot(int cols, int rows, int rot, int *w, int *h);
 extern void vgrid_skin_geom_rot(int w, int h, int cols, int rows, int rot, vgrid_geom_t *g);
+// M66: GRID LEDS (the lit keys and their glow, default #FFC21A) and GRID (the plate and the keys, default #DEDFE1); the defaults draw the picture as it was
+extern void vgrid_skin_set_colours(int led_r, int led_g, int led_b, int plate_r, int plate_g, int plate_b);
 #endif
 
 extern void vgrid_skin_draw(cairo_t *cr, const vgrid_geom_t *g, int w, int h,

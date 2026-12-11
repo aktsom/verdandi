@@ -7,6 +7,9 @@
 --   8 every few events: ESC, at most 4 times, always leaves the page and ends every modal state
 -- a failure is shrunk to a short sequence and printed with the page state after each event. run from the repo root:
 --   NORNS_PLATFORM=linux NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/menu_stress_test.lua [seeds [events]] | trace
+local DESK = os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows"
+local BO = DESK and 4 or 0 -- (M66: four colour rows come first on the THEME page of Windows and Linux; RESET WINDOWS is the last row)
+local BROWS = 9 + (DESK and 5 or 0)
 package.path = "lua/?.lua;lua/core/?.lua;lua/lib/?.lua;" .. package.path
 local tmp = os.tmpname()
 os.remove(tmp)
@@ -271,7 +274,7 @@ local function invariants(w)
     if pg.mode ~= "rows" and pg.mode ~= "list" and pg.mode ~= "confirm" then return "modal: unknown mode " .. tostring(pg.mode) end
     if (pg.mode == "confirm") ~= (pg.confirm ~= nil) then return "modal: the confirm flag and the mode disagree" end
     local rows = pg.rows()
-    if rows[1] ~= "STYLE" or rows[2] ~= "PIXEL LOOK" then return "rows: STYLE and PIXEL LOOK are not the first two rows" end
+    if rows[1 + BO] ~= "STYLE" or rows[2 + BO] ~= "PIXEL LOOK" then return "rows: STYLE and PIXEL LOOK are not the first two rows (after the four colour rows)" end
     if pg.mode == "rows" and not (pg.pos >= 1 and pg.pos <= #rows) then return "selection: row " .. pg.pos .. " of " .. #rows end
     if pg.mode == "rows" and not (pg.top >= 1 and pg.top <= math.max(1, #rows)) then return "selection: top " .. pg.top end
     local l = w.box.look_by_name(w.box.state.preset)
@@ -517,7 +520,7 @@ do
   local function last(w) return w.box_calls[#w.box_calls] end
   local function open_box(w, pos)
     _menu.set_page("BOX")
-    w.pages.BOX.pos = pos or 4
+    w.pages.BOX.pos = pos or 4 + BO
     w.pages.BOX.redraw()
     tap(w, "RIGHT")
   end
@@ -531,7 +534,7 @@ do
   is(#w.box_calls == 0, "opening on a valid colour applies nothing")
   is(w.box.state.colours.box == "D1D4D8", "the stored colour is MAC's box colour")
   is(require('core/colour').value_hex(pk.val) == "D1D4D8", "the markers are where the colour is: the code that comes back is the same")
-  is(pk.opts.label == "THEME BOX", "the heading says what is edited")
+  is(pk.opts.label == "THEME NORNS", "the heading says what is edited")
   -- a step applies at once and writes nothing; a release does nothing; a repeat is two steps
   local h0 = pk.val.h
   tap(w, "EQUAL")
@@ -564,7 +567,7 @@ do
   tap(w, "UP")
   local shown_hex = require('core/colour').value_hex(pk.val)
   tap(w, "ENTER")
-  is(_menu.page == "BOX" and w.pages.BOX.pos == 4, "K3 keeps the colour and the THEME page comes back on the same row")
+  is(_menu.page == "BOX" and w.pages.BOX.pos == 4 + BO, "K3 keeps the colour and the THEME page comes back on the same row")
   is(w.box.state.colours.box == shown_hex, "the colour is stored")
   is(slurp("/home/we/box.conf"):find("box=" .. shown_hex, 1, true) ~= nil, "and written")
   is(last(w)[2] == shown_hex, "the box has it")
@@ -572,7 +575,7 @@ do
   for _, how in ipairs({"2", "ESC", "F1"}) do
     local w2 = world()
     local c0 = slurp("/home/we/box.conf")
-    open_box(w2, 5) -- KEYS
+    open_box(w2, 5 + BO) -- KEYS
     for _ = 1, 3 do tap(w2, "EQUAL") end
     local lk = last(w2)
     is(lk and lk[3] ~= "444853", how .. ": the keys show the new colour while the picker is open")
@@ -653,13 +656,13 @@ do
   -- Ctrl+C / Ctrl+V on a THEME hex row: copy, and paste keeps the colour at once; other rows and other Ctrl keys are the menu's own
   local w5 = world()
   _menu.set_page("BOX")
-  w5.pages.BOX.pos = 5
+  w5.pages.BOX.pos = 5 + BO
   ctrlkey(w5, "C")
   is(w5.clip == "#" .. w5.box.state.colours.keys, "Ctrl+C on a colour row copies its code")
   ctrlkey(w5, "V") answer("#E8A317", "ok")
   is(w5.box.state.colours.keys == "E8A317" and slurp("/home/we/box.conf"):find("keys=E8A317", 1, true) ~= nil, "Ctrl+V on a colour row sets and saves it")
   w5.clip = nil
-  w5.pages.BOX.pos = 1
+  w5.pages.BOX.pos = 1 + BO
   ctrlkey(w5, "C")
   is(w5.clip == nil, "Ctrl+C on the STYLE row does nothing")
   for _, name in ipairs({"O", "Q", "M"}) do
@@ -670,7 +673,7 @@ do
   -- Ctrl+C and Ctrl+V with no clipboard binding: a message, no error
   local w6 = world()
   _norns.clipboard_set, _norns.clipboard_request = nil, nil
-  _menu.set_page("BOX") w6.pages.BOX.pos = 5
+  _menu.set_page("BOX") w6.pages.BOX.pos = 5 + BO
   ctrlkey(w6, "C")
   is(w6.pages.BOX.msg == "no clipboard", "without the window's binding Ctrl+C says so")
   ctrlkey(w6, "V")
@@ -684,7 +687,7 @@ do
   local w = world()
   _menu.set_page("BOX")
   local pg = w.pages.BOX
-  pg.pos = 2
+  pg.pos = 2 + BO
   local n = #w.box_calls
   tap(w, "EQUAL")
   is(w.box.state.pixel_look == "pixel" and #w.box_calls == n, "inactive while the style is aluminium: = does nothing")
@@ -706,7 +709,7 @@ do
   is(w.box.state.pixel_look == "pixel", "K3 keeps PIXEL")
   -- the live colour preview carries the pixel look
   w.box.set_pixel_look("8-bit")
-  pg.pos = 5
+  pg.pos = 5 + BO
   tap(w, "RIGHT")
   tap(w, "EQUAL")
   is(w.box_calls[#w.box_calls][8] == 2, "a colour change in the picker keeps the 8-bit look")
@@ -723,7 +726,7 @@ do
   local function count(list, text) local n = 0 for _, t in ipairs(list) do if t == text then n = n + 1 end end return n end
   -- K3 keeps: "saved #HEX" on the page that comes back, once, with the right code; it goes with the next key
   local w = world()
-  open_box(w, 5) -- KEYS
+  open_box(w, 5 + BO) -- KEYS
   tap(w, "EQUAL") tap(w, "EQUAL")
   local hex = colourm.value_hex(w.pages.PICKER.val)
   tap(w, "ENTER")
@@ -736,7 +739,7 @@ do
   -- K2 and Esc: "restored"
   for _, how in ipairs({"2", "ESC"}) do
     local w2 = world()
-    open_box(w2, 5)
+    open_box(w2, 5 + BO)
     tap(w2, "EQUAL")
     tap(w2, how)
     is(_menu.page == "BOX" and w2.pages.BOX.msg == "restored", how .. ": 'restored' on the THEME page (" .. tostring(w2.pages.BOX.msg) .. ")")
@@ -744,13 +747,13 @@ do
   end
   -- leaving by a page key or a page change with a live change: the colour comes back and "restored, not saved" is shown once (a toast on the box: the page is gone)
   local w3 = world()
-  open_box(w3, 5)
+  open_box(w3, 5 + BO)
   for _ = 1, 8 do tap(w3, "EQUAL") end -- a colour that really changes (a dark grey needs a few degrees)
   _menu.set_page("SYSTEM")
   is(count(w3.toasts, "restored, not saved") == 1, "a page change with a live change: 'restored, not saved' once (" .. table.concat(w3.toasts, "|") .. ")")
   is(w3.pages.BOX.msg == "restored, not saved", "and it is the THEME page's message too")
   local w3b = world()
-  open_box(w3b, 5)
+  open_box(w3b, 5 + BO)
   _menu.set_page("SYSTEM")
   is(#w3b.toasts == 0, "a page change with nothing changed says nothing")
   -- the SCREEN page: saved and restored messages (its init keeps the message after the picker)
@@ -767,13 +770,13 @@ do
   -- a contrast warning is kept next to 'kept'
   local w6 = world()
   w6.box.set_part("buttons", "808080")
-  open_box(w6, 8) -- FONT
+  open_box(w6, 8 + BO) -- FONT
   for _ = 1, 40 do tap(w6, "MINUS") end
   tap(w6, "ENTER")
   is(w6.pages.BOX.msg and w6.pages.BOX.msg:find("^kept: #") ~= nil and w6.pages.BOX.msg:find("low contrast", 1, true) ~= nil, "a colour that gives low contrast is still 'kept', with the warning")
   -- the hint line: K3 keeps, K2 cancels, and it fits
   local w7 = world()
-  open_box(w7, 5)
+  open_box(w7, 5 + BO)
   local frame = table.concat(w7.shown, "|")
   is(frame:find("K3 keeps", 1, true) and frame:find("K2 cancels", 1, true), "the picker says that K3 keeps and K2 cancels")
   -- the HEX row: left, right and the value keys step the brightness, by the same steps, with the live preview and no text entry
@@ -815,7 +818,7 @@ end
 -- what every control does while the hex entry is open (printed with "entry"; the checks below assert it)
 local function open_entry(w)
   _menu.set_page("BOX")
-  w.pages.BOX.pos = 4
+  w.pages.BOX.pos = 4 + BO
   tap(w, "RIGHT") -- K3 on the BOX colour row: the colour picker
   assert(_menu.page == "PICKER", "the picker did not open")
   tap(w, "H") -- H in the picker: the hex entry
@@ -934,7 +937,7 @@ do
   local function name_entry()
     local w2 = world()
     _menu.set_page("BOX")
-    w2.pages.BOX.pos = 9 -- SAVE
+    w2.pages.BOX.pos = 9 + BO -- SAVE
     tap(w2, "RIGHT")
     assert(w2.textentry.active, "the name entry did not open")
     return w2
@@ -958,12 +961,12 @@ do
   local w = world()
   _menu.set_page("BOX")
   for _, name in ipairs({"set_style", "step_preset"}) do
-    local row = name == "set_style" and 1 or 3
+    local row = (name == "set_style" and 1 or 3) + BO
     local orig = w.box[name]
     w.box[name] = function() error("boom " .. name) end
     w.pages.BOX.pos = row
     printed = {}
-    local ok = pcall(function() apply(w, {k = "tap", name = row == 1 and "RIGHT" or "EQUAL"}) end)
+    local ok = pcall(function() apply(w, {k = "tap", name = row == 1 + BO and "RIGHT" or "EQUAL"}) end)
     local line
     for _, l in ipairs(printed) do if l:find("THEME page: ", 1, true) and l:find("raised an error", 1, true) and l:find("boom " .. name, 1, true) then line = l end end
     w.box[name] = orig
@@ -971,18 +974,18 @@ do
     local msg = invariants(w)
     if msg then fails_total = fails_total + 1 print("FAIL the page is not whole after a handler error (" .. name .. "): " .. msg) end
     apply(w, {k = "tap", name = "DOWN"})
-    if w.pages.BOX.pos ~= math.min(row + 1, 9) then fails_total = fails_total + 1 print("FAIL DOWN does not work after a handler error (" .. name .. ")") end
+    if w.pages.BOX.pos ~= math.min(row + 1, BROWS) then fails_total = fails_total + 1 print("FAIL DOWN does not work after a handler error (" .. name .. ")") end
   end
   -- a selection that is out of range is clamped with one log line, and not logged when it is in range or when scrolling past the end
   local pg = w.pages.BOX
-  pg.mode, pg.pos = "rows", 10
+  pg.mode, pg.pos = "rows", BROWS + 1
   printed = {}
   pg.redraw()
   local clamped = false
-  for _, l in ipairs(printed) do if l:find("selection 10 clamped to", 1, true) then clamped = true end end
-  if not clamped or pg.pos ~= 9 then fails_total = fails_total + 1 print("FAIL an out of range selection is not clamped and logged") end
+  for _, l in ipairs(printed) do if l:find("selection " .. (BROWS + 1) .. " clamped to", 1, true) then clamped = true end end
+  if not clamped or pg.pos ~= BROWS then fails_total = fails_total + 1 print("FAIL an out of range selection is not clamped and logged") end
   printed = {}
-  pg.pos = 9
+  pg.pos = BROWS
   for _ = 1, 3 do apply(w, {k = "tap", name = "DOWN"}) end
   for _, l in ipairs(printed) do if l:find("clamped", 1, true) then fails_total = fails_total + 1 print("FAIL scrolling past the last row is logged as a clamp") break end end
 end

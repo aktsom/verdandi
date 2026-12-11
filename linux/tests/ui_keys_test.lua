@@ -55,7 +55,7 @@ function _menu.keychar(c) if _menu.keyboardchar then _menu.keyboardchar(c) end e
 local function code(name) for k, v in pairs(keyboard.codes) do if v == name then return k end end error("no code " .. name) end
 local function send(name, value) keyboard.process(1, code(name), value) end
 local ROWS = {"PRESET", "COLOUR", "BRIGHTNESS", "CONTRAST", "SAVE"}
-if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then ROWS = {"PRESET", "COLOUR", "ARC LEDS", "ARC BOX", "BRIGHTNESS", "CONTRAST", "SCREENSAVER", "SAVE"} end -- M34: the row of Windows and Linux
+if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then ROWS = {"PRESET", "COLOUR", "BRIGHTNESS", "CONTRAST", "SCREENSAVER", "SAVE"} end -- M34: the row of Windows and Linux
 local SAVE_ROW = #ROWS
 local R = {} -- the row numbers by name (M59: the arc rows moved BRIGHTNESS and CONTRAST down on Windows and Linux)
 for i, n in ipairs(ROWS) do R[n] = i end

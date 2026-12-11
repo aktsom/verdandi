@@ -470,9 +470,9 @@ cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux $(pkg-config --cflags c
 run "c:flat virtual arc window (M59: the proportions, ring numbers and led 0 in all four rotations, hit tests of rings, key button and ROT, the key button beside ring 1 at every angle with equal gaps (M60), the saved rotation, the colours, an unlit led faint and a full one the lit colour)" "$T/vft"
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/arc_button_test.c -o "$T/abt" 2> "$T/abt.err" || cat "$T/abt.err"
 run "c:arc key button (M59: momentary with the left button, the right click latches and the next lets go, one down and one up for the program, shared with ring 1's push, other rings apart)" "$T/abt"
-run "lua:SYSTEM > LOOK ARC LEDS and ARC BOX (M59: rows under COLOUR, E3 nudge saved at once and the arc window told, K3 picker live and keep or give back, Ctrl step, hint, copy and paste, ui.conf keys, damaged values)" env NORNS_PLATFORM=linux lua5.3 linux/tests/arc_look_test.lua
-run "lua:ARC LEDS and ARC BOX on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/arc_look_test.lua
-run "lua:no arc colour rows on the Mac (the SCREEN page and ui.conf as they were)" env NORNS_PLATFORM=macos lua5.3 linux/tests/arc_look_test.lua
+run "lua:SYSTEM > LOOK GRID LEDS, GRID, ARC LEDS and ARC (M59, M66: rows at the top of THEME, presets carry them, RESET WINDOWS; E3 nudge saved at once and the arc window told, K3 picker live and keep or give back, Ctrl step, hint, copy and paste, ui.conf keys, damaged values)" env NORNS_PLATFORM=linux lua5.3 linux/tests/look_colours_test.lua
+run "lua:the four look colours on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/look_colours_test.lua
+run "lua:no grid or arc colour rows on the Mac (the SCREEN page and ui.conf as they were)" env NORNS_PLATFORM=macos lua5.3 linux/tests/look_colours_test.lua
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP $(pkg-config --cflags cairo freetype2) -I matron/src/platform/common -I $LNM -I $SKM linux/tests/pin_state_test.c $LNM/window_actions.c -o "$T/pst" 2> "$T/pst.err" || cat "$T/pst.err"
 run "c:PIN (always on top): starts off, one toggle for every window, a window opened later or again gets the state, off for all; the action is pin on Linux as on Windows" "$T/pst"
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -DNORNS_WINDOWS $(pkg-config --cflags cairo freetype2) -I matron/src/platform/common -I $LNM -I $SKM linux/tests/pin_state_test.c $LNM/window_actions.c -o "$T/pstw" 2> "$T/pstw.err" || cat "$T/pstw.err"

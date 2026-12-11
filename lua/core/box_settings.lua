@@ -16,6 +16,8 @@
 --   encoders=5D6270
 --   buttons=3A3D45
 --   font=E4E6EA
+--   (M66, Windows and Linux) grid_leds=FFC21A  grid_box=DEDFE1  arc_leds=FF7FB0  arc_box=17121C   the four colours of the virtual grid and arc windows (THEME: GRID LEDS, GRID, ARC LEDS, ARC); they live in ui.conf
+--   and a preset carries them. a file without them (made before M66, or on the Mac) loads as before and leaves those four as they are; a damaged one is left out with a log line.
 -- a damaged, unknown or too-new file is ignored with one log line, never an error.
 
 local M = {}
@@ -30,7 +32,7 @@ M.STYLES = {"aluminium", "pixel"}
 M.PIXEL_LOOKS = {"pixel", "retro", "8-bit", "16-bit"}
 M.MAX_LOOKS = 64   -- of his own
 M.MAX_NAME = 18
-M.MAX_FILE = 2048  -- bytes
+M.MAX_FILE = 2048  -- bytes (M66: a look with the four colours is about 150 bytes more)
 M.LOW_CONTRAST = 2.5
 
 -- the built-in looks (box, keys, encoders, buttons, font): see matron/src/platform/linux/box_palette.c
@@ -151,6 +153,12 @@ local function read_look_file(path, file)
   for line in text:gmatch("[^\r\n]+") do
     local k, v = line:match("^([%w_]+)=(.*)$")
     if k == "name" then l.name = v
+    elseif k == "grid_leds" or k == "grid_box" or k == "arc_leds" or k == "arc_box" then
+      -- M66: optional; a damaged colour is left out (the colour stays as it is when the look is chosen)
+      local ui = require 'core/ui_settings'
+      local hex = ui.parse_look(k, v)
+      if hex then l.looks = l.looks or {}; l.looks[k] = hex
+      else M.log("box-presets: " .. file .. ": " .. k .. "='" .. tostring(v) .. "' is not a colour, left out") end
     elseif k then
       for _, part in ipairs(M.PARTS) do
         if k == part then l.colours[part] = v end
@@ -221,6 +229,13 @@ local function same_as(l)
   -- the colours only: the style is chosen with STYLE and is not part of a look
   for _, part in ipairs(M.PARTS) do
     if st.colours[part] ~= l.colours[part] then return false end
+  end
+  -- M66: the four colours of the grid and the arc, when the look has them
+  if l.looks then
+    local ui = require 'core/ui_settings'
+    for _, k in ipairs(ui.LOOK_KEYS) do
+      if l.looks[k] ~= nil and ui.state[k] ~= l.looks[k] then return false end
+    end
   end
   return true
 end
@@ -395,6 +410,15 @@ function M.select_look(name)
   if l == nil then return false, "no such look" end
   M.state.colours = copy_colours(l.colours)
   M.state.preset = l.name
+  if l.looks then
+    -- M66: the grid and arc colours of the look (the ones it has); then ui.conf is written and the windows told
+    local ui = require 'core/ui_settings'
+    for _, k in ipairs(ui.LOOK_KEYS) do
+      if l.looks[k] ~= nil then ui.state[k] = l.looks[k] end
+    end
+    ui.apply()
+    ui.save()
+  end
   changed()
   return true
 end
@@ -458,6 +482,10 @@ function M.save_look(name, overwrite)
   local st = M.state
   f:write("verdandi-box=1\n", "name=" .. n .. "\n")
   for _, part in ipairs(M.PARTS) do f:write(part .. "=" .. st.colours[part] .. "\n") end
+  local ui = require 'core/ui_settings'
+  if ui.DESKTOP then
+    for _, k in ipairs(ui.LOOK_KEYS) do f:write(k .. "=" .. ui.state[k] .. "\n") end -- M66
+  end
   f:close()
   if not os.rename(tmp, file) then return false, "cannot write " .. file end
   M.reload_looks()

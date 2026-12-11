@@ -1,6 +1,7 @@
 -- SYSTEM > BOX (computers only, see core/menu/system.lua): the look of the box. docs/port/box-style-plan.md 2.6, 2.7. the values live in core/box_settings.lua (file: box.conf in the norns
 -- home, and one small file per saved look in box-presets/); every change is applied and saved at once.
---   rows: STYLE, PIXEL LOOK (PIXEL, RETRO, 8-BIT, 16-BIT: only while STYLE is pixel; docs/port/retro-look-plan.md), PRESET, BOX, KEYS, ENCODERS, BUTTONS, FONT, SAVE, and DELETE only while one of his own looks is in use
+--   rows: GRID LEDS, GRID, ARC LEDS, ARC (M66, Windows and Linux: the colours of the virtual grid and arc windows, kept in ui.conf and carried by a preset), STYLE, PIXEL LOOK (PIXEL, RETRO, 8-BIT, 16-BIT: only while STYLE is pixel; docs/port/retro-look-plan.md),
+--   PRESET, NORNS (the box; it was called BOX), KEYS, ENCODERS, BUTTONS, FONT, SAVE, DELETE only while one of his own looks is in use, and RESET WINDOWS (M66, Windows and Linux: the grid and arc windows go back to the automatic placement)
 --   E2 row, E3 value (STYLE: aluminium or pixel; PRESET: the next or previous look), K3: PRESET opens the list, a colour opens the text entry (the same as UI's HEX row), SAVE asks for a name,
 --   DELETE asks once. K2 goes back (out of the list or the question, else to SYSTEM)
 
@@ -13,7 +14,23 @@ local ui_settings = require 'core/ui_settings'
 local m = {pos = 1, top = 1, msg = nil, mode = "rows", lpos = 1, confirm = nil}
 
 local VISIBLE = 6
-local PARTS = {BOX = "box", KEYS = "keys", ENCODERS = "encoders", BUTTONS = "buttons", FONT = "font"}
+local PARTS = {NORNS = "box", KEYS = "keys", ENCODERS = "encoders", BUTTONS = "buttons", FONT = "font"}
+-- M66: the four colours of the virtual grid and arc windows: they live in ui.conf (core/ui_settings.lua) and work like the other colour rows. min: the lowest lightness the nudge may reach (1 = never pure black)
+local LOOKCOL = {["GRID LEDS"] = {key = "grid_leds", min = 1}, GRID = {key = "grid_box", min = 0}, ["ARC LEDS"] = {key = "arc_leds", min = 1}, ARC = {key = "arc_box", min = 0}}
+local desktop = ui_settings.DESKTOP
+
+-- a colour row of either kind
+local function is_colour(row) return PARTS[row] ~= nil or (desktop and LOOKCOL[row] ~= nil) end
+local function colour_get(row)
+  if PARTS[row] then return box.state.colours[PARTS[row]] end
+  return ui_settings.state[LOOKCOL[row].key]
+end
+-- true, or false and why; the second result is box's low contrast warning
+local function colour_set(row, hex)
+  if PARTS[row] then return box.set_part(PARTS[row], hex) end
+  return ui_settings.set_look(LOOKCOL[row].key, hex)
+end
+local function colour_min(row) return LOOKCOL[row] and LOOKCOL[row].min or nil end
 
 local function in_use_look()
   local l = box.look_by_name(box.state.preset)
@@ -23,9 +40,12 @@ end
 
 --- the rows of the page, in order (DELETE only for one of his own looks)
 function m.rows()
-  local r = {"STYLE", "PIXEL LOOK", "PRESET", "BOX", "KEYS", "ENCODERS", "BUTTONS", "FONT", "SAVE"}
+  local r = {}
+  if desktop then r = {"GRID LEDS", "GRID", "ARC LEDS", "ARC"} end
+  for _, n in ipairs({"STYLE", "PIXEL LOOK", "PRESET", "NORNS", "KEYS", "ENCODERS", "BUTTONS", "FONT", "SAVE"}) do r[#r + 1] = n end
   local l = in_use_look()
   if l ~= nil and not l.builtin then r[#r + 1] = "DELETE" end
+  if desktop then r[#r + 1] = "RESET WINDOWS" end
   return r
 end
 
@@ -56,9 +76,9 @@ local function value_text(row)
   elseif row == "PRESET" then return preset_text()
   elseif row == "SAVE" then return "name..."
   elseif row == "DELETE" then local l = in_use_look() return l and ("* " .. l.name) or ""
+  elseif row == "RESET WINDOWS" then return "K3"
   else
-    local part = PARTS[row]
-    return "#" .. st.colours[part]
+    return "#" .. colour_get(row)
   end
 end
 
@@ -103,7 +123,7 @@ end
 
 -- ---- the colour nudge (M53 C5, only while the LOOK page runs this page: the old page THEME, started by its own id, has none; core/menu/nudge.lua)
 local function nudge_on() return m.owner ~= nil and m.owner.nudge_colours == true end
-local function on_colour_row() return nudge_on() and m.mode == "rows" and PARTS[m.rows()[m.pos]] ~= nil end
+local function on_colour_row() return nudge_on() and m.mode == "rows" and is_colour(m.rows()[m.pos]) end
 
 -- CTRL + E3 (or CTRL + - / =): the step of the nudge (fine, normal, wide), saved at once (one step for every colour row, SCREEN's too)
 local function nudge_step(dir)
@@ -115,7 +135,8 @@ end
 
 --- what LOOK shows under the rows for the selected row (nil: its own line)
 function m.hint(row)
-  if PARTS[row] == nil or not nudge_on() then return nil end
+  if row == "RESET WINDOWS" then return "K3 GRID AND ARC WINDOWS BACK" end
+  if not is_colour(row) or not nudge_on() then return nil end
   return "E3 BRIGHTNESS  K3 PICKER"
 end
 
@@ -196,13 +217,14 @@ end
 -- K3 on a colour row: the colour picker, live on the box until K3 (keep and save) or K2 (give the old colour back)
 function m.open_picker(row)
   local part = PARTS[row]
+  local lc = LOOKCOL[row]
   require('core/menu/picker').open({
     label = "THEME " .. row,
-    value = box.state.colours[part],
-    preview = function(hex) box.preview_part(part, hex) end,
-    restore = function() box.apply() end,
+    value = colour_get(row),
+    preview = function(hex) if part then box.preview_part(part, hex) else ui_settings.preview_look(lc.key, hex) end end,
+    restore = function() if part then box.apply() else ui_settings.apply() end end,
     ok = function(hex)
-      local ok, why = box.set_part(part, hex)
+      local ok, why = colour_set(row, hex)
       if not ok then m.msg = "bad hex: " .. tostring(why)
       else m.msg = (why and ("kept: #" .. hex .. ", low contrast") or ("kept: colour #" .. hex)) end
     end,
@@ -278,7 +300,10 @@ local function key_raw(n, z)
     end
   elseif row == "PRESET" then
     open_list()
-  elseif PARTS[row] then
+  elseif row == "RESET WINDOWS" then
+    if _norns ~= nil and _norns.windows_reset ~= nil then _norns.windows_reset() end
+    m.msg = "windows: automatic placement"
+  elseif is_colour(row) then
     m.open_picker(row)
   elseif row == "SAVE" then
     textentry.enter(name_done, "", "NAME FOR THIS LOOK:", name_hint, {accept = name_accept})
@@ -311,12 +336,11 @@ local function enc_raw(n, delta)
       local row = m.rows()[m.pos]
       if keyboard.ctrl() then nudge_step(delta)
       else
-        local part = PARTS[row]
-        nudge.turn(m, part, box.state.colours[part], ui_settings.state.nudge_step, delta, function(hex)
-          local ok, why = box.set_part(part, hex)
+        nudge.turn(m, row, colour_get(row), ui_settings.state.nudge_step, delta, function(hex)
+          local ok, why = colour_set(row, hex)
           m.msg = ok and why and "low contrast" or nil -- (the warning of the picker stays: a colour that is hard to read)
           return ok
-        end)
+        end, colour_min(row))
       end
     end
   elseif n == 3 then
@@ -445,18 +469,17 @@ local function keycode_raw(c, value)
   end
   if not (keyboard.ctrl() and (c == "C" or c == "V")) or m.mode ~= "rows" then return false end
   local row = m.rows()[m.pos]
-  local part = row and PARTS[row]
-  if part == nil then return false end
+  if row == nil or not is_colour(row) then return false end
   if value ~= 1 then return true end
   if c == "C" then
-    local text = "#" .. box.state.colours[part]
+    local text = "#" .. colour_get(row)
     m.msg = clipboard.copy(text) and ("copied " .. text) or "no clipboard"
   else
     m.msg = "pasting.."
     clipboard.paste_colour(function(hex, why)
       if _menu.page ~= (m.owner and m.owner.id or "BOX") or m.mode ~= "rows" then return end -- the answer came after the page was left (the picker is open, or another page): it is not for this page
       if hex then
-        local ok, w = box.set_part(part, hex)
+        local ok, w = colour_set(row, hex)
         m.msg = ok and (w or ("pasted #" .. hex)) or ("bad hex: " .. tostring(w))
       else
         m.msg = why

@@ -96,7 +96,7 @@ end
 
 -- ---- the rows: both pages, nothing lost ----
 fresh()
-check(names() == "[SCREEN],PRESET,COLOUR,ARC LEDS,ARC BOX,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "the lines: " .. names())
+check(names() == "[SCREEN],PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],GRID LEDS,GRID,ARC LEDS,ARC,STYLE,PIXEL LOOK,PRESET,NORNS,KEYS,ENCODERS,BUTTONS,FONT,SAVE,RESET WINDOWS", "the lines: " .. names())
 check(sel() == "ui:PRESET", "the page opens on the first row of SCREEN: " .. sel())
 check(shown("- SCREEN -") and shown("PRESET") and shown("COLOUR"), "the heading SCREEN and its first rows are drawn")
 
@@ -107,19 +107,19 @@ for i = 1, 40 do
   look.enc(2, 1)
 end
 local order = table.concat(seen, " ")
-for _, want in ipairs({"ui:PRESET", "ui:COLOUR", "ui:ARC LEDS", "ui:ARC BOX", "ui:BRIGHTNESS", "ui:CONTRAST", "ui:SCREENSAVER", "ui:SAVE", "box:STYLE", "box:PIXEL LOOK", "box:PRESET", "box:BOX", "box:KEYS", "box:ENCODERS", "box:BUTTONS", "box:FONT", "box:SAVE"}) do
+for _, want in ipairs({"ui:PRESET", "ui:COLOUR", "ui:BRIGHTNESS", "ui:CONTRAST", "ui:SCREENSAVER", "ui:SAVE", "box:GRID LEDS", "box:GRID", "box:ARC LEDS", "box:ARC", "box:RESET WINDOWS", "box:STYLE", "box:PIXEL LOOK", "box:PRESET", "box:NORNS", "box:KEYS", "box:ENCODERS", "box:BUTTONS", "box:FONT", "box:SAVE"}) do
   check(order:find(want, 1, true) ~= nil, "E2 reaches " .. want)
 end
-check(sel() == "box:SAVE", "E2 stops at the last row (" .. sel() .. ")")
+check(sel() == "box:RESET WINDOWS", "E2 stops at the last row (" .. sel() .. ")")
 local back = {}
 for i = 1, 40 do back[#back + 1] = sel(); look.enc(2, -1) end
 check(sel() == "ui:PRESET", "E2 up stops at the first row (" .. sel() .. ")")
-check(table.concat(back, " "):find("box:STYLE ui:SAVE", 1, true) ~= nil, "E2 up goes from the first row of THEME to the last of SCREEN")
+check(table.concat(back, " "):find("box:GRID LEDS ui:SAVE", 1, true) ~= nil, "E2 up goes from the first row of THEME to the last of SCREEN")
 -- the heading of the section comes into view with its first row
-for i = 1, 7 do look.enc(2, 1) end -- ui:SAVE
-look.enc(2, 1) -- box:STYLE
+for i = 1, 5 do look.enc(2, 1) end -- ui:SAVE
+look.enc(2, 1) -- box:GRID LEDS
 look.redraw()
-check(sel() == "box:STYLE" and shown("- THEME -") and shown("STYLE"), "on the first row of THEME its heading is drawn too")
+check(sel() == "box:GRID LEDS" and shown("- THEME -") and shown("GRID LEDS"), "on the first row of THEME its heading is drawn too")
 
 -- ---- E3 changes the value of the row, saved at once, in the same files as before ----
 fresh()
@@ -225,14 +225,15 @@ ctrl_down = false
 local ub, bb = require('core/menu/ui'), require('core/menu/box')
 ub.init(); bb.init()
 picker_opts = nil
-bb.pos = 5; bb.key(3, 1)
+local function keys_row() for i, r in ipairs(bb.rows()) do if r == "KEYS" then return i end end end
+bb.pos = keys_row(); bb.key(3, 1)
 check(picker_opts ~= nil and picker_opts.return_page == "BOX", "THEME opened by its own id: the picker returns to BOX (" .. tostring(picker_opts and picker_opts.return_page) .. ")")
 picker_opts = nil
 ub.pos = 2; ub.key(3, 1)
 check(picker_opts ~= nil and picker_opts.return_page == "UI", "SCREEN opened by its own id: the picker returns to UI")
 look.init()
 picker_opts = nil
-look.sec = "box"; bb.pos = 5; look.key(3, 1)
+look.sec = "box"; bb.pos = keys_row(); look.key(3, 1)
 check(picker_opts ~= nil and picker_opts.return_page == "LOOK", "and from LOOK it returns to LOOK again")
 
 -- ---- nothing is left over: the old page ids still work (the stress tests and the Mac use them) ----

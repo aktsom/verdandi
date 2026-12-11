@@ -10,7 +10,9 @@
 --   colour=custom, custom=FF8800   the old keys of the colour (white, yellow, pink or custom plus its hex): still read when preset and tint are not there
 --                     (custom becomes the current colour, an unsaved look), never written
 --   arc_leds=FF7FB0   M59 (Windows and Linux): the lit colour of the four rings of the virtual arc window (SYSTEM > LOOK > ARC LEDS), 6 hex digits, default the Verdandi pink
---   arc_box=17121C    M59: the colour of the arc window's box (ARC BOX); its knob and button are a lighter tone of it. black is allowed
+--   arc_box=17121C    M59: the colour of the arc window's box (ARC BOX); its knob and button are a lighter tone of it. black is allowed. M66: the default was 231C2B; a saved colour stays as it was
+--   grid_leds=FFC21A  M66 (Windows and Linux): the lit colour of the virtual grid's keys and their glow (THEME > GRID LEDS), 6 hex digits, default the amber of the old picture
+--   grid_box=DEDFE1   M66: the colour of the virtual grid's plate, the frame round the keys (THEME > GRID); the keys are a tone of it. black is allowed
 -- unknown keys are ignored with a log line (and kept when the file is written again), missing keys take their defaults, a damaged value
 -- falls back to its own default with a log line. one call, _norns.ui_look(brightness, r, g, b, gamma), tells the window; it exists on the
 -- Linux desktop only, elsewhere nothing here applies or writes anything.
@@ -22,6 +24,8 @@ local M = {}
 local PLATFORM = os.getenv("NORNS_PLATFORM")
 -- M34: the settings that exist on Windows and Linux only are not written on macOS (its ui.conf is not changed)
 local SCREENSAVER_HERE = PLATFORM == "windows" or PLATFORM == "linux"
+M.DESKTOP = SCREENSAVER_HERE -- M66: the four look colours (GRID LEDS, GRID, ARC LEDS, ARC) exist here and nowhere else
+M.LOOK_KEYS = {"grid_leds", "grid_box", "arc_leds", "arc_box"}
 
 M.PATH = "/home/we/ui.conf"
 M.log = function(s) print("ui.conf: " .. s) end
@@ -177,6 +181,29 @@ local SETTINGS = {
   },
   {
     key = "arc_box", default = "17121C", desktop_only = true,
+    parse = function(text)
+      local t = tostring(text or ""):match("^%s*(.-)%s*$")
+      if t:sub(1, 1) == "#" then t = t:sub(2) end
+      if not (t:match("^%x%x%x$") or t:match("^%x%x%x%x%x%x$")) then return nil end
+      if #t == 3 then t = t:gsub(".", "%0%0") end
+      return t:upper()
+    end,
+    format = function(v) return v end,
+    range = "a hex colour",
+  },
+  {
+    -- M66: the colours of the virtual grid window (the same rules as the arc's two)
+    key = "grid_leds", default = "FFC21A", desktop_only = true,
+    parse = function(text)
+      local r, g, b = M.parse_hex(text)
+      if r == nil then return nil end
+      return string.format("%02X%02X%02X", r, g, b)
+    end,
+    format = function(v) return v end,
+    range = "a hex colour",
+  },
+  {
+    key = "grid_box", default = "DEDFE1", desktop_only = true,
     parse = function(text)
       local t = tostring(text or ""):match("^%s*(.-)%s*$")
       if t:sub(1, 1) == "#" then t = t:sub(2) end
@@ -349,10 +376,44 @@ function M.preview_arc(which, text)
   return true
 end
 
+--- M66: the value of one of the four look colours from text (a preset file), normalised, or nil. the leds may not be black
+function M.parse_look(key, text)
+  local spec = BY_KEY[key]
+  if spec == nil then return nil end
+  local v = spec.parse(text)
+  if v == nil then return nil end
+  if (key == "arc_leds" or key == "grid_leds") and v == "000000" then return nil end
+  return v
+end
+
+--- M66: tell the grid window its two colours (leds, plate); `leds` / `box` override one for the picker's live view
+function M.apply_grid(leds, box)
+  if _norns == nil or _norns.grid_look == nil then return end
+  local lr, lg, lb = rgb_of(leds or M.state.grid_leds, 0xFFC21A)
+  local br, bg, bb = rgb_of(box or M.state.grid_box, 0xDEDFE1)
+  _norns.grid_look(lr, lg, lb, br, bg, bb)
+end
+
+--- the colour picker on one of the four look colours (`which`: arc_leds, arc_box, grid_leds, grid_box): show it in its window without storing or saving it; restore with M.apply()
+function M.preview_look(which, text)
+  local arc = which == "arc_leds" or which == "arc_box"
+  if _norns == nil or (arc and _norns.arc_look == nil) or (not arc and _norns.grid_look == nil) then return false end
+  local t = tostring(text or ""):match("^%s*(.-)%s*$")
+  if t:sub(1, 1) == "#" then t = t:sub(2) end
+  if not (t:match("^%x%x%x$") or t:match("^%x%x%x%x%x%x$")) then return false end
+  if #t == 3 then t = t:gsub(".", "%0%0") end
+  if which == "arc_leds" then M.apply_arc(t, nil)
+  elseif which == "arc_box" then M.apply_arc(nil, t)
+  elseif which == "grid_leds" then M.apply_grid(t, nil)
+  else M.apply_grid(nil, t) end
+  return true
+end
+
 --- tell the window (Linux desktop only)
 function M.apply()
   apply_screensaver()
   M.apply_arc()
+  M.apply_grid()
   if _norns == nil or _norns.ui_look == nil then return end
   local r, g, b = M.tint()
   _norns.ui_look(M.state.brightness, r, g, b, M.gamma_of(M.state.contrast))
@@ -428,15 +489,19 @@ function M.set_custom(text)
   return true
 end
 
---- ARC LEDS (which = "leds") or ARC BOX ("box") from the picker, the nudge or the clipboard: true, or false and why. applied and saved at once
-function M.set_arc(which, text)
-  local key = which == "leds" and "arc_leds" or "arc_box"
+--- one of the four look colours (`key`: arc_leds, arc_box, grid_leds, grid_box) from the picker, the nudge or the clipboard: true, or false and why. applied and saved at once
+function M.set_look(key, text)
   local v = BY_KEY[key].parse(text)
   if v == nil then return false, select(2, M.parse_hex(text)) or "3 or 6 digits (0-9, a-f)" end
-  if which == "leds" and v == "000000" then return false, "black would hide the leds" end
+  if (key == "arc_leds" or key == "grid_leds") and v == "000000" then return false, "black would hide the leds" end
   M.state[key] = v
   changed()
   return true
+end
+
+--- ARC LEDS (which = "leds") or ARC BOX ("box"): see M.set_look
+function M.set_arc(which, text)
+  return M.set_look(which == "leds" and "arc_leds" or "arc_box", text)
 end
 
 -- ---------------------------------------------------------------- the presets (the colour only)

@@ -67,10 +67,10 @@ local function press(n) page.key(n, 1); page.key(n, 0); page.redraw() end
 
 -- ---- the rows ----
 start()
-check(row_names() == "STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "the rows: " .. row_names())
+check(row_names() == "STYLE,PIXEL LOOK,PRESET,NORNS,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "the rows: " .. row_names())
 check(shown("STYLE") and shown("ALUMINIUM"), "STYLE shows ALUMINIUM by default")
 check(shown("PRESET") and shown("MAC"), "PRESET shows the default look MAC")
-check(shown("#D1D4D8"), "BOX shows its hex")
+check(shown("#D1D4D8"), "NORNS shows its hex")
 local visible = 0
 for _, l in ipairs(lines) do if not l.right and l.y < 60 then visible = visible + 1 end end
 check(visible == 6, "six rows are visible at a time (" .. visible .. ")")
@@ -138,7 +138,7 @@ check(shown("* Sunday") ~= nil, "the PRESET row says * Sunday for his own look")
 
 -- ---- the PIXEL LOOK row (docs/port/retro-look-plan.md): below STYLE, only active when STYLE is pixel, E3 and K3 step PIXEL, RETRO, 8-BIT, 16-BIT, independent of PRESET and the colours ----
 start()
-check(row_names():find("^STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE") ~= nil, "the rows: STYLE, then PIXEL LOOK, then PRESET (" .. row_names() .. ")")
+check(row_names():find("^STYLE,PIXEL LOOK,PRESET,NORNS,KEYS,ENCODERS,BUTTONS,FONT,SAVE") ~= nil, "the rows: STYLE, then PIXEL LOOK, then PRESET (" .. row_names() .. ")")
 box.set_style("aluminium")
 goto_row("PIXEL LOOK")
 page.redraw()
@@ -238,7 +238,7 @@ press(3)
 opened.ok("323232")
 page.redraw()
 check(box.state.colours.font == "323232" and shown("low contrast"), "a hard to read pair is accepted with a message")
-for _, part in ipairs({"BOX", "ENCODERS", "BUTTONS", "FONT"}) do
+for _, part in ipairs({"NORNS", "ENCODERS", "BUTTONS", "FONT"}) do
   goto_row(part)
   opened = nil
   press(3)

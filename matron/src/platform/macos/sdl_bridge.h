@@ -135,6 +135,8 @@ extern int sdl_bridge_arc_key(int op);
 extern int sdl_bridge_arc_touch(int n, int down);
 // any thread (M59): the lit colour of the arc window's LEDs and the colour of its box, each r, g, b 0-255 (SYSTEM > LOOK: ARC LEDS, ARC BOX); nothing on the Mac
 extern void sdl_bridge_arc_look(int led_r, int led_g, int led_b, int box_r, int box_g, int box_b);
+// M66: GRID LEDS and GRID (Linux and Windows; the Mac does nothing)
+extern void sdl_bridge_grid_look(int led_r, int led_g, int led_b, int plate_r, int plate_g, int plate_b);
 // any thread: a text entry is open (1) or not (0): the arc window takes no key while it is
 extern void sdl_bridge_arc_keys_block(int blocked);
 // any thread, does not block: a MIDI action (MIDI MAP, docs/port/midi-actions-plan.md): the name is one of the 14 of window_actions.h; 1 if it was handed to the window, 0 for any other name

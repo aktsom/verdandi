@@ -136,7 +136,7 @@ end
 
 -- ---- no new row, the step is not a row ----
 fresh()
-check(names() == "[SCREEN],PRESET,COLOUR,ARC LEDS,ARC BOX,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],STYLE,PIXEL LOOK,PRESET,BOX,KEYS,ENCODERS,BUTTONS,FONT,SAVE", "LOOK has the same rows as before: " .. names())
+check(names() == "[SCREEN],PRESET,COLOUR,BRIGHTNESS,CONTRAST,SCREENSAVER,SAVE,[THEME],GRID LEDS,GRID,ARC LEDS,ARC,STYLE,PIXEL LOOK,PRESET,NORNS,KEYS,ENCODERS,BUTTONS,FONT,SAVE,RESET WINDOWS", "LOOK has the same rows as before: " .. names())
 
 -- ---- 1. even steps: one slow turn changes the lightness by 1 % (normal), on a grey, a blue and a yellow alike ----
 for _, start in ipairs({"808080", "336699", "FFCC00"}) do

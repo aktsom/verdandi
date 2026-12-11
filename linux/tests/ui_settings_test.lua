@@ -137,7 +137,7 @@ check(not ok2 and type(msg) == "string" and s.tint == before, "a bad hex changes
 ui.state.brightness, ui.state.preset, ui.state.tint, ui.state.contrast = 0.7, "CUSTOM", "FF8800", 0.6
 ui.save()
 local text = slurp("/home/we/ui.conf")
-local ss_line = (os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows") and "screensaver=0\narc_leds=FF7FB0\narc_box=17121C\nnudge_step=normal\n" or "" -- M34: Windows and Linux write the screensaver key, macOS does not; M53 C5: and the step of the colour nudge (nudge_step, default 8)
+local ss_line = (os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows") and "screensaver=0\narc_leds=FF7FB0\narc_box=17121C\ngrid_leds=FFC21A\ngrid_box=DEDFE1\nnudge_step=normal\n" or "" -- M34: Windows and Linux write the screensaver key, macOS does not; M53 C5: and the step of the colour nudge (nudge_step, default 8)
 check(text == "brightness=0.7\npreset=CUSTOM\ntint=FF8800\ncontrast=0.6\nfile_dialog=0\n" .. ss_line, "the file: " .. tostring(text))
 check(slurp("/home/we/ui.conf.tmp") == nil, "no temporary file is left")
 calls = {}
@@ -210,14 +210,14 @@ check(slurp("/home/we/ui.conf"):find("not a line", 1, true) == nil, "junk lines 
 -- ---- the page ----
 os.remove("/home/we/ui.conf")
 ui.load()
-local ARC = os.getenv("NORNS_PLATFORM") ~= "macos" -- (M59: the arc rows exist on Windows and Linux)
+local ARC = false -- (M66: the arc rows moved to the THEME page; this page has none on any platform)
 local page = dofile("lua/core/menu/ui.lua")
 page.init()
 page.redraw()
 check(shown("PRESET") and shown("BRIGHTNESS") and shown("COLOUR") and (not ARC or (shown("ARC LEDS") and shown("ARC BOX"))) and not shown("HEX") and not shown("GREYS"), "the rows are shown, no HEX row (M59: five of the eight fit, CONTRAST scrolls in)")
 check(shown("1.0") and shown("WHITE") and (ARC and shown("#FF7FB0") and shown("#17121C") or not ARC and shown("0.5")), "the values: 1.0, WHITE, the arc colours")
 calls = {}
-page.enc(2, ARC and 4 or 2); page.enc(3, -1) -- (M59: ARC LEDS and ARC BOX sit under COLOUR: BRIGHTNESS is the 5th row)
+page.enc(2, ARC and 4 or 2); page.enc(3, -1) -- (M66: BRIGHTNESS is the 3rd row)
 check(ui.state.brightness == 0.9 and #calls == 1 and calls[1][1] == 0.9, "E3 on BRIGHTNESS: 0.9, applied at once")
 check(slurp("/home/we/ui.conf") and slurp("/home/we/ui.conf"):find("brightness=0.9", 1, true), "and saved at once")
 page.enc(2, ARC and -4 or -2); page.enc(3, 1)

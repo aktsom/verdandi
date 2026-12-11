@@ -1478,6 +1478,7 @@ static int grid_pending = 0;
 // M41 (docs/port/phase-m41.md): the device turned in the window (0-3 x 90 degrees clockwise; scripts do not see it) and shift multi-press (vgrid_view.h)
 static int grid_rot = 0;
 static bool grid_rot_loaded = false;
+static volatile unsigned grid_look_leds = 0xFFC21A, grid_look_plate = 0xDEDFE1; // M66: GRID LEDS and GRID (sdl_bridge_grid_look)
 static vgv_t grid_multi;
 #endif
 
@@ -1516,6 +1517,12 @@ static void grid_redraw(void) {
     uint8_t level[VGRID_MAX][VGRID_MAX];
     int intensity;
     vgrid_levels(vgrid, level, &intensity);
+#ifdef VGRID_WINDOW
+    {
+        unsigned gl = __atomic_load_n(&grid_look_leds, __ATOMIC_ACQUIRE), gp = __atomic_load_n(&grid_look_plate, __ATOMIC_ACQUIRE);
+        vgrid_skin_set_colours((gl >> 16) & 255, (gl >> 8) & 255, gl & 255, (gp >> 16) & 255, (gp >> 8) & 255, gp & 255);
+    }
+#endif
     vgrid_skin_draw(cr, &grid_geom, grid_pane.w, grid_pane.h, level, intensity, grid_held, grid_size);
     pane_end(&grid_pane, cr);
 }
@@ -2903,6 +2910,12 @@ void sdl_bridge_arc_look(int lr, int lg, int lb, int br, int bg, int bb) {
     __atomic_store_n(&arc_look_box, ((unsigned)(br & 255) << 16) | ((unsigned)(bg & 255) << 8) | (unsigned)(bb & 255), __ATOMIC_RELEASE);
     arc_changed(NULL); // a redraw
 }
+// M66: GRID LEDS and GRID (THEME page), any thread
+void sdl_bridge_grid_look(int lr, int lg, int lb, int pr, int pg, int pb) {
+    __atomic_store_n(&grid_look_leds, ((unsigned)(lr & 255) << 16) | ((unsigned)(lg & 255) << 8) | (unsigned)(lb & 255), __ATOMIC_RELEASE);
+    __atomic_store_n(&grid_look_plate, ((unsigned)(pr & 255) << 16) | ((unsigned)(pg & 255) << 8) | (unsigned)(pb & 255), __ATOMIC_RELEASE);
+    grid_changed(NULL);
+}
 void sdl_bridge_arc_trail_config(int step, int tau_us) {
     __atomic_store_n(&arc_trail_tau_us, tau_us < 0 ? 0 : tau_us, __ATOMIC_RELEASE);
     __atomic_store_n(&arc_trail_step, step < 0 ? 0 : (step >= ARC_TRAIL_STEPS ? ARC_TRAIL_STEPS - 1 : step), __ATOMIC_RELEASE);
@@ -2917,6 +2930,7 @@ int sdl_bridge_arc_key(int) {
     return 0;
 }
 void sdl_bridge_arc_look(int, int, int, int, int, int) {}
+void sdl_bridge_grid_look(int, int, int, int, int, int) {}
 int sdl_bridge_arc_touch(int, int) {
     return 0;
 }
