@@ -667,8 +667,14 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         u2, _k = sums()
         pts = rec_stop()
         U = analyse(pts)
-        result("arc-push-grab-by-turn", u1 is not None and u2 is not None and u1[0] == u2[0] and pon is not None and pon[0] - u1[0] >= 100 and max(a - b for a, b in zip(U["x"], U["s"])) <= 0.05 and abs(U["end_err"]) < 0.01 and U["maxdv"] <= 0.6 * U["peak"],
-               "a turn the other way, no touch notes: the scripts stop at %s ticks (the whole coast makes %s), nothing after (%s), the drawn ring is never ahead of the script position (by at most %.3f ticks) and ends %.3f from it, biggest change between two frames %.0f of the peak %.0f" % (u1 and u1[0], pon and pon[0], u2 and u2[0], max([a - b for a, b in zip(U["x"], U["s"])] or [0]), U["end_err"], U["maxdv"], U["peak"]))
+        # the turn the other way takes the script position BACK by its own ticks (about 15): the drawn ring, moving on, can be ahead of it by at most that (it does not pass the position the scripts were at when they stopped)
+        retreat = 0.0
+        top = -1e9
+        for q in pts:
+            top = max(top, q[2])
+            retreat = max(retreat, top - q[2])
+        result("arc-push-grab-by-turn", u1 is not None and u2 is not None and u1[0] == u2[0] and pon is not None and pon[0] - u1[0] >= 100 and max(a - b for a, b in zip(U["x"], U["s"])) <= retreat + 0.05 and abs(U["end_err"]) < 0.01 and U["maxdv"] <= 0.6 * U["peak"],
+               "a turn the other way, no touch notes: the scripts stop at %s ticks (the whole coast makes %s), nothing after (%s), the drawn ring is never ahead of the script position by more than the script's own step back (%.3f ticks, the step back %.1f) and ends %.3f from it, biggest change between two frames %.0f of the peak %.0f" % (u1 and u1[0], pon and pon[0], u2 and u2[0], max([a - b for a, b in zip(U["x"], U["s"])] or [0]), retreat, U["end_err"], U["maxdv"], U["peak"]))
         # number 64 (no friction): it runs on and on until a new touch ends it (the touch off 100 ms after the last turn changes nothing)
         run("require('core/midimap_settings').set_arc_trail(64) require('core/midimap').changed() print('VT_SET sent')\n", "VT_SET sent", 10)
         time.sleep(1.0)

@@ -291,6 +291,21 @@ int main(void) {
         CHECK(arc_trail_fly_turn(&tr, 0.4, -1.0) == 1 && !tr.active && tr.v == 0 && fabs(tr.fly_acc + 1.0) < 1e-9, "the other way: the coast is over for the scripts and the flywheel starts from rest (%.2f)", tr.fly_acc);
         // a slow turn against a fast wheel stops it and no coast follows (under the minimum speed): the wheel can be set to a point
         CHECK(arc_trail_fly_coast(&tr, 0.4 + 0.03, step, tau) == 0 && !tr.active && tr.dbg_why == ARC_TRAIL_WHY_SLOW, "a slow turn against a fast wheel stops it and leaves no coast (%.0f ticks/s)", tr.dbg_v);
+        // a BIG single turn the other way (15 ticks = 375 ticks/s by the arithmetic) is a click, not a flick: it stops the wheel and starts nothing, at every number
+        for (int k = 0; k < 2; k++) {
+            int st = k ? ARC_TRAIL_FREE : step;
+            arc_trail_init(&tr);
+            BURST(tr, 0.0, 29, 14.0, 0.007);
+            arc_trail_fly_coast(&tr, 0.3, st, tau_of(st));
+            arc_trail_fly_turn(&tr, 0.4, -15.0);
+            CHECK(arc_trail_fly_coast(&tr, 0.43, st, tau_of(st)) == 0 && !tr.active && tr.dbg_why == ARC_TRAIL_WHY_FEW, "step %d: one big click the other way stops the wheel and starts nothing (why %d, %.0f ticks/s)", st, tr.dbg_why, tr.dbg_v);
+        }
+        // a push (the same way) is still a flick: it goes on
+        arc_trail_init(&tr);
+        BURST(tr, 0.0, 29, 14.0, 0.007);
+        arc_trail_fly_coast(&tr, 0.3, step, tau);
+        arc_trail_fly_turn(&tr, 0.4, 15.0);
+        CHECK(arc_trail_fly_coast(&tr, 0.43, step, tau) == 1, "a single turn the same way pushes the wheel on and it coasts again");
         // 15 turns of -14 after the grab: the speed grows one turn's worth at a time and ends the new way
         arc_trail_init(&tr);
         BURST(tr, 0.0, 29, 14.0, 0.007);

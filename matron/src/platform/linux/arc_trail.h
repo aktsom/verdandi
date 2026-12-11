@@ -33,6 +33,7 @@
 #define ARC_TRAIL_COAST_GAP 0.02   // seconds without a turn after which the wheel is "let go" and coasts. SMALLER: the coast begins sooner (no pause), but a gap between two turns of a slow hand (a Push 2 sends one every 2 to 15 ms) may start it by mistake. LARGER: a longer pause before the coast (the ring's follower covers about 25 ms of it)
 #define ARC_TRAIL_COAST_MIN 300.0  // ticks per second: under this speed at the last turn there is no coast, so a slow turn sends no extra ticks (300 is about a third of a turn a second). LOWER: a slow turn also coasts. HIGHER: only a real flick coasts
 #define ARC_TRAIL_FOLLOW_TIME 0.020 // seconds: how far the drawn ring is behind the turns while it turns steadily (the delay between a turn and the ring following it), and about how long it takes to brake when the scripts stop. SMALLER: more immediate but the stairs of the turns show more. LARGER: smoother, but lags more (keep it under 0.03 s)
+#define ARC_TRAIL_COAST_TURNS 3    // turns since the wheel was last still that a coast needs: one click, even a big one, is not a flick (a single 15-tick turn is 375 ticks/s by the arithmetic of the flywheel). LOWER: a lone turn can start a coast (and a grab by one turn the other way starts the wheel the other way). HIGHER: only a longer turn coasts
 #define ARC_TRAIL_FRAME_MS 8       // milliseconds: the clock of the drawn ring (the window is drawn on each tick while the ring is in motion, at most as fast as a draw is done: the display's own rate). not a feel setting
 #define ARC_TRAIL_SETTLE_TICKS 0.02 // ticks: the drawn ring is "there" when it is this close to the script position and almost still: it then lands on the script position exactly
 
@@ -48,7 +49,7 @@ typedef struct {
     int n, head;
     // M65: the flywheel of the touch path: the ticks of the turns, decayed with ARC_TRAIL_FLY_TIME (acc / FLY_TIME is the speed at the last turn). fly_on: turns noted and the wheel not yet "let go"
     double fly_acc, fly_t;
-    int fly_on;
+    int fly_on, fly_n; // fly_n: turns since the wheel was last still
     int touch;           // the running coast is a touch-path coast (the drawn ring follows it smoothly); 0: the mouse's trail (the drawn ring follows at once, as in M58)
     int dbg_turns;       // turns noted since the wheel was last still (for the log)
     double dbg_gap;      // (mouse release, for the log) seconds from the last turn to the release (-1: no turn)
@@ -60,6 +61,7 @@ typedef struct {
 #define ARC_TRAIL_WHY_OFF 1       // ARC TRAIL is OFF (or the number is out of range)
 #define ARC_TRAIL_WHY_NOTURNS 2   // no turn was noted
 #define ARC_TRAIL_WHY_LATE 3      // (M63, mouse: the last turn was longer ago than the window)
+#define ARC_TRAIL_WHY_FEW 5       // (touch path) fewer than ARC_TRAIL_COAST_TURNS turns: a click, not a flick
 #define ARC_TRAIL_WHY_SLOW 4      // the speed is under the minimum (ARC_TRAIL_STOP for the mouse, ARC_TRAIL_COAST_MIN for the touch path)
 
 static inline void arc_trail_init(arc_trail_t *tr) {
@@ -73,6 +75,7 @@ static inline void arc_trail_init(arc_trail_t *tr) {
     tr->dbg_why = ARC_TRAIL_WHY_NOTURNS;
     tr->fly_acc = tr->fly_t = 0;
     tr->fly_on = 0;
+    tr->fly_n = 0;
     tr->touch = 0;
 }
 
@@ -185,7 +188,9 @@ static inline int arc_trail_fly_turn(arc_trail_t *tr, double now, double ticks) 
     int was = tr->active;
     if (was) {
         // the same way: a push on the wheel, the speed goes on from the coast's. the other way: the hand takes the wheel, it stops for the scripts at once (the drawn ring brakes smoothly, see arc_follow_step) and the new motion starts from rest
-        tr->fly_acc = (tr->v * ticks < 0) ? 0 : tr->v * ARC_TRAIL_FLY_TIME;
+        int push = tr->v * ticks >= 0;
+        tr->fly_acc = push ? tr->v * ARC_TRAIL_FLY_TIME : 0;
+        tr->fly_n = push ? ARC_TRAIL_COAST_TURNS : 0; // a push goes on as a flick; a grab starts from rest
         tr->active = 0;
         tr->v = 0;
         tr->clock = 0;
@@ -195,6 +200,7 @@ static inline int arc_trail_fly_turn(arc_trail_t *tr, double now, double ticks) 
         tr->fly_acc = 0;
     }
     tr->fly_acc += ticks;
+    tr->fly_n++;
     tr->fly_t = now;
     tr->fly_on = 1;
     tr->dbg_turns++;
@@ -211,7 +217,9 @@ static inline int arc_trail_fly_coast(arc_trail_t *tr, double now, int step, dou
         return 0;
     }
     double v = tr->fly_acc / ARC_TRAIL_FLY_TIME; // the speed at the last turn
+    int turns = tr->fly_n;
     tr->fly_on = 0;
+    tr->fly_n = 0;
     tr->fly_acc = 0;
     tr->dbg_v = v;
     tr->dbg_turns = 0;
@@ -221,6 +229,10 @@ static inline int arc_trail_fly_coast(arc_trail_t *tr, double now, int step, dou
     }
     if (fabs(v) < ARC_TRAIL_COAST_MIN) {
         tr->dbg_why = ARC_TRAIL_WHY_SLOW;
+        return 0;
+    }
+    if (turns < ARC_TRAIL_COAST_TURNS) {
+        tr->dbg_why = ARC_TRAIL_WHY_FEW;
         return 0;
     }
     if (v > ARC_TRAIL_CAP) {

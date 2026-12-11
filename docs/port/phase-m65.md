@@ -28,6 +28,8 @@ Two separate things, so that scripts keep the raw turns and only the picture is 
    - The ARC TRAIL OFF setting: no coast, the turns still go to scripts and the drawn ring follows smoothly.
    - Stops unchanged: a press on the ring, closing the arc window, SHARE ARC switching, a script load or unload (`arc_trail_stop_all` / `_stop_ring`).
 
+- **One click is not a flick** (found by the first Windows CI run of the grab): a Push 2 turn of 5 units is about 15 ticks, which the flywheel arithmetic turns into 375 ticks/s, over the minimum. So a coast also needs at least `ARC_TRAIL_COAST_TURNS` turns since the wheel was last still, and a grab by one click stops the wheel and starts nothing (log: `too few turns (a click, not a flick)`). A push (same way) counts as a flick.
+
 ## What was removed or kept from M63 and M64
 - **Removed** (the touch path has none of them): `ARC_TRAIL_TOUCH_GRACE` (0.20 s), `ARC_TRAIL_TOUCH_STRETCH` (0.15 s), `ARC_TRAIL_TOUCH_CAP` (4000 ticks/s), `ARC_TRAIL_CATCHUP_TIME` and the catch-up (`catch_total`/`catch_el`), `arc_trail_touch`, the 128-sample history for the touch (the history is 32 samples now, which is all the mouse uses), the long touch off log line and its `why` reasons for the touch (`ARC_TRAIL_WHY_LATE` is kept for the mouse code).
 - **Kept** (mouse path, bit for bit as in M58): `arc_trail_sample`, `arc_trail_release`, `arc_trail_release_at`, `ARC_TRAIL_WINDOW` (70 ms), `ARC_TRAIL_CAP` (6000), `ARC_TRAIL_STOP` (6 ticks/s: the coast also ends below it), `arc_trail_advance` (without the catch-up code), the fixed 200 Hz clock.
@@ -38,6 +40,7 @@ Two separate things, so that scripts keep the raw turns and only the picture is 
 | `ARC_TRAIL_FLY_TIME` | 0.04 s | the coast follows the very last turns (nervous; a slowing hand gives a weak coast) | steadier speed that lags a hand speeding up or slowing down (a short flick gets only part of its speed) |
 | `ARC_TRAIL_COAST_GAP` | 0.02 s | the coast begins sooner, but a gap between two turns of a slow hand may start it by mistake | a longer pause before the coast (the follower hides about 20 ms of it) |
 | `ARC_TRAIL_COAST_MIN` | 300 ticks/s | a slow turn also coasts | only a real flick coasts |
+| `ARC_TRAIL_COAST_TURNS` | 3 turns | a lone turn can start a coast | only a longer turn coasts |
 | `ARC_TRAIL_FOLLOW_TIME` | 0.020 s | more immediate; the stairs of whole ticks show more | smoother, lags more (keep under 0.03 s) |
 | `ARC_TRAIL_FRAME_MS` | 8 ms | not a feel setting (the frame clock) | |
 | `ARC_TRAIL_SETTLE_TICKS` | 0.02 ticks | not a feel setting | |

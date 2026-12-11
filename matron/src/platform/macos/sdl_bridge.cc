@@ -2794,8 +2794,8 @@ static void arc_trail_tick(void) {
         if (tr->fly_on && !tr->active) {
             double gap = arc_seconds() - tr->fly_t;
             int started = arc_trail_fly_coast(tr, arc_seconds(), step, tau);
-            static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn", "late", "under the minimum speed"};
-            int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_SLOW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
+            static const char *why[] = {"started", "ARC TRAIL is OFF", "no turn", "late", "under the minimum speed", "too few turns (a click, not a flick)"};
+            int w = tr->dbg_why >= 0 && tr->dbg_why <= ARC_TRAIL_WHY_FEW ? tr->dbg_why : ARC_TRAIL_WHY_NOTURNS;
             if (started || (!tr->fly_on && !tr->active)) {
                 fprintf(stderr, "arc trail: let go, ring %d, number %d, %.0f ms after the last turn, flywheel speed %.0f ticks/s (minimum %.0f): %s\n", n + 1, step, gap * 1000.0, tr->dbg_v, ARC_TRAIL_COAST_MIN, started ? "COAST started" : why[w]);
                 fflush(stderr);
