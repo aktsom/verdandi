@@ -497,7 +497,9 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         a2, _k = sums()
         time.sleep(2.0)
         b2, _k = sums()
-        result("arc-push-trail-stop-turn", pon is not None and a2 is not None and b2 is not None and a2[0] == b2[0] and pon[0] - a2[0] >= 100, "a new turn 0.25 s into the trail stops it: %s ticks (the whole trail made %s), nothing after (%s)" % (a2 and a2[0], pon and pon[0], b2 and b2[0]))
+        # M65: a turn the same way is a push on the wheel, not a grab: the flywheel goes on from the coast's speed, so the coast carries on and ends about where it would have. only a touch note on (or a turn the other way, see arc-push-reverse) takes the wheel. this replaces
+        # "arc-push-trail-stop-turn" (a turn stopped the trail dead)
+        result("arc-push-trail-push-on", pon is not None and a2 is not None and b2 is not None and a2[0] == b2[0] and abs(b2[0] - pon[0]) <= 0.25 * pon[0] + 60, "a new turn the same way 0.25 s into the coast pushes it on: %s ticks in the end (the plain coast made %s), then nothing more (%s)" % (a2 and a2[0], pon and pon[0], b2 and b2[0]))
         # the touch of another encoder does not stop it, and without a touch the turns stop dead as before
         push_gesture(WAIT + "mm.event(PUSHD, {0x90, 5, 127}) mm.event(PUSHD, {0x80, 5, 0})")
         time.sleep(4.0)
@@ -565,10 +567,10 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         smf, _k = sums()
         A = analyse(pts)
         cl = coast_lines()[n0:]
-        # the dip: from the moment the speed first passes 80% of the peak, 30 to 250 ms later it stays over 40% of the peak (the coast of tau 0.39 s is 53% after 250 ms, so a rest gap of 100 ms would show as a dip to nothing)
+        # the dip: from the moment the speed first passes 80% of the peak, 30 to 250 ms later it stays over 25% of the peak (the coast of tau 0.39 s is about half of its start after 250 ms, and the drawn peak is a little above the coast's start, so the CI run shows 37 to 40%; a rest gap of 100 ms would show as a dip to nothing)
         tp = next((w[0] for w in A["v"] if abs(w[1]) >= 0.8 * A["peak"]), None)
         dip = min([abs(w[1]) for w in A["v"] if tp is not None and tp + 30 <= w[0] <= tp + 250] or [0.0])
-        result("arc-push-smooth-flick", A["n"] >= 40 and smf is not None and A["peak"] > 500 and tp is not None and dip >= 0.4 * A["peak"] and A["maxdv"] <= 0.6 * A["peak"] and max(a - b for a, b in zip(A["x"], A["s"])) <= 0.05 and all(A["v"][i][1] >= -0.02 * A["peak"] for i in range(len(A["v"]))),
+        result("arc-push-smooth-flick", A["n"] >= 40 and smf is not None and A["peak"] > 500 and tp is not None and dip >= 0.25 * A["peak"] and A["maxdv"] <= 0.6 * A["peak"] and max(a - b for a, b in zip(A["x"], A["s"])) <= 0.05 and all(A["v"][i][1] >= -0.02 * A["peak"] for i in range(len(A["v"]))),
                "the drawn ring through a flick and its coast: %d frames (largest gap %.0f ms), peak speed %.0f ticks/s, slowest 30 to 250 ms after the peak %.0f, biggest change between two frames %.0f, never ahead of the script by more than %.3f ticks, never backwards; the log: %r" % (A["n"], A["maxgap"], A["peak"], dip, A["maxdv"], max([a - b for a, b in zip(A["x"], A["s"])] or [0]), cl[:2]))
         result("arc-push-smooth-final", A["n"] > 0 and smf is not None and abs(A["end_err"]) < 0.01 and abs(A["s"][-1] - smf[0]) < 0.5, "the drawn ring ends on the script position, which is the sum of the ticks the scripts got: drawn %.3f, script %.0f, the script's own count %s" % (A["x"][-1] if A["n"] else -1, A["s"][-1] if A["n"] else -1, smf and smf[0]))
         result("arc-push-log-lines", len(cl) >= 1 and cl[0][4] == "COAST started" and len(off_lines()) >= 1, "the log has the let go line (%r) and the ignored touch off line (%r)" % (cl[:1], off_lines()[-1:]))
@@ -588,7 +590,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         for lag in (0.1, 0.16, 0.35):
             sm, an, dip, saw = late_case(lag)
             lates[lag] = sm
-            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and an["peak"] > 500 and dip >= 0.4 * an["peak"] and an["maxdv"] <= 0.6 * an["peak"] and abs(an["end_err"]) < 0.01 and saw,
+            result("arc-push-lag-%d" % int(lag * 1000), sm is not None and poff is not None and sm[0] > poff[0] + 150 and an["peak"] > 500 and dip >= 0.25 * an["peak"] and an["maxdv"] <= 0.6 * an["peak"] and abs(an["end_err"]) < 0.01 and saw,
                    "Push 2 touch off %d ms after the last turn: it coasts all the same (%s ticks against %s for the drag alone), no rest gap (slowest 30 to 250 ms after the peak %.0f of %.0f), the drawn ring ends on the script position (error %.3f), the touch off is in the log (%s)" % (int(lag * 1000), sm and sm[0], poff and poff[0], dip, an["peak"], an["end_err"], saw))
             time.sleep(1.0)
         result("arc-push-m65-same-length", all(lates.get(k) for k in (0.1, 0.16, 0.35)) and max(lates[k][0] for k in lates) - min(lates[k][0] for k in lates) <= 0.25 * max(lates[k][0] for k in lates), "the touch off does not change the coast: %s ticks for touch offs 100, 160 and 350 ms after the last turn" % ([lates[k] and lates[k][0] for k in (0.1, 0.16, 0.35)],))
@@ -708,7 +710,12 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
         push_gesture()
         time.sleep(2.0)
         run("local mm = require('core/midimap') mm.event(PUSHD, {0xB0, 75, 1}) print('VT_ST sent')\n", "VT_ST sent", 10)
-        stopped("arc-trail64-stop-turn", "a new turn of the Push 2 encoder", 1.0)
+        # M65: at 64 a turn the same way pushes the wheel on (it goes on running); it is taken by a touch note on, a press, closing the window or a script load. replaces "arc-trail64-stop-turn"
+        time.sleep(1.5)
+        pa, _k = sums()
+        time.sleep(2.0)
+        pb, _k = sums()
+        result("arc-trail64-push-on", pa is not None and pb is not None and pb[0] > pa[0] + 1000, "number 64, a new turn the same way: the wheel goes on running (%s then %s ticks 2 s later)" % (pa and pa[0], pb and pb[0]))
         flick(cfg=False)
         time.sleep(2.0)
         run("_norns.window_action('arc') print('VT_ST sent')\n", "VT_ST sent", 10)

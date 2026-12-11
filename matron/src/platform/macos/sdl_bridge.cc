@@ -2825,6 +2825,7 @@ static Uint64 arc_frame_last = 0;
 #define ARC_REC_MAX 4096
 static struct {
     int ring, n;
+    double base; // the script position (ticks) when the record began: the record is relative to it
     Uint64 t0;
     float ms[ARC_REC_MAX], shown[ARC_REC_MAX], script[ARC_REC_MAX];
 } arc_rec;
@@ -2887,8 +2888,8 @@ static void arc_frame_tick(void) {
         }
         int i = arc_rec.n++;
         arc_rec.ms[i] = (float)((double)(now - arc_rec.t0) * 1000.0 / (double)SDL_GetPerformanceFrequency());
-        arc_rec.shown[i] = (float)(arc_shown[arc_rec.ring] * ARC_TICKS_PER_TURN);
-        arc_rec.script[i] = (float)(arc_turns[arc_rec.ring] * ARC_TICKS_PER_TURN);
+        arc_rec.shown[i] = (float)(arc_shown[arc_rec.ring] * ARC_TICKS_PER_TURN - arc_rec.base);
+        arc_rec.script[i] = (float)(arc_turns[arc_rec.ring] * ARC_TICKS_PER_TURN - arc_rec.base);
     }
     arc_redraw();
     if (!moving) {
@@ -3439,9 +3440,10 @@ static int arc_test(int what, int n, int value) {
     case 15: // M65: starts the record of the drawn angle of ring n, one entry per frame
         arc_rec.ring = n;
         arc_rec.n = 0;
+        arc_rec.base = arc_turns[n] * ARC_TICKS_PER_TURN;
         arc_rec_on = true;
         return 1;
-    case 16: { // M65: ends it and writes it to the log: "arc test: rec ring N frames F" and lines "arc test: rec ms shown script;..." (ms from the first frame, drawn ticks, script ticks)
+    case 16: { // M65: ends it and writes it to the log: "arc test: rec ring N frames F" and lines "arc test: rec ms shown script;..." (ms from the first frame, drawn ticks, script ticks; both relative to the script position when the record began)
         arc_rec_on = false;
         fprintf(stderr, "arc test: rec ring %d frames %d\n", arc_rec.ring + 1, arc_rec.n);
         for (int i = 0; i < arc_rec.n; i += 16) {
