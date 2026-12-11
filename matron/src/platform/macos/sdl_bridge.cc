@@ -1289,6 +1289,91 @@ static int title_height(SDL_Window *w) {
     return top;
 }
 
+#ifdef NORNS_LINUX_DESKTOP
+// M66 (docs/port/phase-m66.md): where the owner left the grid and arc windows. one file each in the norns home (grid-window.conf, arc-window.conf; the position only, platform/windows/win_state.h). a window
+// that was never moved keeps the automatic place; a moved one opens there from then on, on a screen (pane_pos.h). a move that the program made itself (the layout, ROT, the first show) is not the owner's:
+// the move events within half a second after our own SDL_SetWindowPosition are ignored
+#include "platform/linux/pane_pos.h"
+typedef struct {
+    ws_t saved;
+    bool loaded;
+    Uint32 ignore_until;
+    int gen;
+} pane_place_t;
+static pane_place_t place_grid, place_arc;
+static pane_place_t *place_of(const pane_t *p) {
+    return p == &grid_pane ? &place_grid : (p == &arc_pane ? &place_arc : NULL);
+}
+static std::string place_path(const pane_t *p) {
+    const char *h = getenv("HOME");
+    return std::string(h != NULL && h[0] != '\0' ? h : ".") + (p == &grid_pane ? "/grid-window.conf" : "/arc-window.conf");
+}
+static void place_load(const pane_t *p) {
+    pane_place_t *pl = place_of(p);
+    if (pl != NULL && !pl->loaded) {
+        pl->loaded = true;
+        ws_load(place_path(p).c_str(), &pl->saved);
+    }
+}
+static int place_screens(pp_screen_t *sc, int max) {
+    int n = SDL_GetNumVideoDisplays();
+    if (n > max) {
+        n = max;
+    }
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        SDL_Rect r;
+        if (SDL_GetDisplayUsableBounds(i, &r) == 0 && r.w > 0 && r.h > 0) {
+            sc[k++] = {r.x, r.y, r.w, r.h};
+        }
+    }
+    return k;
+}
+static void place_set(pane_t *p, int x, int y) {
+    pane_place_t *pl = place_of(p);
+    if (pl != NULL) {
+        pl->ignore_until = SDL_GetTicks() + 500;
+    }
+    SDL_SetWindowPosition(p->window, x, y);
+}
+static Uint32 place_save_timer(Uint32, void *param) {
+    intptr_t v = (intptr_t)param;
+    pane_place_t *pl = (v & 1) ? &place_arc : &place_grid;
+    if ((int)(v >> 1) == pl->gen && pl->saved.has_pos) {
+        ws_save((v & 1) ? place_path(&arc_pane).c_str() : place_path(&grid_pane).c_str(), &pl->saved);
+    }
+    return 0;
+}
+// the window was moved (SDL_WINDOWEVENT_MOVED): by the owner unless we moved it a moment ago
+static void place_moved(pane_t *p, int x, int y, bool force) {
+    pane_place_t *pl = place_of(p);
+    if (pl == NULL || p->window == NULL || (SDL_GetWindowFlags(p->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP))) {
+        return;
+    }
+    if (!force && SDL_GetTicks() < pl->ignore_until) {
+        return;
+    }
+    pl->loaded = true;
+    pl->saved.has_pos = 1;
+    pl->saved.x = x;
+    pl->saved.y = y;
+    pl->gen++;
+    SDL_AddTimer(600, place_save_timer, (void *)(intptr_t)((pl->gen << 1) | (p == &arc_pane ? 1 : 0)));
+}
+// RESET WINDOWS (THEME): the files go, the windows go back to the automatic place
+static void arrange_windows(void);
+static void place_reset(void) {
+    for (pane_t *p : {&grid_pane, &arc_pane}) {
+        pane_place_t *pl = place_of(p);
+        pl->saved = ws_t();
+        pl->loaded = true;
+        pl->gen++;
+        remove(place_path(p).c_str());
+    }
+    arrange_windows();
+}
+#endif
+
 // a first window that does not fit the screen opens smaller
 static void fit_main_window(SDL_Window *w) {
     SDL_Rect u;
@@ -1344,8 +1429,21 @@ static void arrange_windows(void) {
         }
         extras_layout(&usable, &main_rect, title_height(the_window), n, uw, uh, out);
         for (int i = 0; i < n; i++) {
+            int ox = out[i].x, oy = out[i].y;
+            pane_place_t *pl = place_of(open[i]);
+            if (pl != NULL) {
+                place_load(open[i]);
+                if (pl->saved.has_pos) {
+                    // M66: the place the owner left it in wins; on a screen
+                    pp_screen_t sc[8];
+                    int ns = place_screens(sc, 8);
+                    ox = pl->saved.x;
+                    oy = pl->saved.y;
+                    pp_fit(&ox, &oy, out[i].w, out[i].h, title_height(the_window), sc, ns);
+                }
+            }
             SDL_SetWindowSize(open[i]->window, out[i].w, out[i].h);
-            SDL_SetWindowPosition(open[i]->window, out[i].x, out[i].y);
+            place_set(open[i], ox, oy);
             SDL_RaiseWindow(open[i]->window);
         }
         return;
@@ -1772,7 +1870,11 @@ static void grid_rotate(void) {
             if (wy < u.y + top) {
                 wy = u.y + top;
             }
+#ifdef NORNS_LINUX_DESKTOP
+            place_set(&grid_pane, wx, wy); // (not a move of the owner's: the saved place stays)
+#else
             SDL_SetWindowPosition(grid_pane.window, wx, wy);
+#endif
         }
     }
     grid_redraw();
@@ -2508,7 +2610,7 @@ static void arc_rotate(void) {
             if (wy < u.y + top) {
                 wy = u.y + top;
             }
-            SDL_SetWindowPosition(arc_pane.window, wx, wy);
+            place_set(&arc_pane, wx, wy); // (M66: not a move of the owner's: the saved place stays)
         }
     }
     arc_redraw();
@@ -2916,6 +3018,72 @@ void sdl_bridge_grid_look(int lr, int lg, int lb, int pr, int pg, int pb) {
     __atomic_store_n(&grid_look_plate, ((unsigned)(pr & 255) << 16) | ((unsigned)(pg & 255) << 8) | (unsigned)(pb & 255), __ATOMIC_RELEASE);
     grid_changed(NULL);
 }
+// M66: RESET WINDOWS (THEME), any thread: the grid and arc windows go back to the automatic place
+void sdl_bridge_windows_reset(void) {
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_WINDOWS_RESET, 0, 0);
+}
+// M66, CI only (VERDANDI_TEST_HOOKS=1), main thread. op 1 / 2: the owner drags the grid / arc window to x, y (the move is made and noted as the owner's); op 3: one line "pane report N: ..." with where the windows are
+// and what is saved (in norns.log and in pane_report.log); op 4 / 5: the grid / arc window is closed or opened as its toggle does (the CI has no mouse for the window's own button)
+static void pane_test(int op, int x, int y, int token) {
+    pane_t *panes[2] = {&grid_pane, &arc_pane};
+    if ((op == 1 || op == 2) && panes[op - 1]->window != NULL) {
+        SDL_SetWindowPosition(panes[op - 1]->window, x, y);
+        place_moved(panes[op - 1], x, y, true);
+        return;
+    }
+    if (op == 4 || op == 5) {
+        if (op == 4) {
+            toggle_grid();
+        } else {
+            toggle_arc();
+        }
+        return;
+    }
+    if (op != 3) {
+        return;
+    }
+    char line[400];
+    int n = snprintf(line, sizeof line, "pane report %d:", token);
+    for (int i = 0; i < 2; i++) {
+        pane_t *p = panes[i];
+        pane_place_t *pl = place_of(p);
+        place_load(p);
+        const char *name = i == 0 ? "grid" : "arc";
+        if (p->window != NULL) {
+            int wx = 0, wy = 0, ww = 0, wh = 0;
+            SDL_GetWindowPosition(p->window, &wx, &wy);
+            SDL_GetWindowSize(p->window, &ww, &wh);
+            n += snprintf(line + n, sizeof line - n, " %s=%d,%d,%dx%d", name, wx, wy, ww, wh);
+        } else {
+            n += snprintf(line + n, sizeof line - n, " %s=-", name);
+        }
+        if (pl->saved.has_pos) {
+            n += snprintf(line + n, sizeof line - n, " %s_saved=%d,%d", name, pl->saved.x, pl->saved.y);
+        } else {
+            n += snprintf(line + n, sizeof line - n, " %s_saved=-", name);
+        }
+    }
+    fprintf(stderr, "%s\n", line);
+    fflush(stderr);
+    const char *home = getenv("HOME");
+    if (home != NULL) {
+        std::string path = std::string(home) + "/pane_report.log";
+        FILE *f = fopen(path.c_str(), "a");
+        if (f != NULL) {
+            fprintf(f, "%s\n", line);
+            fclose(f);
+        }
+    }
+}
+int sdl_bridge_pane_test(int op, int x, int y, int token) {
+    const char *e = getenv("VERDANDI_TEST_HOOKS");
+    if (e == NULL || strcmp(e, "1") != 0 || the_window == NULL || show_event_type == (Uint32)-1) {
+        return 0;
+    }
+    // one int each way: n = op * 2^24 + token (0 to 2^24 - 1); value = (x + 32768) * 65536 + y + 32768
+    sdl_bridge_show_control(SDL_BRIDGE_SHOW_PANE_TEST, (op << 24) | (token & 0xFFFFFF), (int)((((unsigned)(x + 32768) & 0xFFFF) << 16) | ((unsigned)(y + 32768) & 0xFFFF)));
+    return 1;
+}
 void sdl_bridge_arc_trail_config(int step, int tau_us) {
     __atomic_store_n(&arc_trail_tau_us, tau_us < 0 ? 0 : tau_us, __ATOMIC_RELEASE);
     __atomic_store_n(&arc_trail_step, step < 0 ? 0 : (step >= ARC_TRAIL_STEPS ? ARC_TRAIL_STEPS - 1 : step), __ATOMIC_RELEASE);
@@ -2931,6 +3099,10 @@ int sdl_bridge_arc_key(int) {
 }
 void sdl_bridge_arc_look(int, int, int, int, int, int) {}
 void sdl_bridge_grid_look(int, int, int, int, int, int) {}
+void sdl_bridge_windows_reset(void) {}
+int sdl_bridge_pane_test(int, int, int, int) {
+    return 0;
+}
 int sdl_bridge_arc_touch(int, int) {
     return 0;
 }
@@ -5258,6 +5430,14 @@ static void handle_show(int kind, int n, int value) {
         window_test(n);
         return;
     }
+    if (kind == SDL_BRIDGE_SHOW_WINDOWS_RESET) {
+        place_reset();
+        return;
+    }
+    if (kind == SDL_BRIDGE_SHOW_PANE_TEST) {
+        pane_test(n >> 24, (int)(((unsigned)value >> 16) & 0xFFFF) - 32768, (int)((unsigned)value & 0xFFFF) - 32768, n & 0xFFFFFF);
+        return;
+    }
 #endif
 #ifdef NORNS_WINDOWS
     if (kind == SDL_BRIDGE_SHOW_ARC_TEST) {
@@ -5795,6 +5975,10 @@ void sdl_bridge_run(void) {
                 } else if (e == SDL_WINDOWEVENT_FOCUS_LOST) {
                     grid_focus_lost();
 #endif
+#ifdef NORNS_LINUX_DESKTOP
+                } else if (e == SDL_WINDOWEVENT_MOVED) {
+                    place_moved(&grid_pane, ev.window.data1, ev.window.data2, false);
+#endif
                 } else if (repaint) {
                     grid_redraw();
                 }
@@ -5803,6 +5987,10 @@ void sdl_bridge_run(void) {
             if (is_pane(&arc_pane, id)) {
                 if (e == SDL_WINDOWEVENT_CLOSE) {
                     toggle_arc();
+#ifdef NORNS_LINUX_DESKTOP
+                } else if (e == SDL_WINDOWEVENT_MOVED) {
+                    place_moved(&arc_pane, ev.window.data1, ev.window.data2, false);
+#endif
                 } else if (repaint) {
                     arc_redraw();
                 }

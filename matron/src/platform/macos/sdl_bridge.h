@@ -39,6 +39,8 @@ extern void sdl_bridge_destroy_window(SDL_Window *window);
 #endif
 #ifdef NORNS_LINUX_DESKTOP
 #define SDL_BRIDGE_SHOW_PIN_REPORT 15 // CI only: n = a number to find the line again (Windows and Linux)
+#define SDL_BRIDGE_SHOW_WINDOWS_RESET 21 // M66 (Linux and Windows): the grid and arc windows go back to the automatic place (THEME > RESET WINDOWS)
+#define SDL_BRIDGE_SHOW_PANE_TEST 22 // M66, CI only: n = op * 2^24 + token, value = packed x, y (see pane_test in sdl_bridge.cc)
 #define SDL_BRIDGE_SHOW_WINDOW_TEST 16 // CI only: n = what to do to the main window (minimize, hide, restore, cover; see window_test in sdl_bridge.cc)
 #endif
 #ifdef NORNS_WINDOWS
@@ -137,6 +139,10 @@ extern int sdl_bridge_arc_touch(int n, int down);
 extern void sdl_bridge_arc_look(int led_r, int led_g, int led_b, int box_r, int box_g, int box_b);
 // M66: GRID LEDS and GRID (Linux and Windows; the Mac does nothing)
 extern void sdl_bridge_grid_look(int led_r, int led_g, int led_b, int plate_r, int plate_g, int plate_b);
+// M66: RESET WINDOWS (Linux and Windows; the Mac does nothing): the grid and arc windows go back to the automatic place
+extern void sdl_bridge_windows_reset(void);
+// M66, CI only (VERDANDI_TEST_HOOKS=1): op 1 / 2 the owner drags the grid / arc window to x, y; 3 report (token); 4 / 5 toggle the grid / arc window. 1 if sent
+extern int sdl_bridge_pane_test(int op, int x, int y, int token);
 // any thread: a text entry is open (1) or not (0): the arc window takes no key while it is
 extern void sdl_bridge_arc_keys_block(int blocked);
 // any thread, does not block: a MIDI action (MIDI MAP, docs/port/midi-actions-plan.md): the name is one of the 14 of window_actions.h; 1 if it was handed to the window, 0 for any other name

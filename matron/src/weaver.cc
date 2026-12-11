@@ -449,6 +449,8 @@ static int _arc_key(lua_State *l);
 static int _arc_touch(lua_State *l);
 static int _arc_look(lua_State *l);
 static int _grid_look(lua_State *l);
+static int _windows_reset(lua_State *l);
+static int _pane_test(lua_State *l);
 static int _arc_keys_block(lua_State *l);
 static int _midimap_show(lua_State *l);
 static int _window_action(lua_State *l);
@@ -902,6 +904,8 @@ void w_init(void) {
     lua_register_norns("arc_trail_config", &_arc_trail_config); // M58: ARC TRAIL, the trailing wheel of the arc window
     lua_register_norns("arc_look", &_arc_look); // M59: ARC LEDS and ARC BOX
     lua_register_norns("grid_look", &_grid_look); // M66: GRID LEDS and GRID
+    lua_register_norns("windows_reset", &_windows_reset); // M66: THEME > RESET WINDOWS
+    lua_register_norns("pane_test", &_pane_test); // M66, CI only (VERDANDI_TEST_HOOKS=1)
     lua_register_norns("arc_keys_block", &_arc_keys_block);
     lua_register_norns("midimap_show", &_midimap_show);
     lua_register_norns("window_action", &_window_action);
@@ -4751,6 +4755,28 @@ int _grid_look(lua_State *l) {
     sdl_bridge_grid_look((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), (int)luaL_checkinteger(l, 4), (int)luaL_checkinteger(l, 5),
                          (int)luaL_checkinteger(l, 6));
     return 0;
+}
+
+/***
+ * Linux and Windows desktop (M66): THEME > RESET WINDOWS: the virtual grid and arc windows forget where the owner left them and go back to the automatic place
+ * @function windows_reset
+ */
+int _windows_reset(lua_State *l) {
+    (void)l;
+    sdl_bridge_windows_reset();
+    return 0;
+}
+
+/***
+ * CI only (VERDANDI_TEST_HOOKS=1): the owner's move of the grid (op 1) or arc (op 2) window to x, y; op 3 writes the line "pane report N: ..." (token N) to norns.log; op 4 / 5 toggle the grid / arc window
+ * @function pane_test
+ * @tparam integer op
+ * @tparam integer x, y, token
+ * @treturn boolean sent
+ */
+int _pane_test(lua_State *l) {
+    lua_pushboolean(l, sdl_bridge_pane_test((int)luaL_checkinteger(l, 1), (int)luaL_optinteger(l, 2, 0), (int)luaL_optinteger(l, 3, 0), (int)luaL_optinteger(l, 4, 0)) != 0);
+    return 1;
 }
 
 /***

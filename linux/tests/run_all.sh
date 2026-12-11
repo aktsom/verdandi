@@ -458,6 +458,8 @@ cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -DHAVE_VARIANT -I $SKM -I $LNM
 run "c:MIDI MAP hit test (K1-K3 and E1-E3 are hit alike in every style and pixel look, row shown or hidden, muted or not, three sizes)" "$T/mmhit"
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/extras_layout_test.c matron/src/platform/linux/extras_layout.c -lm -o "$T/xlt" 2> "$T/xlt.err" || cat "$T/xlt.err"
 run "c:extras layout (the grid, arc and keys windows go round the norns window, which is never moved or resized; on screen, clear of it and of each other, three screens, no room, an offset display)" "$T/xlt"
+cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/pane_pos_test.c matron/src/platform/linux/pane_pos.c -o "$T/ppt" 2> "$T/ppt.err" || cat "$T/ppt.err"
+run "c:M66 saved window places (a place that no screen shows moves back onto a screen, a visible one stays, a second monitor that is gone, bigger than the screen)" "$T/ppt"
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux $(pkg-config --cflags sdl2) linux/tests/arc_keys_c_test.c matron/src/platform/linux/arc_keys.c -o "$T/akc" 2> "$T/akc.err" || cat "$T/akc.err"
 cc -std=gnu11 -Wall -Wextra -I matron/src/platform/linux linux/tests/arc_input_test.c -o "$T/aic" -lm 2> "$T/aic.err" || cat "$T/aic.err"
 run "c:virtual arc mouse numbers (up and down drag: 12 ticks a unit, a lap in 85, Shift, Ctrl, outside the window; wheel notch 2 ticks, a full turn of the pointer 256 ticks, Shift a quarter, Super four times, flipped wheel, the angle past the edge, fractions carried, the sum exact; same code on Linux and Windows)" "$T/aic"
@@ -2006,6 +2008,39 @@ PY
 
     # the left-button drag in the real arc window with real mouse events (xdotool), Windows 0.10.5 (docs/port/phase-m14.md): ARC DRAG up and down (up clockwise, 12 ticks a pixel, a lap of 1024 in 85 pixels; Shift is not here, see probe_arc_drag.lua),
     # round the ring, the drag goes on outside the window until the button is let go, nothing turns after the release, ring 3 only turns ring 3, the right button and the wheel as before, the window never moves
+    # M66 (docs/port/phase-m66.md): the places of the grid and arc windows in the real program: saved per window when the owner moves it, put back when it is closed and opened, moved back onto the screen when it was
+    # left far off every screen, kept over a restart, RESET WINDOWS deletes the files and the windows go back to the automatic places (the move is made by the CI hook _norns.pane_test: xdotool under Xvfb has no window manager to drag with)
+    window_pos_scenario() {
+        WH="$(mktemp -d)"
+        ln -s "$REPO" "$WH/norns"
+        mkdir -p "$WH/dust/code/probe"
+        cp "$REPO/linux/tests/scripts/window_probe.lua" "$WH/dust/code/probe/"
+        export VERDANDI_TEST_HOOKS=1
+        NORNS_HOME="$WH" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_window_pos.lua" "$T/window-pos.log" > /dev/null 2>&1
+        cp "$WH/pane_report.log" "$T/pane1.log" 2> /dev/null
+        NORNS_HOME="$WH" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_window_pos2.lua" "$T/window-pos2.log" > /dev/null 2>&1
+        unset VERDANDI_TEST_HOOKS
+        rep() { grep -a "pane report $1:" "$WH/pane_report.log" | tail -1; }
+        fld() { rep "$1" | sed -n "s/.* $2=\([^ ]*\).*/\1/p"; }
+        pos_ok() {
+            local bad=0
+            chk() { eval "$2" > /dev/null 2>&1 || { echo "missing: $1 (got: $(eval "${3:-true}"))"; bad=1; }; }
+            chk "the probe ran" 'grep -q "PROBE pos done" "$T/window-pos.log" && grep -q "PROBE pos2 done" "$T/window-pos2.log"' 'tail -3 "$T/window-pos.log"'
+            chk "both windows opened on the automatic places, nothing saved" '[ "$(fld 1 grid_saved)" = "-" ] && [ "$(fld 1 arc_saved)" = "-" ] && [ "$(fld 1 grid)" != "-" ] && [ "$(fld 1 arc)" != "-" ]' 'rep 1'
+            chk "the owner moves the windows: each place is saved" '[ "$(fld 2 grid_saved)" = "211,143" ] && [ "$(fld 2 arc_saved)" = "433,301" ]' 'rep 2'
+            chk "each window has its own file with its place" 'grep -q "^x=211" "$WH/probe.marks.gridconf" && grep -q "^y=143" "$WH/probe.marks.gridconf" && grep -q "^x=433" "$WH/probe.marks.arcconf" && grep -q "^y=301" "$WH/probe.marks.arcconf"' 'cat "$WH/probe.marks.gridconf" "$WH/probe.marks.arcconf"'
+            chk "closed and opened again: they open where they were left" '[ "$(fld 3 grid | cut -d, -f1,2)" = "211,143" ] && [ "$(fld 3 arc | cut -d, -f1,2)" = "433,301" ]' 'rep 3'
+            chk "a place far off every screen (20000, 15000): the window opens on the screen" '[ "$(fld 4 grid | cut -d, -f1)" -lt 1280 ] && [ "$(fld 4 grid | cut -d, -f2)" -lt 800 ] && [ "$(fld 4 grid | cut -d, -f1)" -ge 0 ]' 'rep 4'
+            chk "the file keeps what the owner left" 'grep -q "^x=20000" "$WH/probe.marks.gridconf_far"' 'cat "$WH/probe.marks.gridconf_far"'
+            chk "after a restart the arc window opens where it was left and the grid window is on the screen" '[ "$(fld 11 arc | cut -d, -f1,2)" = "433,301" ] && [ "$(fld 11 grid | cut -d, -f1)" -lt 1280 ]' 'rep 11'
+            chk "RESET WINDOWS: nothing saved, no files, the windows are not where the owner left the arc" '[ "$(fld 12 grid_saved)" = "-" ] && [ "$(fld 12 arc_saved)" = "-" ] && [ "$(cat "$WH/probe.marks.confcount")" = "0" ] && [ "$(fld 12 arc | cut -d, -f1,2)" != "433,301" ]' 'rep 12; cat "$WH/probe.marks.confcount"'
+            return "$bad"
+        }
+        run "window:M66 window places (saved per window, put back, off-screen moved back, kept over a restart, RESET WINDOWS)" pos_ok
+        rm -rf "$WH"
+    }
+    window_pos_scenario
+
     arc_drag_scenario() {
         DH="$(mktemp -d)"
         ln -s "$REPO" "$DH/norns"

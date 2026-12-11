@@ -888,6 +888,40 @@ chk_vgrid() {
     if ls "$out/logs/crash"/* > /dev/null 2>&1; then echo "NOT FOUND: a clean run (crash reports exist):"; ls -l "$out/logs/crash"; bad=1; else echo "found: no crash report"; fi
     return "$bad"
 }
+# M66 (windows/ci/maiden_probe.py, VERDANDI_PROBE=m66, docs/port/phase-m66.md): the four look colours of the grid and arc windows (rows, defaults, pictures, ui.conf, presets) and the places of the two windows (saved per window,
+# put back, moved onto a screen, kept at a new size and at ROT, RESET WINDOWS). the program runs with VERDANDI_TEST_HOOKS=1 and a script that lights the grid's diagonal
+run_m66_probe() {
+    local H="$WORK/user home m66" out="$M0_OUT/m66"
+    rm -rf "$H" "$out"; mkdir -p "$out"
+    seed_home "$H"
+    mkdir -p "$H/dust/code/vgridprobe"
+    cp "$HERE/vgridprobe.lua" "$H/dust/code/vgridprobe/vgridprobe.lua"
+    VERDANDI_PROBE=m66 "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
+    local probe_pid=$!
+    export VERDANDI_TEST_HOOKS=1
+    if command -v timeout > /dev/null 2>&1; then
+        timeout -k 10 700 "$APP/Verdandi$EXE" --headless --exit-after=540 --home="$(native "$H")"
+    else
+        "$APP/Verdandi$EXE" --headless --exit-after=540 --home="$(native "$H")"
+    fi
+    local rc=$?
+    unset VERDANDI_TEST_HOOKS
+    echo "$rc" > "$out/exit_code.txt"
+    wait "$probe_pid" 2> /dev/null
+    if command -v taskkill > /dev/null 2>&1; then taskkill //F //IM norns.exe //IM sclang.exe //IM scsynth.exe > /dev/null 2>&1 || true; fi
+    cp -r "$H/logs" "$out/logs" 2> /dev/null || true
+    cp "$H"/grid_window_*.png "$H"/arc_window_*.png "$H"/pane_report.log "$H"/ui.conf "$out/" 2> /dev/null || true
+    return 0
+}
+chk_m66() {
+    local bad=0 out="$M0_OUT/m66" p
+    cat "$out/probe.txt" 2> /dev/null
+    for p in m66-up m66-rows m66-defaults m66-screen-rows m66-script m66-auto m66-grid-default m66-arc-default m66-grid-live m66-arc-live m66-ui-conf m66-preset-file m66-preset-default-again m66-preset-load m66-old-preset m66-pos-saved m66-pos-restored m66-pos-size m66-pos-offscreen m66-reset m66-pos-rot; do
+        has "$out/probe.txt" "PROBE $p ok" "the M66 check '$p'" || bad=1
+    done
+    if ls "$out/logs/crash"/* > /dev/null 2>&1; then echo "NOT FOUND: a clean run (crash reports exist):"; ls -l "$out/logs/crash"; bad=1; else echo "found: no crash report"; fi
+    return "$bad"
+}
 # M15: cheat codes 2 on the owner's route (windows/ci/maiden_probe.py, VERDANDI_PROBE=cc2, docs/port/phase-m15.md): maiden installs cheat_codes_2 (with its git submodule lib/nb) and nb, util.file_exists is true for folders,
 # the old check (io.open only) reproduces the owner's failure (the script's own fail_state-nb screen is loaded inside the load, then "MISSING INCLUDE: lib/cc_pattern_time"), the real one loads the script,
 # and maiden.log says what the install did. needs the network (the catalog and GitHub): without it the check says SKIP
@@ -1507,6 +1541,8 @@ if [ "${SMOKE_PART:-all}" != asio ]; then
     m0_run m13-check-arc chk_arc
     m0_run m50-run-vgrid-probe run_vgrid_probe
     m0_run m50-check-vgrid chk_vgrid
+    m0_run m66-run-look-probe run_m66_probe
+    m0_run m66-check-look chk_m66
     m0_run m57-run-share-probe run_share_probe
     m0_run m57-check-share chk_share
     m0_run m16-run-pin-probe run_pin_probe

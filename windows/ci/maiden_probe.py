@@ -1518,6 +1518,221 @@ if os.environ.get("VERDANDI_PROBE") == "vgrid":
         result("vgrid-error", False, "%s" % e)
     sys.exit(0)
 
+# VERDANDI_PROBE=m66 (M66, docs/port/phase-m66.md): the four look colours (GRID LEDS, GRID, ARC LEDS, ARC) and the places of the grid and arc windows, in the real program (VERDANDI_TEST_HOOKS=1): the rows of the THEME page, the
+# defaults, the pictures of both windows with the default colours and with new ones (read back from the saved PNG), ui.conf, a preset that carries the four colours, an old preset that does not, the place of each window
+# saved when the owner moves it (the hook _norns.pane_test), put back when the window is closed and opened, moved back onto a screen when it was left far off every screen, kept when the size or ROT changes, and RESET WINDOWS.
+# the results are 'PROBE m66-... ok|FAIL' lines
+if os.environ.get("VERDANDI_PROBE") == "m66":
+    import struct, zlib
+    def run(line, want, seconds=30):
+        return repl(5555, line, want, seconds)
+    def read_png(path):
+        with open(path, "rb") as f:
+            data = f.read()
+        pos, idat, w, h, ctype = 8, b"", 0, 0, 6
+        while pos < len(data):
+            n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+            body = data[pos + 8:pos + 8 + n]
+            if kind == b"IHDR":
+                w, h, depth, ctype = struct.unpack(">IIBB", body[:10])
+            elif kind == b"IDAT":
+                idat += body
+            pos += 12 + n
+        bpp = 4 if ctype == 6 else 3
+        raw = zlib.decompress(idat)
+        stride = w * bpp
+        rows, prev = [], bytearray(stride)
+        i = 0
+        for _ in range(h):
+            ft = raw[i]; line = bytearray(raw[i + 1:i + 1 + stride]); i += 1 + stride
+            for x in range(stride):
+                a = line[x - bpp] if x >= bpp else 0
+                b = prev[x]
+                c = prev[x - bpp] if x >= bpp else 0
+                if ft == 1: line[x] = (line[x] + a) & 255
+                elif ft == 2: line[x] = (line[x] + b) & 255
+                elif ft == 3: line[x] = (line[x] + ((a + b) >> 1)) & 255
+                elif ft == 4:
+                    p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    line[x] = (line[x] + pr) & 255
+            rows.append(line); prev = line
+        return w, h, rows, bpp
+    def pixel(png, fx, fy):
+        """the colour (r, g, b) at the fraction fx, fy of the picture; the picture is BGRA (cairo) or RGB"""
+        w, h, rows, bpp = png
+        x = min(w - 1, max(0, int(fx * w))); y = min(h - 1, max(0, int(fy * h)))
+        p = rows[y][x * bpp:x * bpp + bpp]
+        return (p[2], p[1], p[0]) if bpp == 4 else (p[0], p[1], p[2])
+    def near(c, want, tol):
+        return all(abs(a - b) <= tol for a, b in zip(c, want))
+    def hexc(s):
+        return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+    def grid_png(n):
+        run("print('VT_S ' .. tostring(_norns.grid_test(4, 0, 0, %d)))\n" % n, "VT_S", 10)
+        return read_png(os.path.join(HOME, "grid_window_%d.png" % n))
+    def arc_png(n):
+        run("print('VT_S ' .. tostring(_norns.arc_test(4, 1, %d)))\n" % n, "VT_S", 10)
+        return read_png(os.path.join(HOME, "arc_window_%d.png" % n))
+    # (the grid: 16 x 8 is 780 x 478 units; key (1,1) is lit by the script's diagonal and centred at 60, 60; the plate's strip left of the keys at x 31, its middle at y 214.
+    # the arc: 688 x 240 units; the box's strip left of ring 1 at x 16, y 104)
+    def grid_at(png, ux, uy):
+        w, h = png[0], png[1]
+        s = min(w / 780.0, h / 478.0); ox, oy = (w - 780 * s) / 2, (h - 478 * s) / 2
+        return pixel(png, (ox + ux * s) / w, (oy + uy * s) / h)
+    def arc_at(png, ux, uy):
+        w, h = png[0], png[1]
+        s = min(w / 688.0, h / 240.0); ox, oy = (w - 688 * s) / 2, (h - 240 * s) / 2
+        return pixel(png, (ox + ux * s) / w, (oy + uy * s) / h)
+    def report(tok):
+        run("print('VT_PR ' .. tostring(_norns.pane_test(3, 0, 0, %d)))\n" % tok, "VT_PR", 10)
+        time.sleep(1.2)
+        try:
+            txt = open(os.path.join(HOME, "pane_report.log"), errors="replace").read()
+        except Exception:
+            txt = ""
+        found = re.findall(r"pane report %d: (.*)" % tok, txt)
+        out = {}
+        if found:
+            for name, a in re.findall(r"(\w+)=(\S+)", found[-1]):
+                m = re.match(r"(-?\d+),(-?\d+),(\d+)x(\d+)$", a)
+                if m: out[name] = tuple(int(v) for v in m.groups())
+                else:
+                    m = re.match(r"(-?\d+),(-?\d+)$", a)
+                    out[name] = tuple(int(v) for v in m.groups()) if m else None
+        return out
+    def conf(name):
+        try:
+            t = open(os.path.join(HOME, name), errors="replace").read()
+        except Exception:
+            return None
+        m = re.search(r"x=(-?\d+)", t); n = re.search(r"y=(-?\d+)", t)
+        return (int(m.group(1)), int(n.group(1))) if m and n else "?"
+    def toggle(which):
+        run("print('VT_T ' .. tostring(_norns.window_action('%s')))\n" % which, "VT_T", 10)
+        time.sleep(2.5)
+    try:
+        up = False
+        for _ in range(100):
+            try:
+                ok, _t = run("print('VT_UP ' .. tostring(norns.state.name))\n", "VT_UP", 8)
+                if ok: up = True; break
+            except Exception:
+                pass
+            time.sleep(2)
+        result("m66-up", up, "norns answers")
+        time.sleep(3)
+        # the rows of the THEME page and the defaults
+        ok, tail = run("print('VT_ROWS ' .. table.concat(require('core/menu/box').rows(), ','))\n", "VT_ROWS", 10)
+        want = "GRID LEDS,GRID,ARC LEDS,ARC,STYLE,PIXEL LOOK,PRESET,NORNS,KEYS,ENCODERS,BUTTONS,FONT,SAVE,RESET WINDOWS"
+        result("m66-rows", ok and ("VT_ROWS " + want) in tail, "the THEME rows: " + tail.strip()[-110:])
+        ok, tail = run("local u = require('core/ui_settings') print('VT_DEF ' .. u.state.grid_leds .. ' ' .. u.state.grid_box .. ' ' .. u.state.arc_leds .. ' ' .. u.state.arc_box)\n", "VT_DEF", 10)
+        result("m66-defaults", ok and "VT_DEF FFC21A DEDFE1 FF7FB0 17121C" in tail, "the defaults (GRID LEDS, GRID, ARC LEDS, ARC): " + tail.strip()[-40:])
+        ok, tail = run("local u = require('core/menu/ui') print('VT_SCR ' .. table.concat(u.rows(), ','))\n", "VT_SCR", 10)
+        result("m66-screen-rows", ok and "ARC" not in tail.split("VT_SCR")[-1], "the SCREEN page has no arc rows: " + tail.strip()[-70:])
+        # both windows and the script that lights the grid's diagonal
+        run("print('VT_O1 ' .. tostring(_norns.window_action('grid')))\n", "VT_O1 true", 20)
+        run("print('VT_O2 ' .. tostring(_norns.window_action('arc')))\n", "VT_O2 true", 20)
+        time.sleep(3)
+        run("norns.script.load('/home/we/dust/code/vgridprobe/vgridprobe.lua') print('VT_LOAD sent')\n", "VT_LOAD sent", 20)
+        ready = False
+        for _ in range(30):
+            ok, tail = run("print('VT_READY ' .. tostring(GP and GP.ready))\n", "VT_READY", 8)
+            if ok and "VT_READY true" in tail:
+                ready = True; break
+            time.sleep(1)
+        time.sleep(2)
+        result("m66-script", ready, "the script found the virtual grid")
+        # the automatic places: nothing saved yet, no files
+        r1 = report(1)
+        result("m66-auto", r1.get("grid") is not None and r1.get("arc") is not None and r1.get("grid_saved") is None and r1.get("arc_saved") is None and conf("grid-window.conf") is None and conf("arc-window.conf") is None,
+               "both windows open on the automatic places, nothing saved, no files: %r" % r1)
+        # the pictures with the default colours
+        g0 = grid_png(61); a0 = arc_png(61)
+        pl, key = grid_at(g0, 31, 214), grid_at(g0, 60, 60)
+        result("m66-grid-default", near(pl, hexc("DEDFE1"), 4) and key[0] >= 230 and key[1] >= 200 and key[2] <= 180, "the default grid: plate %r (wanted about #DEDFE1), lit key %r (amber)" % (pl, key))
+        bx = arc_at(a0, 16, 104)
+        result("m66-arc-default", near(bx, hexc("17121C"), 4), "the default arc box %r (wanted about #17121C)" % (bx,))
+        # a new colour for each: live in the pictures, saved in ui.conf
+        run("local u = require('core/ui_settings') u.set_look('grid_leds', '00FF40') u.set_look('grid_box', '3050A0') u.set_look('arc_leds', 'FFFF00') u.set_look('arc_box', '204060') print('VT_SET sent')\n", "VT_SET sent", 10)
+        time.sleep(2)
+        g1 = grid_png(62); a1 = arc_png(62)
+        pl, key = grid_at(g1, 31, 214), grid_at(g1, 60, 60)
+        result("m66-grid-live", near(pl, hexc("3050A0"), 4) and key[1] >= 200 and key[0] <= 60, "GRID #3050A0 and GRID LEDS #00FF40 applied at once: plate %r, lit key %r (green)" % (pl, key))
+        bx = arc_at(a1, 16, 104)
+        result("m66-arc-live", near(bx, hexc("204060"), 4), "ARC #204060 applied at once: box %r" % (bx,))
+        try:
+            ui_conf = open(os.path.join(HOME, "ui.conf"), errors="replace").read()
+        except Exception:
+            ui_conf = ""
+        result("m66-ui-conf", all(s in ui_conf for s in ("grid_leds=00FF40", "grid_box=3050A0", "arc_leds=FFFF00", "arc_box=204060")), "ui.conf has the four colours: %r" % ui_conf[-120:])
+        # a preset carries them; a colour changed after it is given back by choosing it
+        run("local b = require('core/box_settings') print('VT_SAVE ' .. tostring(b.save_look('m66probe')))\n", "VT_SAVE true", 10)
+        pf = ""
+        try:
+            pf = open(os.path.join(HOME, "box-presets", "m66probe.box"), errors="replace").read()
+        except Exception:
+            pass
+        result("m66-preset-file", all(s in pf for s in ("grid_leds=00FF40", "grid_box=3050A0", "arc_leds=FFFF00", "arc_box=204060")), "the saved look has the four colours: %r" % pf[-130:])
+        run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') u.set_look('grid_box', 'DEDFE1') u.set_look('arc_leds', 'FF7FB0') u.set_look('arc_box', '17121C') print('VT_BACK sent')\n", "VT_BACK sent", 10)
+        time.sleep(2)
+        g2 = grid_png(63)
+        result("m66-preset-default-again", near(grid_at(g2, 31, 214), hexc("DEDFE1"), 4), "the defaults were put back: plate %r" % (grid_at(g2, 31, 214),))
+        ok, tail = run("local b = require('core/box_settings') local u = require('core/ui_settings') print('VT_SEL ' .. tostring(b.select_look('m66probe')) .. ' ' .. u.state.grid_leds .. ' ' .. u.state.grid_box .. ' ' .. u.state.arc_leds .. ' ' .. u.state.arc_box .. ' ' .. b.label())\n", "VT_SEL", 10)
+        time.sleep(2)
+        g3 = grid_png(64); a3 = arc_png(64)
+        result("m66-preset-load", ok and "VT_SEL true 00FF40 3050A0 FFFF00 204060 m66probe" in tail and near(grid_at(g3, 31, 214), hexc("3050A0"), 4) and near(arc_at(a3, 16, 104), hexc("204060"), 4), "choosing the look sets the four colours and both windows show them: %s, plate %r" % (tail.strip()[-70:], grid_at(g3, 31, 214)))
+        # an old look (no four colours) loads as before and leaves them as they are
+        run("local f = io.open('/home/we/box-presets/m66old.box', 'w') f:write('verdandi-box=1\\nname=m66old\\nbox=2C2E33\\nkeys=444853\\nencoders=5D6270\\nbuttons=3A3D45\\nfont=E4E6EA\\n') f:close() require('core/box_settings').reload_looks() print('VT_OLD sent')\n", "VT_OLD sent", 10)
+        ok, tail = run("local b = require('core/box_settings') local u = require('core/ui_settings') print('VT_OSEL ' .. tostring(b.select_look('m66old')) .. ' ' .. b.state.colours.box .. ' ' .. u.state.grid_leds .. ' ' .. u.state.grid_box .. ' ' .. u.state.arc_leds .. ' ' .. u.state.arc_box)\n", "VT_OSEL", 10)
+        result("m66-old-preset", ok and "VT_OSEL true 2C2E33 00FF40 3050A0 FFFF00 204060" in tail, "an old look loads and the four colours stay: " + tail.strip()[-60:])
+        # back to the defaults for the rest
+        run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') u.set_look('grid_box', 'DEDFE1') u.set_look('arc_leds', 'FF7FB0') u.set_look('arc_box', '17121C') require('core/box_settings').select_look('MAC') print('VT_BACK sent')\n", "VT_BACK sent", 10)
+        # ---- the places of the windows
+        run("print('VT_M1 ' .. tostring(_norns.pane_test(1, 211, 143, 0)))\n", "VT_M1", 10)
+        run("print('VT_M2 ' .. tostring(_norns.pane_test(2, 433, 301, 0)))\n", "VT_M2", 10)
+        time.sleep(2)
+        r2 = report(2)
+        result("m66-pos-saved", r2.get("grid_saved") == (211, 143) and r2.get("arc_saved") == (433, 301) and conf("grid-window.conf") == (211, 143) and conf("arc-window.conf") == (433, 301),
+               "each window's place is saved in its own file: grid %r arc %r (%r)" % (conf("grid-window.conf"), conf("arc-window.conf"), r2))
+        # closed and opened again: they open where they were left
+        toggle("grid"); toggle("arc"); toggle("grid"); toggle("arc")
+        r3 = report(3)
+        result("m66-pos-restored", r3.get("grid") is not None and r3["grid"][:2] == (211, 143) and r3.get("arc") is not None and r3["arc"][:2] == (433, 301), "closed and opened again they are where the owner left them: %r" % r3)
+        # the size button: the same top left corner
+        run("print('VT_SZ ' .. tostring(_norns.grid_test(3, 3, 0, 0)))\n", "VT_SZ", 10)
+        time.sleep(3)
+        r4 = report(4)
+        result("m66-pos-size", r4.get("grid") is not None and r4["grid"][:2] == (211, 143) and (r4["grid"][2:] != r3["grid"][2:]), "a new grid size keeps the top left corner: %r then %r" % (r3.get("grid"), r4.get("grid")))
+        run("print('VT_SZ ' .. tostring(_norns.grid_test(3, 2, 0, 0)))\n", "VT_SZ", 10)
+        time.sleep(3)
+        # a place far off every screen: moved back onto a screen when it opens (and the file keeps what the owner left)
+        run("print('VT_M1 ' .. tostring(_norns.pane_test(1, 20000, 15000, 0)))\n", "VT_M1", 10)
+        time.sleep(2)
+        toggle("grid"); toggle("grid")
+        r5 = report(5)
+        g = r5.get("grid")
+        result("m66-pos-offscreen", g is not None and -100 <= g[0] < 8000 and -100 <= g[1] < 8000, "a window left far off every screen opens on one: %r" % (g,))
+        # RESET WINDOWS: the files go and both windows go back to the automatic places
+        run("print('VT_RW ' .. tostring(_norns.windows_reset()))\n", "VT_RW", 10)
+        time.sleep(3)
+        r6 = report(6)
+        result("m66-reset", r6.get("grid_saved") is None and r6.get("arc_saved") is None and conf("grid-window.conf") is None and conf("arc-window.conf") is None and r6.get("grid") is not None and r6["grid"][:2] == r1["grid"][:2] and r6["arc"][:2] == r1["arc"][:2],
+               "RESET WINDOWS: no files, nothing saved, both on the automatic places again: %r (at the start %r)" % (r6, r1))
+        # ROT keeps the top left corner
+        run("print('VT_M2 ' .. tostring(_norns.pane_test(2, 60, 40, 0)))\n", "VT_M2", 10)
+        time.sleep(2)
+        r7 = report(7)
+        run("print('VT_ROT ' .. tostring(_norns.arc_test(10, 1, 0)))\n", "VT_ROT", 10)
+        time.sleep(3)
+        r8 = report(8)
+        result("m66-pos-rot", r7.get("arc") is not None and r8.get("arc") is not None and r8["arc"][:2] == r7["arc"][:2] == (60, 40) and r8["arc"][2:] != r7["arc"][2:], "ROT keeps the top left corner and changes the size: %r then %r" % (r7.get("arc"), r8.get("arc")))
+        run("_norns.arc_test(10, 1, 0) _norns.arc_test(10, 1, 0) _norns.arc_test(10, 1, 0) print('VT_ROT4 sent')\n", "VT_ROT4 sent", 10)
+        time.sleep(3)
+    except Exception as e:
+        result("m66-error", False, "%s" % e)
+    sys.exit(0)
+
 # VERDANDI_PROBE=cc2 (M15, docs/port/phase-m15.md): the owner's route to cheat codes 2, in the real program. maiden installs cheat_codes_2 from the community catalog (the real list, the real repository, with the git submodule
 # lib/nb that the script checks for) and nb by its address; util.file_exists is asked about those folders; cheat codes 2 is loaded with the OLD util.file_exists (io.open only: the owner's failure: its own "something is missing"
 # script is loaded inside the load and the next include fails) and then with the real one (it loads). no network (the catalog does not arrive): 'PROBE cc2-network SKIP', nothing else is asked.

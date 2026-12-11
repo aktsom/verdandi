@@ -1,3 +1,8 @@
+## M66: THEME colours and window places (owner, by hand, Windows and Linux)
+- GRID LEDS and GRID on the virtual grid with colours you like (does the tinted aluminium still look like the grid? the 16 levels, the glow, a held key, the latch ring, the size switch), ARC LEDS and ARC with the new punchier look (unlit LEDs, levels 1 to 15, the lighter core, the glow), a THEME preset saved with the four colours and chosen later, an old preset.
+- The windows: move the grid and arc windows, close and open them, restart the program (they come back where you left them), ROT and the grid sizes (the top left corner stays), a second monitor unplugged (the window comes back on the first), RESET WINDOWS (the last row of THEME).
+- Not measurable here: the look of the colours on your screen, a real drag across two monitors, a monitor unplugged.
+
 ## M65: Push 2 encoder motion fluid like a real arc (owner, by hand, Windows)
 - Easy flick, hard flick, slow turn, a held still finger, number 64, grab and reverse a spinning wheel, and the mouse drag, one at a time (the steps are in the M65 report). Look at the ring while turning (smooth, no steps), at the lift (no cut or seam), and at a grab (it brakes, no snap or bounce). Read the lines `arc trail: let go ...` and `arc trail: touch off ... (ignored)` in `%USERPROFILE%\Verdandi\logs\norns.log` if anything feels wrong, and say the numbers (speed, ms after the last turn).
 - Not measurable here: the display's frame rate and the draw time of the arc window on the owner's PC; if the ring still steps, the follow time and the frame clock are the first things to move (`arc_trail.h`).
