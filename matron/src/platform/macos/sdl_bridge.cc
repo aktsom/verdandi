@@ -1028,6 +1028,9 @@ static void pane_end(pane_t *p, cairo_t *cr) {
     }
 }
 
+#ifdef NORNS_LINUX_DESKTOP
+static void pane_size_note(pane_t *p, int w, int h); // M68: a size the program set is not the owner's
+#endif
 static SDL_Window *pane_open(pane_t *p, const char *title, int uw, int uh) {
     p->uw = uw;
     p->uh = uh;
@@ -1037,6 +1040,7 @@ static SDL_Window *pane_open(pane_t *p, const char *title, int uw, int uh) {
         SDL_SetWindowMinimumSize(p->window, uw / 3, uh / 3);
         set_icon(p->window);
 #ifdef NORNS_LINUX_DESKTOP
+        pane_size_note(p, uw, uh);
         pin_set_window(p->window);
 #endif
         shell_adopt_windows();
@@ -1291,7 +1295,8 @@ static int title_height(SDL_Window *w) {
 
 #ifdef NORNS_LINUX_DESKTOP
 // M66 (docs/port/phase-m66.md): where the owner left the grid and arc windows. one file each in the norns home (grid-window.conf, arc-window.conf; the position only, platform/windows/win_state.h). a window
-// that was never moved keeps the automatic place; a moved one opens there from then on, on a screen (pane_pos.h). a move that the program made itself (the layout, ROT, the first show) is not the owner's:
+// that was never moved keeps the automatic place; a moved one opens there from then on, on a screen (pane_pos.h). M68: the same files also keep the size the owner dragged the window to (w, h and the layout units
+// uw, uh of that shape; pane_pos.h pp_size). a move that the program made itself (the layout, ROT, the first show) is not the owner's:
 // the move events within half a second after our own SDL_SetWindowPosition are ignored
 #include "platform/linux/pane_pos.h"
 typedef struct {
@@ -1301,6 +1306,10 @@ typedef struct {
     bool has_set; // the place the program put the window in last: a move event that reports it is ours, however late it comes
     int set_x, set_y;
     int gen;
+    // M68: the same for the size. a size the program set (the layout, ROT, the first show) is not the owner's: the size events within half a second after our own SDL_SetWindowSize, or one that reports the size we set, are ignored
+    Uint32 size_ignore_until;
+    bool has_set_size;
+    int set_w, set_h;
 } pane_place_t;
 static pane_place_t place_grid, place_arc;
 static pane_place_t *place_of(const pane_t *p) {
@@ -1341,10 +1350,24 @@ static void place_set(pane_t *p, int x, int y) {
     }
     SDL_SetWindowPosition(p->window, x, y);
 }
+static void pane_size_note(pane_t *p, int w, int h) {
+    pane_place_t *pl = place_of(p);
+    if (pl != NULL) {
+        pl->size_ignore_until = SDL_GetTicks() + 500;
+        pl->has_set_size = true;
+        pl->set_w = w;
+        pl->set_h = h;
+    }
+}
+// a size the program sets (not the owner's drag)
+static void pane_set_size(pane_t *p, int w, int h) {
+    pane_size_note(p, w, h);
+    SDL_SetWindowSize(p->window, w, h);
+}
 static Uint32 place_save_timer(Uint32, void *param) {
     intptr_t v = (intptr_t)param;
     pane_place_t *pl = (v & 1) ? &place_arc : &place_grid;
-    if ((int)(v >> 1) == pl->gen && pl->saved.has_pos) {
+    if ((int)(v >> 1) == pl->gen && (pl->saved.has_pos || pl->saved.has_size)) {
         ws_save((v & 1) ? place_path(&arc_pane).c_str() : place_path(&grid_pane).c_str(), &pl->saved);
     }
     return 0;
@@ -1358,24 +1381,67 @@ static void place_moved(pane_t *p, int x, int y, bool force) {
     if (!force && (SDL_GetTicks() < pl->ignore_until || (pl->has_set && x == pl->set_x && y == pl->set_y))) {
         return;
     }
-    pl->loaded = true;
+    place_load(p); // (M68: the size in the file stays when the window is moved)
     pl->saved.has_pos = 1;
     pl->saved.x = x;
     pl->saved.y = y;
     pl->gen++;
     SDL_AddTimer(600, place_save_timer, (void *)(intptr_t)((pl->gen << 1) | (p == &arc_pane ? 1 : 0)));
 }
-// RESET WINDOWS (THEME): the files go, the windows go back to the automatic place
+// M68: the window was resized (SDL_WINDOWEVENT_SIZE_CHANGED): by the owner unless we set the size a moment ago. the size is kept with the layout units of the shape it was made for
+static void place_sized(pane_t *p, int w, int h, bool force) {
+    pane_place_t *pl = place_of(p);
+    if (pl == NULL || p->window == NULL || w <= 0 || h <= 0 || p->uw <= 0 || p->uh <= 0 ||
+        (SDL_GetWindowFlags(p->window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP))) {
+        return;
+    }
+    if (!force && (SDL_GetTicks() < pl->size_ignore_until || (pl->has_set_size && w == pl->set_w && h == pl->set_h))) {
+        return;
+    }
+    place_load(p);
+    if (pl->saved.has_size && pl->saved.has_units && pl->saved.w == w && pl->saved.h == h && pl->saved.uw == p->uw && pl->saved.uh == p->uh) {
+        return;
+    }
+    pl->saved.has_size = 1;
+    pl->saved.w = w;
+    pl->saved.h = h;
+    pl->saved.has_units = 1;
+    pl->saved.uw = p->uw;
+    pl->saved.uh = p->uh;
+    pl->gen++;
+    SDL_AddTimer(600, place_save_timer, (void *)(intptr_t)((pl->gen << 1) | (p == &arc_pane ? 1 : 0)));
+}
+// M68: the scale the owner made the window at (window points per layout unit: the smaller of width and height), from the saved size; false when none is saved. ROT and the key count apply it to the new shape
+static bool pane_owner_scale(pane_t *p, double *k) {
+    pane_place_t *pl = place_of(p);
+    if (pl == NULL) {
+        return false;
+    }
+    place_load(p);
+    if (!pl->saved.has_size || !pl->saved.has_units || pl->saved.uw <= 0 || pl->saved.uh <= 0) {
+        return false;
+    }
+    double kw = (double)pl->saved.w / pl->saved.uw, kh = (double)pl->saved.h / pl->saved.uh;
+    *k = kw < kh ? kw : kh;
+    return true;
+}
+// RESET WINDOWS (THEME): the saved places go, the windows go back to the automatic place
 // M67: RESET WINDOWS clears the places only. the grid and arc windows keep the width and height they have (the owner's own window scale); only their top left corner goes back to the automatic place
+// M68: the remembered size is not a place: it stays in the file (x and y go; no size saved: the file goes)
 static bool place_keep_size = false;
 static void arrange_windows(void);
 static void place_reset(void) {
     for (pane_t *p : {&grid_pane, &arc_pane}) {
         pane_place_t *pl = place_of(p);
-        pl->saved = ws_t();
-        pl->loaded = true;
+        place_load(p);
+        pl->saved.has_pos = 0;
+        pl->saved.x = pl->saved.y = 0;
         pl->gen++;
-        remove(place_path(p).c_str());
+        if (pl->saved.has_size) {
+            ws_save(place_path(p).c_str(), &pl->saved);
+        } else {
+            remove(place_path(p).c_str());
+        }
     }
     place_keep_size = true;
     arrange_windows();
@@ -1438,17 +1504,23 @@ static void arrange_windows(void) {
         }
         extras_layout(&usable, &main_rect, title_height(the_window), n, uw, uh, out);
         for (int i = 0; i < n; i++) {
-            int ox = out[i].x, oy = out[i].y;
+            int ox = out[i].x, oy = out[i].y, ow = out[i].w, oh = out[i].h;
             pane_place_t *pl = place_of(open[i]);
             if (pl != NULL) {
                 place_load(open[i]);
+                pp_screen_t sc[8];
+                int ns = place_screens(sc, 8);
                 if (pl->saved.has_pos) {
-                    // M66: the place the owner left it in wins; on a screen
-                    pp_screen_t sc[8];
-                    int ns = place_screens(sc, 8);
-                    ox = pl->saved.x;
+                    ox = pl->saved.x; // M66: the place the owner left it in wins
                     oy = pl->saved.y;
-                    pp_fit(&ox, &oy, out[i].w, out[i].h, title_height(the_window), sc, ns);
+                }
+                if (pl->saved.has_size && pl->saved.has_units && !place_keep_size) {
+                    // M68: the size the owner made: as it is for the same shape, its scale for another (ROT, the key count), kept on the screen the window opens on
+                    int si = pp_screen_of(ox, oy, sc, ns);
+                    pp_size(pl->saved.w, pl->saved.h, pl->saved.uw, pl->saved.uh, open[i]->uw, open[i]->uh, title_height(the_window), si >= 0 ? &sc[si] : NULL, &ow, &oh);
+                }
+                if (!place_keep_size) {
+                    pp_fit(&ox, &oy, ow, oh, title_height(the_window), sc, ns); // on a screen
                 }
             }
             if (place_keep_size && place_of(open[i]) != NULL) {
@@ -1458,7 +1530,7 @@ static void arrange_windows(void) {
                 pp_screen_t sc2[8];
                 pp_fit(&ox, &oy, kw, kh, title_height(the_window), sc2, place_screens(sc2, 8));
             } else {
-                SDL_SetWindowSize(open[i]->window, out[i].w, out[i].h);
+                pane_set_size(open[i], ow, oh);
             }
             place_set(open[i], ox, oy);
             SDL_RaiseWindow(open[i]->window);
@@ -1860,6 +1932,9 @@ static void grid_rotate(void) {
         if (grid_pane.uh > 0 && (double)wh / grid_pane.uh < k) {
             k = (double)wh / grid_pane.uh;
         }
+#ifdef NORNS_LINUX_DESKTOP
+        pane_owner_scale(&grid_pane, &k); // M68: the scale the owner made it at, not one that a screen that was too small left it at
+#endif
         SDL_Rect u;
         if (usable_bounds(&u)) {
             int room_h = u.h - title_height(grid_pane.window), room_w = u.w;
@@ -1874,7 +1949,11 @@ static void grid_rotate(void) {
         grid_pane.uw = uw;
         grid_pane.uh = uh;
         SDL_SetWindowMinimumSize(grid_pane.window, uw / 3, uh / 3);
+#ifdef NORNS_LINUX_DESKTOP
+        pane_set_size(&grid_pane, nw, nh);
+#else
         SDL_SetWindowSize(grid_pane.window, nw, nh);
+#endif
         if (usable_bounds(&u)) {
             int top = title_height(grid_pane.window);
             if (wx + nw > u.x + u.w) {
@@ -2600,6 +2679,7 @@ static void arc_rotate(void) {
         if (arc_pane.uh > 0 && (double)wh / arc_pane.uh < k) {
             k = (double)wh / arc_pane.uh;
         }
+        pane_owner_scale(&arc_pane, &k); // M68: the scale the owner made it at, not one that a screen that was too small left it at
         SDL_Rect u;
         if (usable_bounds(&u)) {
             int room_h = u.h - title_height(arc_pane.window), room_w = u.w;
@@ -2614,7 +2694,7 @@ static void arc_rotate(void) {
         arc_pane.uw = uw;
         arc_pane.uh = uh;
         SDL_SetWindowMinimumSize(arc_pane.window, uw / 3, uh / 3);
-        SDL_SetWindowSize(arc_pane.window, nw, nh);
+        pane_set_size(&arc_pane, nw, nh);
         if (usable_bounds(&u)) {
             int top = title_height(arc_pane.window);
             if (wx + nw > u.x + u.w) {
@@ -3052,6 +3132,18 @@ static void pane_test(int op, int x, int y, int token) {
     }
     if ((op == 6 || op == 7) && panes[op - 6]->window != NULL) {
         SDL_SetWindowSize(panes[op - 6]->window, x, y); // M67: the owner drags the window larger or smaller (op 6 the grid, op 7 the arc)
+        place_sized(panes[op - 6], x, y, true);          // M68: noted as the owner's, as the size event of a real drag is
+        return;
+    }
+    // M68: ROT of the grid (8), ROT of the arc (9), the key count of the grid (10: x = 1, 2, 3 for 64, 128, 256), as their buttons do
+    if (op == 8 || op == 9 || op == 10) {
+        if (op == 8 && grid_pane.window != NULL) {
+            grid_rotate();
+        } else if (op == 9 && arc_pane.window != NULL) {
+            arc_rotate();
+        } else if (op == 10) {
+            grid_set_size(x);
+        }
         return;
     }
     if (op == 4 || op == 5) {
@@ -3065,7 +3157,7 @@ static void pane_test(int op, int x, int y, int token) {
     if (op != 3) {
         return;
     }
-    char line[400];
+    char line[800];
     int n = snprintf(line, sizeof line, "pane report %d:", token);
     for (int i = 0; i < 2; i++) {
         pane_t *p = panes[i];
@@ -3076,7 +3168,7 @@ static void pane_test(int op, int x, int y, int token) {
             int wx = 0, wy = 0, ww = 0, wh = 0;
             SDL_GetWindowPosition(p->window, &wx, &wy);
             SDL_GetWindowSize(p->window, &ww, &wh);
-            n += snprintf(line + n, sizeof line - n, " %s=%d,%d,%dx%d", name, wx, wy, ww, wh);
+            n += snprintf(line + n, sizeof line - n, " %s=%d,%d,%dx%d %s_u=%dx%d", name, wx, wy, ww, wh, name, p->uw, p->uh);
         } else {
             n += snprintf(line + n, sizeof line - n, " %s=-", name);
         }
@@ -3085,6 +3177,17 @@ static void pane_test(int op, int x, int y, int token) {
         } else {
             n += snprintf(line + n, sizeof line - n, " %s_saved=-", name);
         }
+        // M68: the remembered size and the units of its shape
+        if (pl->saved.has_size && pl->saved.has_units) {
+            n += snprintf(line + n, sizeof line - n, " %s_size=%dx%d@%dx%d", name, pl->saved.w, pl->saved.h, pl->saved.uw, pl->saved.uh);
+        } else {
+            n += snprintf(line + n, sizeof line - n, " %s_size=-", name);
+        }
+    }
+    {
+        SDL_Rect ub = {0, 0, 0, 0};
+        usable_bounds(&ub);
+        n += snprintf(line + n, sizeof line - n, " usable=%dx%d", ub.w, ub.h); // M68: the room the windows have (the clamp of a big saved size)
     }
     n += snprintf(line + n, sizeof line - n, " gridkeys=%d", grid_size > 0 ? vgrid_sizes[grid_size][0] * vgrid_sizes[grid_size][1] : 0); // M67: the key count (64, 128, 256)
     fprintf(stderr, "%s\n", line);
@@ -6002,6 +6105,9 @@ void sdl_bridge_run(void) {
 #ifdef NORNS_LINUX_DESKTOP
                 } else if (e == SDL_WINDOWEVENT_MOVED) {
                     place_moved(&grid_pane, ev.window.data1, ev.window.data2, false);
+                } else if (e == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                    place_sized(&grid_pane, ev.window.data1, ev.window.data2, false); // M68: the owner's size is remembered
+                    grid_redraw();
 #endif
                 } else if (repaint) {
                     grid_redraw();
@@ -6014,6 +6120,9 @@ void sdl_bridge_run(void) {
 #ifdef NORNS_LINUX_DESKTOP
                 } else if (e == SDL_WINDOWEVENT_MOVED) {
                     place_moved(&arc_pane, ev.window.data1, ev.window.data2, false);
+                } else if (e == SDL_WINDOWEVENT_SIZE_CHANGED) {
+                    place_sized(&arc_pane, ev.window.data1, ev.window.data2, false); // M68: the owner's size is remembered
+                    arc_redraw();
 #endif
                 } else if (repaint) {
                     arc_redraw();

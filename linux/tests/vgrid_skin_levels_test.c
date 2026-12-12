@@ -1,7 +1,7 @@
 /*
- * vgrid_skin_levels_test.c (M67, docs/port/phase-m67.md): the virtual grid's unlit key and its top levels, on the Linux desktop and Windows (VGRID_WINDOW).
+ * vgrid_skin_levels_test.c (M67, docs/port/phase-m67.md): the virtual grid's unlit key and its levels, on the Linux desktop and Windows (VGRID_WINDOW).
  *  - the unlit key is a light milky grey, with a slight tint of the GRID LEDS colour, and does not depend on the GRID (plate) colour; the default colours draw the same unlit key as before M67;
- *  - the mid levels (1 .. 11) are drawn exactly as before M67 (goldens measured on the M66 build), the top levels (12 .. 15) are stronger (a whiter core, a bigger and stronger glow) and the colour stays the LED colour.
+ *  - M68: all 15 levels (the top ones, 12 .. 15, too) are drawn exactly as on the M66 build (goldens measured there); the M67 "stronger top levels" are gone.
  *   cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I matron/src/platform/macos $(pkg-config --cflags cairo) linux/tests/vgrid_skin_levels_test.c matron/src/platform/macos/vgrid_skin.c -lm $(pkg-config --libs cairo) -o /tmp/vsl
  * with MEASURE=1 in the environment the program prints the numbers it checks instead of checking them.
  */
@@ -118,25 +118,16 @@ int main(void) {
         {236, 220, 139, 229, 218, 187, 227, 220, 199}, {240, 223, 134, 230, 218, 181, 228, 220, 195}, {244, 225, 131, 231, 216, 174, 229, 218, 191},
         {247, 228, 128, 232, 216, 169, 229, 218, 188}, {249, 230, 128, 233, 215, 164, 230, 218, 183}, {251, 233, 128, 234, 213, 159, 230, 217, 180},
         {253, 234, 129, 235, 213, 153, 231, 216, 175}, {254, 237, 131, 236, 212, 147, 232, 216, 173}, {254, 239, 136, 237, 211, 141, 232, 216, 168}};
-    int prev_b = 999, prev_n = 999;
     for (int lv = 1; lv <= 15; lv++) {
         sample(lv, m, n, f);
         const int *gd = gold[lv - 1];
-        if (lv <= 11) {
-            CHECK(abs(m[0] - gd[0]) <= 1 && abs(m[1] - gd[1]) <= 1 && abs(m[2] - gd[2]) <= 1, "level %d: the key is as on the M66 build (%d %d %d, was %d %d %d)", lv, m[0], m[1], m[2], gd[0], gd[1], gd[2]);
-            CHECK(abs(n[0] - gd[3]) <= 1 && abs(n[1] - gd[4]) <= 1 && abs(n[2] - gd[5]) <= 1 && abs(f[0] - gd[6]) <= 1 && abs(f[2] - gd[8]) <= 1, "level %d: the glow is as on the M66 build (%d %d %d / %d %d %d)", lv, n[0], n[1], n[2], f[0], f[1], f[2]);
-        } else {
-            CHECK(m[2] >= gd[2] + 3 && n[2] <= gd[5] - 10 && f[2] <= gd[8] - 10, "level %d: a whiter core and a stronger glow than on the M66 build (core blue %d was %d, glow blue %d was %d)", lv, m[2], gd[2], n[2], gd[5]);
-            CHECK(n[2] < prev_n && m[2] > prev_b, "level %d: the top levels still rise step by step (glow blue %d after %d, core blue %d after %d)", lv, n[2], prev_n, m[2], prev_b);
-            CHECK(m[0] >= 250 && m[1] < 255 && m[2] < 230, "level %d: the core is still the amber LED colour, not a white blob (%d %d %d)", lv, m[0], m[1], m[2]);
-        }
-        if (lv >= 11) {
-            prev_b = m[2];
-            prev_n = n[2];
-        }
+        CHECK(abs(m[0] - gd[0]) <= 1 && abs(m[1] - gd[1]) <= 1 && abs(m[2] - gd[2]) <= 1, "level %d: the key is as on the M66 build (%d %d %d, was %d %d %d)", lv, m[0], m[1], m[2], gd[0], gd[1], gd[2]);
+        CHECK(abs(n[0] - gd[3]) <= 1 && abs(n[1] - gd[4]) <= 1 && abs(n[2] - gd[5]) <= 1, "level %d: the glow 6 pixels out is as on the M66 build (%d %d %d, was %d %d %d)", lv, n[0], n[1], n[2], gd[3], gd[4], gd[5]);
+        CHECK(abs(f[0] - gd[6]) <= 1 && abs(f[1] - gd[7]) <= 1 && abs(f[2] - gd[8]) <= 1, "level %d: the glow 11 pixels out is as on the M66 build (%d %d %d, was %d %d %d)", lv, f[0], f[1], f[2], gd[6], gd[7], gd[8]);
     }
+    // M68: the top levels are the M66 ones: the level 15 core is the amber of M66 (blue 136), not whiter
     sample(15, m, n, f);
-    CHECK(m[2] >= 190 && n[2] <= 100, "level 15 is clearly stronger (core blue %d against 136, glow blue %d against 141)", m[2], n[2]);
+    CHECK(m[2] <= 140 && n[2] >= 136, "level 15 is as on the M66 build, not stronger (core blue %d, glow blue %d)", m[2], n[2]);
     printf(fails ? "%d failures\n" : "vgrid_skin_levels: all passed\n", fails);
     return fails != 0;
 }

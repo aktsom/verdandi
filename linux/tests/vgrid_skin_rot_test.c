@@ -29,7 +29,7 @@ static int fails = 0;
 #define MARGIN 18.0
 
 // the plate before M41 (the rows above the bar, FNV-1a of the pixels at one pixel per unit), made with the old vgrid_skin.c
-static const unsigned long long golden[4] = {0, 0x6b0ba3eb2df51400ULL, 0x9a85fc38e0acacb0ULL, 0xd933e5a7d7ad408bULL};
+static const unsigned long long golden[4] = {0, 0xf66ad4c6374ad6acULL, 0xf22304715880915cULL, 0xb2d4e5b62044728dULL};
 
 typedef struct {
     cairo_surface_t *sf;
@@ -85,7 +85,7 @@ static unsigned long long plate_hash(const img_t *im) {
 static void test_old_picture(void) {
     for (int size = 1; size <= 3; size++) {
         uint8_t level[VGRID_MAX][VGRID_MAX] = {{0}}, held[VGRID_MAX][VGRID_MAX] = {{0}};
-        level[0][1] = 11; // M67: 11, not 15: the top levels (12 to 15) are stronger on the Linux desktop and Windows, the picture below 12 is the old one in every build
+        level[0][1] = 15;
         level[2][3] = 8;
         held[1][1] = VGRID_HELD_MOUSE;
         held[3][4] = VGRID_HELD_LATCH;

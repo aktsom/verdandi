@@ -900,9 +900,9 @@ run_m66_probe() {
     local probe_pid=$!
     export VERDANDI_TEST_HOOKS=1
     if command -v timeout > /dev/null 2>&1; then
-        timeout -k 10 860 "$APP/Verdandi$EXE" --headless --exit-after=700 --home="$(native "$H")"
+        timeout -k 10 960 "$APP/Verdandi$EXE" --headless --exit-after=800 --home="$(native "$H")"
     else
-        "$APP/Verdandi$EXE" --headless --exit-after=700 --home="$(native "$H")"
+        "$APP/Verdandi$EXE" --headless --exit-after=800 --home="$(native "$H")"
     fi
     local rc=$?
     unset VERDANDI_TEST_HOOKS
@@ -916,8 +916,8 @@ run_m66_probe() {
 chk_m66() {
     local bad=0 out="$M0_OUT/m66" p
     cat "$out/probe.txt" 2> /dev/null
-    for p in m66-up m66-rows m66-defaults m66-screen-rows m66-script m66-auto m66-grid-default m66-arc-default m66-grid-live m66-arc-live m66-ui-conf m66-preset-file m66-preset-default-again m66-preset-load m66-old-preset m66-pos-saved m66-pos-restored m66-pos-size m66-pos-offscreen m66-reset m66-pos-rot m67-unlit-default m67-unlit-dark-plate m67-unlit-tint m67-mid-levels m67-top-levels m67-reset-size m67-reset-keys; do
-        has "$out/probe.txt" "PROBE $p ok" "the M66/M67 check '$p'" || bad=1
+    for p in m66-up m66-rows m66-defaults m66-screen-rows m66-script m66-auto m66-grid-default m66-arc-default m66-grid-live m66-arc-live m66-ui-conf m66-preset-file m66-preset-default-again m66-preset-load m66-old-preset m66-pos-saved m66-pos-restored m66-pos-size m66-pos-offscreen m66-reset m66-pos-rot m67-unlit-default m67-unlit-dark-plate m67-unlit-tint m67-mid-levels m68-levels-grid m68-levels-arc m67-reset-size m67-reset-keys m68-size-saved m68-size-reopen m68-size-keys m68-size-rot m68-size-rot-back m68-reset-size; do
+        has "$out/probe.txt" "PROBE $p ok" "the M66/M67/M68 check '$p'" || bad=1
     done
     if ls "$out/logs/crash"/* > /dev/null 2>&1; then echo "NOT FOUND: a clean run (crash reports exist):"; ls -l "$out/logs/crash"; bad=1; else echo "found: no crash report"; fi
     return "$bad"

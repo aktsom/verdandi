@@ -1596,7 +1596,9 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         if found:
             for name, a in re.findall(r"(\w+)=(\S+)", found[-1]):
                 m = re.match(r"(-?\d+),(-?\d+),(\d+)x(\d+)$", a)
+                m68 = re.match(r"(\d+)x(\d+)@(\d+)x(\d+)$", a) or re.match(r"(\d+)x(\d+)$", a)  # M68: grid_size=WxH@UWxUH, grid_u=UWxUH, usable=WxH
                 if m: out[name] = tuple(int(v) for v in m.groups())
+                elif m68: out[name] = tuple(int(v) for v in m68.groups())
                 else:
                     m = re.match(r"(-?\d+),(-?\d+)$", a)
                     out[name] = tuple(int(v) for v in m.groups()) if m else ((int(a),) if re.match(r"\d+$", a) else None)
@@ -1608,6 +1610,13 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
             return None
         m = re.search(r"x=(-?\d+)", t); n = re.search(r"y=(-?\d+)", t)
         return (int(m.group(1)), int(n.group(1))) if m and n else "?"
+    def conf_sz(name):  # M68: the size the file holds: (w, h, uw, uh), or None
+        try:
+            t = open(os.path.join(HOME, name), errors="replace").read()
+        except Exception:
+            return None
+        v = [re.search(r"(?m)^%s=(\d+)" % k, t) for k in ("w", "h", "uw", "uh")]
+        return tuple(int(m.group(1)) for m in v) if all(v) else None
     def toggle(which):
         run("print('VT_T ' .. tostring(_norns.window_action('%s')))\n" % which, "VT_T", 10)
         time.sleep(2.5)
@@ -1650,7 +1659,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         # the pictures with the default colours
         g0 = grid_png(61); a0 = arc_png(61)
         pl, key = grid_at(g0, 31, 214), grid_at(g0, 60, 60)
-        result("m66-grid-default", near(pl, hexc("DEDFE1"), 4) and key[0] >= 230 and key[1] >= 200 and key[2] <= 215 and key[2] <= key[0] - 40, "the default grid: plate %r (wanted about #DEDFE1), lit key %r (amber)" % (pl, key))
+        result("m66-grid-default", near(pl, hexc("DEDFE1"), 4) and key[0] >= 230 and key[1] >= 200 and key[2] <= 180, "the default grid: plate %r (wanted about #DEDFE1), lit key %r (amber)" % (pl, key))
         bx = arc_at(a0, 16, 104)
         result("m66-arc-default", near(bx, hexc("17121C"), 4), "the default arc box %r (wanted about #17121C)" % (bx,))
         # a new colour for each: live in the pictures, saved in ui.conf
@@ -1658,7 +1667,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         time.sleep(2)
         g1 = grid_png(62); a1 = arc_png(62)
         pl, key = grid_at(g1, 31, 214), grid_at(g1, 60, 60)
-        result("m66-grid-live", near(pl, hexc("3050A0"), 4) and key[1] >= 200 and key[0] <= 130 and key[1] - key[0] >= 100, "GRID #3050A0 and GRID LEDS #00FF40 applied at once: plate %r, lit key %r (green)" % (pl, key))
+        result("m66-grid-live", near(pl, hexc("3050A0"), 4) and key[1] >= 200 and key[0] <= 60, "GRID #3050A0 and GRID LEDS #00FF40 applied at once: plate %r, lit key %r (green)" % (pl, key))
         bx = arc_at(a1, 16, 104)
         result("m66-arc-live", near(bx, hexc("204060"), 4), "ARC #204060 applied at once: box %r" % (bx,))
         try:
@@ -1753,14 +1762,35 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         result("m67-unlit-tint", (ub[2] - ub[0]) >= (u0[2] - u0[0]) + 30 and min(ub) >= 160 and max(abs(a - b) for a, b in zip(ub, u0)) <= 60, "GRID LEDS #2060FF tint the unlit key slightly blue and it stays light: %r (default %r)" % (ub, u0))
         run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') print('VT_BK sent')\n", "VT_BK sent", 10)
         time.sleep(2)
-        # the levels on row 5: 11 at column 1, 15 at column 3, 12 at column 5, 9 at column 7 (counted from 0), the glow read 22 units right of each key's middle
-        run("local g = grid.connect(GP.port) g:all(0) g:led(2, 5, 11) g:led(4, 5, 15) g:led(6, 5, 12) g:led(8, 5, 9) g:refresh() print('VT_LV sent')\n", "VT_LV sent", 10)
+        # the levels with the default colours, as on the M66 build (M68: the M67 stronger top levels are gone). 15 isolated keys, every second column and row (the glows of two keys do not touch): level i + 1 at
+        # column 2 (i % 8), row 2 (i // 8) (counted from 0); the middle of each key and a point 22 units to the right of it (in the glow) against the numbers measured on the M66 build (R G B, R G B)
+        gold_grid = [(205, 202, 190, 224, 223, 221), (211, 206, 178, 225, 223, 215), (217, 208, 168, 226, 221, 209), (223, 211, 158, 227, 221, 203), (228, 214, 151, 228, 219, 198), (232, 216, 144, 228, 219, 192), (236, 220, 139, 229, 218, 187), (240, 223, 134, 230, 218, 181), (244, 225, 131, 231, 216, 174), (247, 228, 128, 232, 216, 169), (249, 230, 128, 233, 215, 164), (251, 233, 128, 234, 213, 159), (253, 234, 129, 235, 213, 153), (254, 237, 131, 236, 212, 147), (254, 239, 136, 237, 211, 141)]
+        run("local g = grid.connect(GP.port) g:all(0) " + " ".join("g:led(%d, %d, %d)" % (2 * (i % 8) + 1, 2 * (i // 8) + 1, i + 1) for i in range(15)) + " g:refresh() print('VT_LV sent')\n", "VT_LV sent", 10)
         time.sleep(2)
         pl_ = grid_png(74)
-        k11, k15, k12, k9 = (grid_at(pl_, kx(c), kx(4)) for c in (1, 3, 5, 7))
-        n11, n15 = grid_at(pl_, kx(1) + 22, kx(4)), grid_at(pl_, kx(3) + 22, kx(4))
+        bad = []
+        for i in range(15):
+            c, r = 2 * (i % 8), 2 * (i // 8)
+            mid, glow = grid_at(pl_, kx(c), kx(r)), grid_at(pl_, kx(c) + 22, kx(r))
+            if not (near(mid, gold_grid[i][0:3], 8) and near(glow, gold_grid[i][3:6], 8)):
+                bad.append("level %d: key %r (M66 %r) glow %r (M66 %r)" % (i + 1, mid, gold_grid[i][0:3], glow, gold_grid[i][3:6]))
+        k11, k9 = grid_at(pl_, kx(2 * (10 % 8)), kx(2 * (10 // 8))), grid_at(pl_, kx(2 * (8 % 8)), kx(2 * (8 // 8)))
+        n11 = grid_at(pl_, kx(2 * (10 % 8)) + 22, kx(2 * (10 // 8)))
         result("m67-mid-levels", near(k11, (249, 230, 128), 10) and near(k9, (244, 225, 131), 10) and near(n11, (233, 215, 164), 10), "levels 9 and 11 are as in M66: %r %r (about 244 225 131, 249 230 128), the glow of 11: %r (about 233 215 164)" % (k9, k11, n11))
-        result("m67-top-levels", k15[0] >= 245 and k15[2] >= 175 and k15[2] > k12[2] > k11[2] and k12[2] >= 133 and n15[2] <= 105 and k15[1] < 255, "levels 12 and 15 are stronger than in M66 and still amber: 12 %r, 15 %r (blue was 136, now about 199), the glow of 15 %r (blue was 141, now about 89)" % (k12, k15, n15))
+        result("m68-levels-grid", not bad, "levels 1 to 15 of the virtual grid are as on the M66 build (the key and its glow, 8 off at the most)" if not bad else "; ".join(bad[:4]))
+        # the arc: ring n (0 to 3) is centred at 104 + 160 n, 104 (688 x 240 units); led 1 is at the top: its middle is 61 units above the centre, a point just outside the led 71 above. 4 pictures of 4 rings
+        gold_arc = [((121, 64, 90), (23, 18, 28)), ((130, 68, 96), (23, 18, 28)), ((140, 73, 102), (23, 18, 28)), ((150, 77, 109), (23, 18, 28)), ((159, 82, 115), (23, 18, 28)), ((169, 86, 121), (23, 18, 28)), ((178, 91, 127), (25, 19, 29)), ((188, 95, 133), (27, 20, 30)), ((198, 100, 139), (28, 21, 31)), ((207, 104, 145), (29, 22, 32)), ((217, 109, 152), (31, 21, 33)), ((227, 124, 164), (33, 22, 34)), ((236, 140, 178), (35, 23, 36)), ((246, 158, 192), (36, 24, 36)), ((255, 176, 206), (38, 25, 37))]
+        bad = []
+        for pic in range(4):
+            lv = [4 * pic + j + 1 for j in range(4) if 4 * pic + j + 1 <= 15]
+            run("ARCP = ARCP or arc.connect() ARCP:all(0) " + " ".join("ARCP:led(%d, 1, %d)" % (j + 1, v) for j, v in enumerate(lv)) + " ARCP:refresh() print('VT_AL sent')\n", "VT_AL sent", 10)
+            time.sleep(2)
+            pa = arc_png(75 + pic)
+            for j, v in enumerate(lv):
+                mid, out = arc_at(pa, 104 + 160 * j, 104 - 61), arc_at(pa, 104 + 160 * j, 104 - 71)
+                if not (near(mid, gold_arc[v - 1][0], 8) and near(out, gold_arc[v - 1][1], 8)):
+                    bad.append("level %d: led %r (M66 %r) glow %r (M66 %r)" % (v, mid, gold_arc[v - 1][0], out, gold_arc[v - 1][1]))
+        result("m68-levels-arc", not bad, "levels 1 to 15 of the virtual arc are as on the M66 build (the led and the glow just outside it, 8 off at the most)" if not bad else "; ".join(bad[:4]))
         # RESET WINDOWS keeps the sizes and the key count: the 64-key grid, both windows made larger, the grid moved by the owner, then RESET WINDOWS
         run("print('VT_S64 ' .. tostring(_norns.grid_test(3, 1, 0, 0)))\n", "VT_S64", 10)
         time.sleep(3)
@@ -1772,11 +1802,65 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         time.sleep(3)
         rC = report(23)
         gB, gC, aB, aC = rB.get("grid"), rC.get("grid"), rB.get("arc"), rC.get("arc")
-        result("m67-reset-size", gB is not None and gC is not None and aB is not None and aC is not None and gB[2:] != (rA.get("grid") or (0, 0, 0, 0))[2:] and gC[2:] == gB[2:] and aC[2:] == aB[2:] and rC.get("grid_saved") is None and rC.get("arc_saved") is None and conf("grid-window.conf") is None and gC[:2] != gB[:2],
+        result("m67-reset-size", gB is not None and gC is not None and aB is not None and aC is not None and gB[2:] != (rA.get("grid") or (0, 0, 0, 0))[2:] and gC[2:] == gB[2:] and aC[2:] == aB[2:] and rC.get("grid_saved") is None and rC.get("arc_saved") is None and conf("grid-window.conf") in (None, "?") and gC[:2] != gB[:2],
                "RESET WINDOWS: the windows keep the sizes the owner made (grid %r then %r, arc %r then %r), the places go (grid %r then %r, nothing saved)" % (gB, gC, aB, aC, gB and gB[:2], gC and gC[:2]))
         result("m67-reset-keys", rA.get("gridkeys") == (64,) and rB.get("gridkeys") == (64,) and rC.get("gridkeys") == (64,), "the key count stays 64 through the resize and RESET WINDOWS: %r %r %r" % (rA.get("gridkeys"), rB.get("gridkeys"), rC.get("gridkeys")))
         run("print('VT_S128 ' .. tostring(_norns.grid_test(3, 2, 0, 0)))\n", "VT_S128", 10)
         time.sleep(3)
+
+        # ---- M68 (docs/port/phase-m68.md): each window remembers the size the owner made ----
+        # the grid is 128 keys (780 x 478 units), the arc 688 x 240; the owner makes the grid 0.9 times its units (702 x 430) and the arc 619 x 216. the report has the size saved with its units (grid_size=WxH@UWxUH),
+        # the units of the window now (grid_u) and the room on the screen (usable)
+        def size_near(got, want, tol=3):
+            return got is not None and want is not None and len(got) >= 2 and abs(got[2] - want[0]) <= tol and abs(got[3] - want[1]) <= tol
+        run("print('VT_D1 ' .. tostring(_norns.pane_test(1, 120, 90, 0)) .. tostring(_norns.pane_test(2, 160, 300, 0)))\n", "VT_D1", 10)
+        run("print('VT_D2 ' .. tostring(_norns.pane_test(6, 702, 430, 0)) .. tostring(_norns.pane_test(7, 619, 216, 0)))\n", "VT_D2", 10)
+        time.sleep(3)
+        q1 = report(31)
+        result("m68-size-saved", q1.get("grid_size") == (702, 430, 780, 478) and q1.get("arc_size") == (619, 216, 688, 240) and conf_sz("grid-window.conf") == (702, 430, 780, 478) and conf_sz("arc-window.conf") == (619, 216, 688, 240),
+               "the size the owner made is saved with the units of its shape, in the files of the places: grid %r arc %r (report %r %r)" % (conf_sz("grid-window.conf"), conf_sz("arc-window.conf"), q1.get("grid_size"), q1.get("arc_size")))
+        toggle("grid"); toggle("arc"); toggle("grid"); toggle("arc")
+        q2 = report(32)
+        result("m68-size-reopen", size_near(q2.get("grid"), (702, 430)) and size_near(q2.get("arc"), (619, 216)), "closed and opened again with the buttons the windows have the sizes the owner made: grid %r arc %r (wanted 702x430, 619x216)" % (q2.get("grid"), q2.get("arc")))
+        # the key count 64 (428 x 478 units): the owner's scale 0.9 on the new shape (385 x 430); back to 128 keys: the size as it was left
+        run("print('VT_K64 ' .. tostring(_norns.grid_test(3, 1, 0, 0)))\n", "VT_K64", 10)
+        time.sleep(3)
+        q3 = report(33)
+        run("print('VT_K128 ' .. tostring(_norns.grid_test(3, 2, 0, 0)))\n", "VT_K128", 10)
+        time.sleep(3)
+        q4 = report(34)
+        result("m68-size-keys", q3.get("gridkeys") == (64,) and q3.get("grid_u") == (428, 478) and size_near(q3.get("grid"), (385, 430)) and q4.get("gridkeys") == (128,) and size_near(q4.get("grid"), (702, 430)),
+               "64 keys: the owner's scale on the new shape (%r, wanted 385x430), 128 keys again: the size as it was (%r, wanted 702x430)" % (q3.get("grid"), q4.get("grid")))
+        # ROT with the window open: the shape stands up, the scale stays (the screen may have less room: then the window is kept on the screen and keeps its shape)
+        usable = q4.get("usable") or (1024, 768)
+        def rot_want(uw, uh, k=0.9):
+            if uh * k + 45 > usable[1]: k = (usable[1] - 45) / uh
+            if uw * k > usable[0]: k = usable[0] / uw
+            return (uw * k, uh * k), (uh * k + 45 > usable[1] or True)
+        run("print('VT_R1 ' .. tostring(_norns.pane_test(8, 0, 0, 0)) .. tostring(_norns.pane_test(9, 0, 0, 0)))\n", "VT_R1", 10)
+        time.sleep(3)
+        q5 = report(35)
+        gw, aw = rot_want(428, 830)[0], rot_want(208, 720)[0]
+        result("m68-size-rot", q5.get("grid_u") == (428, 830) and q5.get("arc_u") == (208, 720) and size_near(q5.get("grid"), gw, 16) and size_near(q5.get("arc"), aw, 16) and q5["grid"][2] < q5["grid"][3] and q5["arc"][2] < q5["arc"][3],
+               "ROT stands both windows up and keeps the owner's scale: grid %r (about %dx%d) arc %r (about %dx%d), room %r" % (q5.get("grid"), gw[0], gw[1], q5.get("arc"), aw[0], aw[1], usable))
+        run("print('VT_R4 ' .. tostring(_norns.pane_test(8, 0, 0, 0)) .. tostring(_norns.pane_test(9, 0, 0, 0)))\n", "VT_R4", 10)
+        time.sleep(2)
+        run("print('VT_R5 ' .. tostring(_norns.pane_test(8, 0, 0, 0)) .. tostring(_norns.pane_test(9, 0, 0, 0)))\n", "VT_R5", 10)
+        time.sleep(2)
+        run("print('VT_R6 ' .. tostring(_norns.pane_test(8, 0, 0, 0)) .. tostring(_norns.pane_test(9, 0, 0, 0)))\n", "VT_R6", 10)
+        time.sleep(3)
+        q6 = report(36)
+        result("m68-size-rot-back", q6.get("grid_u") == (780, 478) and q6.get("arc_u") == (688, 240) and size_near(q6.get("grid"), (702, 430)) and size_near(q6.get("arc"), (619, 216)),
+               "four ROTs: the first shapes and the sizes the owner made again: grid %r arc %r" % (q6.get("grid"), q6.get("arc")))
+        # RESET WINDOWS: the windows keep their sizes, only the corners go back; the sizes stay remembered (the files have no place any more, and still the size); closed and opened again: the same size
+        run("print('VT_RW3 ' .. tostring(_norns.windows_reset()))\n", "VT_RW3", 10)
+        time.sleep(3)
+        q7 = report(37)
+        toggle("grid"); toggle("arc"); toggle("grid"); toggle("arc")
+        q8 = report(38)
+        result("m68-reset-size", size_near(q7.get("grid"), (702, 430)) and size_near(q7.get("arc"), (619, 216)) and q7.get("grid_saved") is None and q7.get("arc_saved") is None and conf("grid-window.conf") in (None, "?") and conf("arc-window.conf") in (None, "?")
+               and conf_sz("grid-window.conf") == (702, 430, 780, 478) and conf_sz("arc-window.conf") == (619, 216, 688, 240) and size_near(q8.get("grid"), (702, 430)) and size_near(q8.get("arc"), (619, 216)),
+               "RESET WINDOWS keeps the sizes and the remembered sizes (now %r %r, after close and open %r %r; files %r %r, no place in them)" % (q7.get("grid"), q7.get("arc"), q8.get("grid"), q8.get("arc"), conf_sz("grid-window.conf"), conf_sz("arc-window.conf")))
     except Exception as e:
         result("m66-error", False, "%s" % e)
     sys.exit(0)

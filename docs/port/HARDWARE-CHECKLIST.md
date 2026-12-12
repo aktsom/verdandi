@@ -1,3 +1,10 @@
+## M68: the levels as in M66, the remembered window sizes (owner, by hand, Windows and Linux)
+- Levels 12 to 15 on the virtual grid and arc are as they were in M66 again (the steps read as steps). The unlit grid key is still light and milky on a dark GRID plate.
+- Make the grid window and the arc window a size you like (drag an edge). Close each with its button on the norns box and open it again: same size. Restart the program: same size. Change the key count (64/128/256) and press ROT: the window changes shape but keeps your scale (a very large one is kept on the screen). RESET WINDOWS: the windows keep their size, only the corners go back; close and open: still your size.
+- **Not tested on real hardware: a real drag of a window edge** (the tests make the size change with the X server's own size event and with a test hook) **and the second-monitor case**: a window with a remembered size on a second monitor that is gone or has another resolution (the size is kept on the screen it opens on); RESET WINDOWS with a window on the second monitor.
+- Not done by Claude: delete the draft release `diag-01007c6` ("diag", no assets) from the GitHub Releases page (the API refuses it for the session).
+
+
 ## M67: the unlit grid key, the top levels, RESET WINDOWS (owner, by hand, Windows and Linux)
 - The unlit grid keys with the default GRID: as before (light grey). With a dark GRID plate (try `101014`) they stay light and milky, with a slight tint of the GRID LEDS colour. Look at the top levels (12 to 15) on the grid and on the arc: stronger, the colour still the one you chose, not a white blob; the steps still read as steps. If too much or too little: the constants are `GRID_TOP_*` and `GRID_UNLIT_TINT` (`vgrid_skin.c`), `VF_CORE_MAX` and `VF_TOP_GLOW_*` (`varc_flat.h`).
 - RESET WINDOWS: make the grid and arc windows larger, move them, press it: the corners go back to the automatic place, the sizes you made stay, the key count stays.

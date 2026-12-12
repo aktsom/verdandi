@@ -10,12 +10,13 @@ int ws_format(const ws_t *s, char *buf, size_t n) {
     buf[0] = 0;
     if (s->has_pos) at += snprintf(buf + at, n - (size_t)at, "x=%d\ny=%d\n", s->x, s->y);
     if (s->has_size) at += snprintf(buf + at, n - (size_t)at, "w=%d\nh=%d\n", s->w, s->h);
+    if (s->has_size && s->has_units) at += snprintf(buf + at, n - (size_t)at, "uw=%d\nuh=%d\n", s->uw, s->uh);
     return at;
 }
 
 void ws_parse(const char *text, ws_t *s) {
     memset(s, 0, sizeof *s);
-    int hx = 0, hy = 0, hw = 0, hh = 0;
+    int hx = 0, hy = 0, hw = 0, hh = 0, huw = 0, huh = 0;
     for (const char *p = text; p && *p;) {
         int v;
         char *end;
@@ -28,11 +29,20 @@ void ws_parse(const char *text, ws_t *s) {
                 if (p[0] == 'h') { s->h = v; hh = 1; }
             }
         }
+        if (p[0] == 'u' && (p[1] == 'w' || p[1] == 'h') && p[2] == '=') {
+            v = (int)strtol(p + 3, &end, 10);
+            if (end != p + 3) {
+                if (p[1] == 'w') { s->uw = v; huw = 1; }
+                if (p[1] == 'h') { s->uh = v; huh = 1; }
+            }
+        }
         const char *nl = strchr(p, '\n');
         p = nl ? nl + 1 : NULL;
     }
     s->has_pos = hx && hy;
     s->has_size = hw && hh && s->w > 0 && s->h > 0;
+    s->has_units = s->has_size && huw && huh && s->uw > 0 && s->uh > 0;
+    if (!s->has_units) s->uw = s->uh = 0;
 }
 
 int ws_place(const ws_t *saved, const ws_rect *screens, int ns, int min_w, int min_h, ws_t *out) {
@@ -80,7 +90,7 @@ int ws_load(const char *path, ws_t *s) {
 }
 
 int ws_save(const char *path, const ws_t *s) {
-    char text[128], tmp[1100];
+    char text[160], tmp[1100];
     ws_format(s, text, sizeof text);
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");

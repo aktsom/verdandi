@@ -10,6 +10,7 @@ extern "C" {
 typedef struct {
     int has_pos, x, y; /* the place of the window's top left corner */
     int has_size, w, h;
+    int has_units, uw, uh; /* M68: the layout units of the grid or arc window the size belongs to (its shape); only the device windows use them */
 } ws_t;
 
 typedef struct {

@@ -21,6 +21,15 @@ extern int pp_visible(int x, int y, int w, int h, int t, const pp_screen_t *scre
 // top left corner at the screen's (1). n = 0 changes nothing (0).
 extern int pp_fit(int *x, int *y, int w, int h, int t, const pp_screen_t *screens, int n);
 
+// M68: the size a device window opens at. the owner's saved size (saved_w x saved_h, made when the window had the layout units saved_uw x saved_uh) for a window of the units uw x uh: the same shape gives the
+// saved size as it is; another shape (ROT, the key count) gets the owner's scale (the smaller of saved_w / saved_uw and saved_h / saved_uh) applied to the new units. the result is kept on the screen
+// (usable area of s, the title bar of height t above the content) and never under uw / 3 x uh / 3 (the window's minimum), keeping its shape. returns 0 when nothing is saved (saved_w, saved_h or the units
+// are 0): *w and *h are then not touched.
+extern int pp_size(int saved_w, int saved_h, int saved_uw, int saved_uh, int uw, int uh, int t, const pp_screen_t *s, int *w, int *h);
+
+// the index of the screen a window whose top left corner is (x, y) opens on: the one that holds the point, else the nearest. -1 when n = 0.
+extern int pp_screen_of(int x, int y, const pp_screen_t *screens, int n);
+
 #ifdef __cplusplus
 }
 #endif

@@ -242,13 +242,11 @@ static void draw_ring(cairo_t *cr, const varc_flat_geom_t *g, int n, const uint8
         if (lv > VF_GLOW_FROM && scale > 0) {
             double mid = (VF_LED_R0 + VF_LED_R1) / 2, gx = cx + cos(a) * mid, gy = cy + sin(a) * mid;
             double k = (lv - VF_GLOW_FROM) / (15.0 - VF_GLOW_FROM) * scale;
-            double top = lv >= VF_CORE_FROM ? (lv - VF_CORE_FROM + 1) / (15.0 - VF_CORE_FROM + 1) * scale : 0; // M67: 1/4 at level 12 .. 1 at 15
-            double reach = 11 + VF_TOP_GLOW_REACH * top;
-            cairo_pattern_t *p = cairo_pattern_create_radial(gx, gy, 2, gx, gy, reach);
-            cairo_pattern_add_color_stop_rgba(p, 0, col_led[0], col_led[1], col_led[2], VF_GLOW_ALPHA * k + VF_TOP_GLOW_ALPHA * top);
+            cairo_pattern_t *p = cairo_pattern_create_radial(gx, gy, 2, gx, gy, 11);
+            cairo_pattern_add_color_stop_rgba(p, 0, col_led[0], col_led[1], col_led[2], VF_GLOW_ALPHA * k);
             cairo_pattern_add_color_stop_rgba(p, 1, col_led[0], col_led[1], col_led[2], 0);
             cairo_set_source(cr, p);
-            cairo_arc(cr, gx, gy, reach, 0, 2 * M_PI);
+            cairo_arc(cr, gx, gy, 11, 0, 2 * M_PI);
             cairo_fill(cr);
             cairo_pattern_destroy(p);
         }

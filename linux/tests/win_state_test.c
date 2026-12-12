@@ -38,6 +38,21 @@ int main(void) {
     CHECK(ws_place(&saved, one, 1, 400, 200, &out) && out.w == 1920 && out.h == 1080, "too big: the biggest screen");
     ws_t none = {0};
     CHECK(!ws_place(&none, one, 1, 400, 200, &out), "nothing saved: nothing to do");
+    /* M68: the units a device window's size belongs to */
+    ws_t dv = {1, 300, 200, 1, 920, 600, 1, 780, 478}, dback;
+    snprintf(path, sizeof path, "%s/grid-window.conf", dir);
+    CHECK(ws_save(path, &dv) == 0 && ws_load(path, &dback) && dback.has_pos && dback.x == 300 && dback.has_size && dback.w == 920 && dback.h == 600 && dback.has_units && dback.uw == 780 && dback.uh == 478, "the size and its units come back");
+    ws_t old = {1, 5, 6, 1, 700, 500}, oback;
+    snprintf(path, sizeof path, "%s/old.conf", dir);
+    CHECK(ws_save(path, &old) == 0 && ws_load(path, &oback) && oback.has_size && !oback.has_units && oback.uw == 0, "a file without units (the main window's) has none");
+    ws_t only_units = {1, 5, 6, 0, 0, 0, 1, 780, 478}, uback;
+    ws_format(&only_units, tmp, sizeof tmp);
+    ws_parse(tmp, &uback);
+    CHECK(uback.has_pos && !uback.has_size && !uback.has_units, "units without a size are not written");
+    ws_parse("w=900\nh=500\nuw=0\nuh=478\n", &uback);
+    CHECK(uback.has_size && !uback.has_units, "damaged units are not used");
+    ws_parse("x=1\ny=2\nw=900\nh=500\nuw=780\nuh=478\n", &uback);
+    CHECK(uback.has_pos && uback.has_size && uback.has_units && uback.uh == 478, "the file text parses");
     printf(fails == 0 ? "win_state: all checks pass\n" : "win_state: %d failures\n", fails);
     return fails != 0;
 }
