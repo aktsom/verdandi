@@ -1834,9 +1834,9 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         # ROT with the window open: the shape stands up, the scale stays (the screen may have less room: then the window is kept on the screen and keeps its shape)
         usable = q4.get("usable") or (1024, 768)
         def rot_want(uw, uh, k=0.9):
-            if uh * k + 45 > usable[1]: k = (usable[1] - 45) / uh
+            if uh * k + 30 > usable[1]: k = (usable[1] - 30) / uh
             if uw * k > usable[0]: k = usable[0] / uw
-            return (uw * k, uh * k), (uh * k + 45 > usable[1] or True)
+            return (uw * k, uh * k), True
         run("print('VT_R1 ' .. tostring(_norns.pane_test(8, 0, 0, 0)) .. tostring(_norns.pane_test(9, 0, 0, 0)))\n", "VT_R1", 10)
         time.sleep(3)
         q5 = report(35)

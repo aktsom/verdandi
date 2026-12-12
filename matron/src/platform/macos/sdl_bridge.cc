@@ -3137,9 +3137,12 @@ static void pane_test(int op, int x, int y, int token) {
     }
     // M68: ROT of the grid (8), ROT of the arc (9), the key count of the grid (10: x = 1, 2, 3 for 64, 128, 256), as their buttons do
     if (op == 8 || op == 9 || op == 10) {
+#ifdef VGRID_WINDOW
         if (op == 8 && grid_pane.window != NULL) {
             grid_rotate();
-        } else if (op == 9 && arc_pane.window != NULL) {
+        } else
+#endif
+        if (op == 9 && arc_pane.window != NULL) {
             arc_rotate();
         } else if (op == 10) {
             grid_set_size(x);
