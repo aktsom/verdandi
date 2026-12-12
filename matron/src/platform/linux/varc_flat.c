@@ -237,7 +237,13 @@ static void draw_ring(cairo_t *cr, const varc_flat_geom_t *g, int n, const uint8
             mix(col_led, WHITE, VF_CORE_MAX * (lv - VF_CORE_FROM + 1) / (15.0 - VF_CORE_FROM + 1) * scale, led);
             lc = led;
         }
-        mix(col_box, lc, st, c);
+        if (lv > 0) {
+            mix(col_box, lc, st, c);
+        } else {
+            // M69: an empty led is neutral: the box moved a little towards white (a dark box) or black (a light box), whatever the LED colour is
+            double lum = 0.299 * col_box[0] + 0.587 * col_box[1] + 0.114 * col_box[2];
+            mix(col_box, lum < 0.5 ? WHITE : BLACK, VF_EMPTY_MIX, c);
+        }
         double a = varc_flat_led_angle(g, i);
         if (lv > VF_GLOW_FROM && scale > 0) {
             double mid = (VF_LED_R0 + VF_LED_R1) / 2, gx = cx + cos(a) * mid, gy = cy + sin(a) * mid;

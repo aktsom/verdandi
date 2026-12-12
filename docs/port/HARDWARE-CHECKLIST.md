@@ -1,3 +1,8 @@
+## M69: the empty grid key and arc LED (owner, by hand, Windows and Linux)
+- Grid: with the default colours, the empty keys are a flat milky neutral grey, slightly pressed in, and level 1 is clearly lit next to them. Try a silver plate and a dark plate (`101014`), amber and pink GRID LEDS: the empty key stays the same grey (no tint). Lit keys look glossier with an inner glow in the LED colour; the level steps and the glow outside are as before.
+- Arc: the empty LED is a neutral lighter or darker patch on the box, no ARC LEDS tint, and level 1 is clearly lit. The levels look as before.
+- Not tested: how it looks on the owner's monitor and ambient light (the numbers are from a software render). Constants if it needs to change: `GRID_EMPTY_*`, `GRID_LIT_GLOSS`, `GRID_INNER_*` (`vgrid_skin.c`), `VF_EMPTY_MIX` (`varc_flat.h`).
+
 ## M68: the levels as in M66, the remembered window sizes (owner, by hand, Windows and Linux)
 - Levels 12 to 15 on the virtual grid and arc are as they were in M66 again (the steps read as steps). The unlit grid key is still light and milky on a dark GRID plate.
 - Make the grid window and the arc window a size you like (drag an edge). Close each with its button on the norns box and open it again: same size. Restart the program: same size. Change the key count (64/128/256) and press ROT: the window changes shape but keeps your scale (a very large one is kept on the screen). RESET WINDOWS: the windows keep their size, only the corners go back; close and open: still your size.

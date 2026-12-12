@@ -182,6 +182,10 @@ int main(void) {
             double wh = lv[i] >= 12 ? 0.38 * (lv[i] - 11) / 4.0 : 0;
             double er = bx[0] + (led[0] + (255 - led[0]) * wh - bx[0]) * f;
             double eg = bx[1] + (led[1] + (255 - led[1]) * wh - bx[1]) * f;
+            if (lv[i] == 0) { // M69: an empty led is neutral: the box moved 7 % towards white
+                er = bx[0] + (255 - bx[0]) * VF_EMPTY_MIX;
+                eg = bx[1] + (255 - bx[1]) * VF_EMPTY_MIX;
+            }
             CHECK(near(px2[2], er, 4) && near(px2[1], eg, 4), "level %d: R %d (want %.0f) G %d (want %.0f)", lv[i], px2[2], er, px2[1], eg);
         }
         cairo_destroy(c2);
@@ -218,6 +222,46 @@ int main(void) {
             cairo_destroy(c3);
             cairo_surface_destroy(s3);
         }
+    }
+    // M69: an empty led is neutral (no tint of the ARC LEDS colour) and clearly not level 1. ring 1, led 0 empty and at level 1, a dark box and a light box, three LED colours
+    {
+        static const int leds[3][3] = {{255, 127, 176}, {0x20, 0xFF, 0x40}, {255, 0xC2, 0x1A}}, boxes[2][3] = {{0x17, 0x12, 0x1C}, {0xE6, 0xE0, 0xD8}};
+        for (int bi = 0; bi < 2; bi++) {
+            int first[3] = {0, 0, 0}, first1[3] = {0, 0, 0};
+            for (int li = 0; li < 3; li++) {
+                varc_flat_set_colours(leds[li][0], leds[li][1], leds[li][2], boxes[bi][0], boxes[bi][1], boxes[bi][2]);
+                int got[2][3];
+                for (int level = 0; level <= 1; level++) {
+                    cairo_surface_t *s4 = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+                    cairo_t *c4 = cairo_create(s4);
+                    uint8_t r4[VARC_RINGS][VARC_LEDS];
+                    memset(r4, 0, sizeof r4);
+                    r4[0][0] = (uint8_t)level;
+                    double t4[VARC_RINGS] = {0, 0, 0, 0};
+                    varc_flat_draw(c4, &g0, w, h, r4, 15, t4, 0, 0);
+                    cairo_surface_flush(s4);
+                    unsigned char *d4 = cairo_image_surface_get_data(s4);
+                    int st4 = cairo_image_surface_get_stride(s4);
+                    double a = varc_flat_led_angle(&g0, 0);
+                    varc_flat_center(&g0, 0, &cx2, &cy2);
+                    unsigned char *pp = d4 + (int)lround(cy2 + sin(a) * 61 * g0.s) * st4 + (int)lround(cx2 + cos(a) * 61 * g0.s) * 4;
+                    got[level][0] = pp[2];
+                    got[level][1] = pp[1];
+                    got[level][2] = pp[0];
+                    cairo_destroy(c4);
+                    cairo_surface_destroy(s4);
+                }
+                if (li == 0) {
+                    memcpy(first, got[0], sizeof first);
+                    memcpy(first1, got[1], sizeof first1);
+                }
+                CHECK(near(got[0][0], first[0], 1) && near(got[0][1], first[1], 1) && near(got[0][2], first[2], 1), "box %d: the LEDs %d %d %d do not tint the empty led (%d %d %d against %d %d %d)", bi, leds[li][0], leds[li][1], leds[li][2], got[0][0], got[0][1], got[0][2], first[0], first[1], first[2]);
+                double d = sqrt(pow(got[0][0] - got[1][0], 2) + pow(got[0][1] - got[1][1], 2) + pow(got[0][2] - got[1][2], 2));
+                CHECK(d >= (bi == 0 ? 50 : 30), "box %d, LEDs %d %d %d: the empty led is clearly not level 1 (contrast %.0f, empty %d %d %d, level 1 %d %d %d)", bi, leds[li][0], leds[li][1], leds[li][2], d, got[0][0], got[0][1], got[0][2], got[1][0], got[1][1], got[1][2]);
+            }
+            (void)first1;
+        }
+        varc_flat_set_colours(255, 127, 176, 0x17, 0x12, 0x1C);
     }
     cairo_destroy(cr);
     cairo_surface_destroy(sf);

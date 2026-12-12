@@ -170,15 +170,27 @@ static double cl01(double v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 #define TL(i, v) cl01((v) + grid_dl[i]) // a colour of the lit keys
 #define TP(i, v) cl01((v) + grid_dp[i]) // a colour of the plate
 
-// M67: the unlit key. the one number that sets it is here; the direction says which way to move it. (M68: the stronger top levels of M67 are gone, levels 12 to 15 are drawn as in M66.)
-// the unlit key: a light milky grey that does not look at the GRID (plate) colour. its colour is the old silver value (the keys' own 0.775 grey) plus this share of the way the GRID LEDS colour is from
-// the default amber, so the default LEDs give exactly the grey the grid always had. higher: the unlit keys take more of the LED colour (0.10 .. 0.15 is a slight tint; 0 is a pure grey)
-#define GRID_UNLIT_TINT 0.12
-#define UN(i, v) cl01((v) + GRID_UNLIT_TINT * grid_dl[i]) // a colour of an unlit key (and the start of every lit level)
+// M69 (docs/port/phase-m69.md): the empty key and the lit key's face. every number that sets them is here; the direction says which way to move one. (M68: the stronger top levels of M67 are gone, M69 does not
+// bring them back: the level curve and the outer glow of levels 1 to 15 are as in M66.)
+// the empty key: plain neutral milky grey, flat and matte, a little pressed in. no tint from the GRID LEDS colour and none from the GRID plate. its colour is GRID_EMPTY_BASE mixed GRID_EMPTY_MIX of the way to
+// GRID_EMPTY_TO (a darker grey), with an inset shadow at its top edge. the default amber and silver grid keeps the base grey it always had for the lit keys' start (#C6C8CA)
+#define GRID_EMPTY_R 198      // the base grey #C6C8CA (also where every lit key starts from: the level curve)
+#define GRID_EMPTY_G 200
+#define GRID_EMPTY_B 202
+#define GRID_EMPTY_TO_R 138   // the grey it is mixed towards, #8A8C90
+#define GRID_EMPTY_TO_G 140
+#define GRID_EMPTY_TO_B 144
+#define GRID_EMPTY_MIX 0.18   // higher: a darker empty key (more different from level 1), 0 = the base grey itself
+#define GRID_EMPTY_SHADOW_ALPHA 0.22 // the inset shadow at the empty key's top edge (black at this strength); higher: a deeper pressed-in look, 0 = flat
+#define GRID_EMPTY_SHADOW_DY 2.0     // the shadow's offset down, in units: higher: a thicker shadow at the top, none at the bottom
+#define GRID_EMPTY_SHADOW_BLUR 3.0   // the shadow's soft edge, in units: higher: a softer, wider shadow
+// the lit key (level 1 to 15): the face is glossier, its top this share of the way to white from the key colour, and a soft inner light of the LED colour runs round the inside of the edge
+#define GRID_LIT_GLOSS 0.32  // higher: a glossier, lighter top of the face (0 = as before, only the +0.03 of M66)
+#define GRID_INNER_REACH 9.0 // how far the inner light reaches into the key, in units: higher: a larger glow, towards a filled key
+#define GRID_INNER_ALPHA 0.35 // the inner light's strength at the edge (the LED colour at this opacity): higher: a stronger rim of colour
 #else
 #define TL(i, v) (v)
 #define TP(i, v) (v)
-#define UN(i, v) (v)
 #endif
 
 static void draw_plate(cairo_t *cr, const vgrid_geom_t *g) {
@@ -254,10 +266,65 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
             cairo_pattern_destroy(p);
             // the silicone key: light grey, towards a glowing yellow with its led
             double base = down ? 0.70 : 0.775;
-            // M67: it starts from the milky unlit grey (UN), not from the plate colour, so a dark plate does not darken the keys
-            double rr = UN(0, base) + (TL(0, 1.00) - UN(0, base)) * l, gg = UN(1, base) + 0.005 + (TL(1, 0.80) - UN(1, base)) * l,
-                   bb = UN(2, base) + 0.015 + (TL(2, 0.16) - UN(2, base) - 0.015) * l;
             double in = down ? 0.8 : 0;
+#ifdef VGRID_WINDOW
+            // M69: the lit keys start from the plain neutral grey (no tint of the LED colour, M67's is gone), and are drawn with a glossier face and an inner light. the empty key is its own flat, pressed-in grey
+            double rr = base + (TL(0, 1.00) - base) * l, gg = base + 0.005 + (TL(1, 0.80) - base) * l, bb = base + 0.015 + (TL(2, 0.16) - base - 0.015) * l;
+            if (l <= 0) {
+                double dim = down ? 0.70 / 0.775 : 1.0; // a pressed key is a little darker
+                double er = (GRID_EMPTY_R + (GRID_EMPTY_TO_R - GRID_EMPTY_R) * GRID_EMPTY_MIX) / 255.0 * dim, eg = (GRID_EMPTY_G + (GRID_EMPTY_TO_G - GRID_EMPTY_G) * GRID_EMPTY_MIX) / 255.0 * dim,
+                       eb = (GRID_EMPTY_B + (GRID_EMPTY_TO_B - GRID_EMPTY_B) * GRID_EMPTY_MIX) / 255.0 * dim;
+                rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
+                cairo_set_source_rgb(cr, er, eg, eb); // flat and matte: one colour, no gradient
+                cairo_fill_preserve(cr);
+                cairo_save(cr);
+                cairo_clip(cr);
+                // the inset shadow: black at the top edge, soft, less at the sides, none at the bottom (offset down by GRID_EMPTY_SHADOW_DY, blurred by GRID_EMPTY_SHADOW_BLUR)
+                double reach = GRID_EMPTY_SHADOW_DY + GRID_EMPTY_SHADOW_BLUR;
+                cairo_pattern_t *sh = cairo_pattern_create_linear(0, y + in, 0, y + in + reach);
+                cairo_pattern_add_color_stop_rgba(sh, 0, 0, 0, 0, GRID_EMPTY_SHADOW_ALPHA);
+                cairo_pattern_add_color_stop_rgba(sh, GRID_EMPTY_SHADOW_DY / reach * 0.5, 0, 0, 0, GRID_EMPTY_SHADOW_ALPHA * 0.8);
+                cairo_pattern_add_color_stop_rgba(sh, 1, 0, 0, 0, 0);
+                cairo_set_source(cr, sh);
+                cairo_rectangle(cr, x + in, y + in, KEY - 2 * in, reach);
+                cairo_fill(cr);
+                cairo_pattern_destroy(sh);
+                for (int side = 0; side < 2; side++) {
+                    double sx = side == 0 ? x + in : x + KEY - in;
+                    cairo_pattern_t *sp = cairo_pattern_create_linear(sx, 0, sx + (side == 0 ? 1 : -1) * GRID_EMPTY_SHADOW_BLUR, 0);
+                    cairo_pattern_add_color_stop_rgba(sp, 0, 0, 0, 0, GRID_EMPTY_SHADOW_ALPHA * 0.5);
+                    cairo_pattern_add_color_stop_rgba(sp, 1, 0, 0, 0, 0);
+                    cairo_set_source(cr, sp);
+                    cairo_rectangle(cr, side == 0 ? x + in : x + KEY - in - GRID_EMPTY_SHADOW_BLUR, y + in, GRID_EMPTY_SHADOW_BLUR, KEY - 2 * in);
+                    cairo_fill(cr);
+                    cairo_pattern_destroy(sp);
+                }
+                cairo_restore(cr);
+                cairo_new_path(cr);
+            } else {
+                rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
+                cairo_pattern_t *p2 = cairo_pattern_create_linear(0, y, 0, y + KEY);
+                cairo_pattern_add_color_stop_rgb(p2, 0, rr + (1 - rr) * GRID_LIT_GLOSS, gg + (1 - gg) * GRID_LIT_GLOSS, bb + (1 - bb) * GRID_LIT_GLOSS);
+                cairo_pattern_add_color_stop_rgb(p2, 1, rr - 0.025, gg - 0.025, bb - 0.025);
+                cairo_set_source(cr, p2);
+                cairo_fill(cr);
+                cairo_pattern_destroy(p2);
+                // the soft inner light: the LED colour, GRID_INNER_ALPHA at the edge, fading to nothing GRID_INNER_REACH inside (rings of the key's own shape, each a unit wide)
+                cairo_save(cr);
+                rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
+                cairo_clip(cr);
+                cairo_set_line_width(cr, 1.0);
+                for (int k = 0; k < (int)GRID_INNER_REACH; k++) {
+                    double f = 1.0 - (k + 0.5) / GRID_INNER_REACH;
+                    rounded_rect(cr, x + in + k + 0.5, y + in + k + 0.5, KEY - 2 * in - 2 * k - 1, KEY - 2 * in - 2 * k - 1, fmax(4.2 - k - 0.5, 0.6));
+                    cairo_set_source_rgba(cr, TL(0, 1.0), TL(1, 0.76), TL(2, 0.10), GRID_INNER_ALPHA * f * f);
+                    cairo_stroke(cr);
+                }
+                cairo_restore(cr);
+            }
+            p = NULL;
+#else
+            double rr = base + (TL(0, 1.00) - base) * l, gg = base + 0.005 + (TL(1, 0.80) - base) * l, bb = base + 0.015 + (TL(2, 0.16) - base - 0.015) * l;
             rounded_rect(cr, x + in, y + in, KEY - 2 * in, KEY - 2 * in, 4.2);
             p = cairo_pattern_create_linear(0, y, 0, y + KEY);
             cairo_pattern_add_color_stop_rgb(p, 0, fmin(rr + 0.03, 1), fmin(gg + 0.03, 1), fmin(bb + 0.03, 1));
@@ -265,6 +332,7 @@ static void draw_keys(cairo_t *cr, const vgrid_geom_t *g, const uint8_t level[VG
             cairo_set_source(cr, p);
             cairo_fill(cr);
             cairo_pattern_destroy(p);
+#endif
             if (l > 0) {
                 // the led behind the silicone: brightest in the middle
                 double cx = x + KEY / 2, cy = y + KEY / 2;

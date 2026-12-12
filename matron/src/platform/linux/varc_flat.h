@@ -34,7 +34,9 @@ extern "C" {
 #define VF_ROT_W 88.0    // the ROT button (as the grid's: 88 x 26)
 #define VF_ROT_H 26.0
 #define VF_ROT_GAP 6.0   // between the box and the ROT button
-#define VF_UNLIT 0.06    // the strength of a led that is off (M66: 6 %, was 9 %)
+#define VF_UNLIT 0.06    // M66: the lit leds with the device brightness turned down fade from this strength (an empty led itself is neutral since M69, below)
+// M69 (docs/port/phase-m69.md): an empty led is neutral, no tint of the ARC LEDS colour: the box colour moved VF_EMPTY_MIX of the way to white (a dark box) or to black (a light box). the lit leds are as in M66 and M68.
+#define VF_EMPTY_MIX 0.07 // higher: a more visible empty led (more different from the box, and from nothing: the lit levels start at 42 % of the LED colour); 0 = an empty led the colour of the box
 #define VF_LIT_BASE 0.38 // M66: a lit led (level 1 .. 15) is VF_LIT_BASE + VF_LIT_SPAN x level / 15 of the led colour
 #define VF_LIT_SPAN 0.62
 #define VF_CORE_FROM 12  // M66: from this level up the led colour is mixed towards white

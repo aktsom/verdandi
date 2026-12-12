@@ -1747,7 +1747,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         time.sleep(2)
         pu = grid_png(71)
         u0 = grid_at(pu, kx(3), kx(0))
-        result("m67-unlit-default", near(u0, (198, 200, 202), 7) and min(u0) >= 170, "the unlit key with the default colours is the light grey it always was: %r (about 198 200 202)" % (u0,))
+        result("m67-unlit-default", near(u0, (187, 189, 192), 7) and min(u0) >= 170, "the empty key with the default colours is the neutral milky grey of M69: %r (about 187 189 192)" % (u0,))
         # a dark plate: the unlit key stays the same light grey and the plate is dark
         run("require('core/ui_settings').set_look('grid_box', '101014') print('VT_DP sent')\n", "VT_DP sent", 10)
         time.sleep(2)
@@ -1759,12 +1759,12 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         time.sleep(2)
         pb = grid_png(73)
         ub = grid_at(pb, kx(3), kx(0))
-        result("m67-unlit-tint", (ub[2] - ub[0]) >= (u0[2] - u0[0]) + 30 and min(ub) >= 160 and max(abs(a - b) for a, b in zip(ub, u0)) <= 60, "GRID LEDS #2060FF tint the unlit key slightly blue and it stays light: %r (default %r)" % (ub, u0))
+        result("m69-empty-notint", near(ub, u0, 4), "GRID LEDS #2060FF do not tint the empty key any more (M69): %r (default %r)" % (ub, u0))
         run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') print('VT_BK sent')\n", "VT_BK sent", 10)
         time.sleep(2)
         # the levels with the default colours, as on the M66 build (M68: the M67 stronger top levels are gone). 15 isolated keys, every second column and row (the glows of two keys do not touch): level i + 1 at
-        # column 2 (i % 8), row 2 (i // 8) (counted from 0); the middle of each key and a point 22 units to the right of it (in the glow) against the numbers measured on the M66 build (R G B, R G B)
-        gold_grid = [(205, 202, 190, 224, 223, 221), (211, 206, 178, 225, 223, 215), (217, 208, 168, 226, 221, 209), (223, 211, 158, 227, 221, 203), (228, 214, 151, 228, 219, 198), (232, 216, 144, 228, 219, 192), (236, 220, 139, 229, 218, 187), (240, 223, 134, 230, 218, 181), (244, 225, 131, 231, 216, 174), (247, 228, 128, 232, 216, 169), (249, 230, 128, 233, 215, 164), (251, 233, 128, 234, 213, 159), (253, 234, 129, 235, 213, 153), (254, 237, 131, 236, 212, 147), (254, 239, 136, 237, 211, 141)]
+        # column 2 (i % 8), row 2 (i // 8) (counted from 0); the middle of each key and a point 22 units to the right of it (in the glow) against the numbers measured on the M66 build for the glow and on the M69 look for the key face (R G B, R G B)
+        gold_grid = [(210, 207, 196, 224, 223, 221), (215, 210, 185, 225, 223, 215), (221, 212, 176, 226, 221, 209), (225, 216, 167, 227, 221, 203), (230, 217, 161, 228, 219, 198), (234, 220, 154, 228, 219, 192), (237, 223, 150, 229, 218, 187), (241, 225, 145, 230, 218, 181), (244, 227, 142, 231, 216, 174), (246, 230, 139, 232, 216, 169), (249, 232, 138, 233, 215, 164), (251, 234, 137, 234, 213, 159), (252, 236, 137, 235, 213, 153), (254, 238, 138, 236, 212, 147), (254, 240, 141, 237, 211, 141)]
         run("local g = grid.connect(GP.port) g:all(0) " + " ".join("g:led(%d, %d, %d)" % (2 * (i % 8) + 1, 2 * (i // 8) + 1, i + 1) for i in range(15)) + " g:refresh() print('VT_LV sent')\n", "VT_LV sent", 10)
         time.sleep(2)
         pl_ = grid_png(74)
@@ -1776,8 +1776,8 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
                 bad.append("level %d: key %r (M66 %r) glow %r (M66 %r)" % (i + 1, mid, gold_grid[i][0:3], glow, gold_grid[i][3:6]))
         k11, k9 = grid_at(pl_, kx(2 * (10 % 8)), kx(2 * (10 // 8))), grid_at(pl_, kx(2 * (8 % 8)), kx(2 * (8 // 8)))
         n11 = grid_at(pl_, kx(2 * (10 % 8)) + 22, kx(2 * (10 // 8)))
-        result("m67-mid-levels", near(k11, (249, 230, 128), 10) and near(k9, (244, 225, 131), 10) and near(n11, (233, 215, 164), 10), "levels 9 and 11 are as in M66: %r %r (about 244 225 131, 249 230 128), the glow of 11: %r (about 233 215 164)" % (k9, k11, n11))
-        result("m68-levels-grid", not bad, "levels 1 to 15 of the virtual grid are as on the M66 build (the key and its glow, 8 off at the most)" if not bad else "; ".join(bad[:4]))
+        result("m67-mid-levels", near(k11, (249, 232, 138), 10) and near(k9, (244, 227, 142), 10) and near(n11, (233, 215, 164), 10), "levels 9 and 11: the key face of the M69 look %r %r (about 244 227 142, 249 232 138), the glow of 11 as in M66: %r (about 233 215 164)" % (k9, k11, n11))
+        result("m68-levels-grid", not bad, "levels 1 to 15 of the virtual grid are as measured (the key face of the M69 look, the glow as on the M66 build, 8 off at the most)" if not bad else "; ".join(bad[:4]))
         # the arc: ring n (0 to 3) is centred at 104 + 160 n, 104 (688 x 240 units); led 1 is at the top: its middle is 61 units above the centre, a point just outside the led 71 above. 4 pictures of 4 rings
         gold_arc = [((121, 64, 90), (23, 18, 28)), ((130, 68, 96), (23, 18, 28)), ((140, 73, 102), (23, 18, 28)), ((150, 77, 109), (23, 18, 28)), ((159, 82, 115), (23, 18, 28)), ((169, 86, 121), (23, 18, 28)), ((178, 91, 127), (25, 19, 29)), ((188, 95, 133), (27, 20, 30)), ((198, 100, 139), (28, 21, 31)), ((207, 104, 145), (29, 22, 32)), ((217, 109, 152), (31, 21, 33)), ((227, 124, 164), (33, 22, 34)), ((236, 140, 178), (35, 23, 36)), ((246, 158, 192), (36, 24, 36)), ((255, 176, 206), (38, 25, 37))]
         bad = []
@@ -1791,6 +1791,38 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
                 if not (near(mid, gold_arc[v - 1][0], 8) and near(out, gold_arc[v - 1][1], 8)):
                     bad.append("level %d: led %r (M66 %r) glow %r (M66 %r)" % (v, mid, gold_arc[v - 1][0], out, gold_arc[v - 1][1]))
         result("m68-levels-arc", not bad, "levels 1 to 15 of the virtual arc are as on the M66 build (the led and the glow just outside it, 8 off at the most)" if not bad else "; ".join(bad[:4]))
+        # ---- M69 (docs/port/phase-m69.md): the empty key and the empty LED are clearly not level 1 ----
+        # the grid (128 keys, 780 x 478 units): key (0, 0) is empty, key (2, 2) is at level 1; silver and dark plate, amber and pink LEDs. the empty key and level 1 are compared in the middle of the face and 12 units to the
+        # left of the middle (where the inner light of the lit key is); the empty key must not depend on the LEDs or the plate, and is flat (the same near the bottom) with a darker top edge
+        def dist(a, b): return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+        run("local g = grid.connect(GP.port) g:all(0) g:led(3, 3, 1) g:refresh() print('VT_E1 sent')\n", "VT_E1 sent", 10)
+        emp, bad, n = [], [], 0
+        for leds, plate in (("FFC21A", "DEDFE1"), ("FFC21A", "101014"), ("FF7FB0", "DEDFE1"), ("FF7FB0", "101014")):
+            run("local u = require('core/ui_settings') u.set_look('grid_leds', '%s') u.set_look('grid_box', '%s') print('VT_E2 sent')\n" % (leds, plate), "VT_E2 sent", 10)
+            time.sleep(2)
+            pe = grid_png(81 + n); n += 1
+            e_mid, e_edge, l_mid, l_edge = grid_at(pe, kx(0), kx(0)), grid_at(pe, kx(0) - 12, kx(0)), grid_at(pe, kx(2), kx(2)), grid_at(pe, kx(2) - 12, kx(2))
+            emp.append((e_mid, grid_at(pe, kx(0), kx(0) + 12), grid_at(pe, kx(0), kx(0) - 14)))
+            if dist(e_mid, l_mid) < 20 or dist(e_edge, l_edge) < 20:
+                bad.append("%s on %s: contrast %.0f in the middle, %.0f at the edge (empty %r %r, level 1 %r %r)" % (leds, plate, dist(e_mid, l_mid), dist(e_edge, l_edge), e_mid, e_edge, l_mid, l_edge))
+        result("m69-grid-contrast", not bad, "the empty key is clearly not level 1 with amber and pink LEDs on a silver and a dark plate (an RGB distance of 20 at least, in the middle and at the edge)" if not bad else "; ".join(bad))
+        result("m69-grid-empty-neutral", all(near(e[0], emp[0][0], 4) for e in emp) and abs(emp[0][0][0] - emp[0][0][2]) <= 10, "the empty key is the same neutral grey whatever the LEDs and the plate: %r" % ([e[0] for e in emp],))
+        result("m69-grid-empty-flat", all(abs(e[0][0] - e[1][0]) <= 4 and e[2][0] <= e[0][0] - 10 for e in emp), "the empty key is flat (the middle and near the bottom alike) with a darker top edge (the inset shadow): %r" % (emp[0],))
+        run("local u = require('core/ui_settings') u.set_look('grid_leds', 'FFC21A') u.set_look('grid_box', 'DEDFE1') print('VT_E3 sent')\n", "VT_E3 sent", 10)
+        # the arc: ring 1, led 1 (at the top) is at level 1, led 33 (at the bottom) is empty; the box is the default dark one. the ARC LEDS colour changes (pink, green): the empty led must not
+        gold_empty = None
+        results = []
+        for leds in ("FF7FB0", "20FF40", "FFC21A"):
+            run("require('core/ui_settings').set_look('arc_leds', '%s') ARCP = ARCP or arc.connect() ARCP:all(0) ARCP:led(1, 1, 1) ARCP:refresh() print('VT_E4 sent')\n" % leds, "VT_E4 sent", 10)
+            time.sleep(2)
+            pa = arc_png(90 + len(results))
+            e_led, l_led = arc_at(pa, 104, 104 + 61), arc_at(pa, 104, 104 - 61)
+            results.append((leds, e_led, l_led))
+        e0 = results[0][1]
+        result("m69-arc-empty-neutral", all(near(r[1], e0, 3) for r in results) and abs(e0[0] - e0[2]) <= 12, "the empty arc LED is neutral and the ARC LEDS colour does not tint it: %r" % ([(r[0], r[1]) for r in results],))
+        result("m69-arc-contrast", all(dist(r[1], r[2]) >= 40 for r in results), "the empty arc LED is clearly not level 1 (an RGB distance of 40 at least): %r" % ([(r[0], r[1], r[2], round(dist(r[1], r[2]))) for r in results],))
+        run("require('core/ui_settings').set_look('arc_leds', 'FF7FB0') print('VT_E5 sent')\n", "VT_E5 sent", 10)
+
         # RESET WINDOWS keeps the sizes and the key count: the 64-key grid, both windows made larger, the grid moved by the owner, then RESET WINDOWS
         run("print('VT_S64 ' .. tostring(_norns.grid_test(3, 1, 0, 0)))\n", "VT_S64", 10)
         time.sleep(3)
@@ -1861,6 +1893,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         result("m68-reset-size", size_near(q7.get("grid"), (702, 430)) and size_near(q7.get("arc"), (619, 216)) and q7.get("grid_saved") is None and q7.get("arc_saved") is None and conf("grid-window.conf") in (None, "?") and conf("arc-window.conf") in (None, "?")
                and conf_sz("grid-window.conf") == (702, 430, 780, 478) and conf_sz("arc-window.conf") == (619, 216, 688, 240) and size_near(q8.get("grid"), (702, 430)) and size_near(q8.get("arc"), (619, 216)),
                "RESET WINDOWS keeps the sizes and the remembered sizes (now %r %r, after close and open %r %r; files %r %r, no place in them)" % (q7.get("grid"), q7.get("arc"), q8.get("grid"), q8.get("arc"), conf_sz("grid-window.conf"), conf_sz("arc-window.conf")))
+
     except Exception as e:
         result("m66-error", False, "%s" % e)
     sys.exit(0)

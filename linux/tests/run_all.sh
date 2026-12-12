@@ -168,7 +168,7 @@ run "lua:SYSTEM > DEVICES > GRID on the Mac: unchanged, no setting (M50 stage 4)
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_colours_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsc" 2> "$T/vsc.err" || cat "$T/vsc.err"
 run "c:M66 GRID LEDS and GRID tint the grid skin (the default colours draw exactly the old picture, a plate colour and a lit colour show, the levels stay)" "$T/vsc"
 cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" $(pkg-config --cflags cairo) linux/tests/vgrid_skin_levels_test.c "$P/vgrid_skin.c" -lm $(pkg-config --libs cairo) -o "$T/vsl" 2> "$T/vsl.err" || cat "$T/vsl.err"
-run "c:M67 the unlit grid key is light and milky and the same on every plate, the default grid is as before; M68 all 15 levels are as on the M66 build (the M67 stronger top levels are gone)" "$T/vsl"
+run "c:M69 the empty grid key is flat neutral grey, no LED tint, no plate dependence, clearly not level 1 (contrast probes), lit keys glossy with an inner light, level curve and glow as M66" "$T/vsl"
 run "c:vgrid window code compiles without VGRID_WINDOW (M43: the Mac and Windows view of sdl_bridge.cc; the Windows CI found a macro that only the Linux build had)" bash linux/tests/vgrid_no_rotate_build_test.sh
 run "midi:vgrid guard (M41: ROTATE and the multi-press are Linux desktop only: not in the Mac build, not on Windows)" bash linux/tests/vgrid_view_guard_test.sh
 # libmonome's write to a port that is slow to take data: no message cut in the middle (linux/patches/libmonome-write-retry.patch)

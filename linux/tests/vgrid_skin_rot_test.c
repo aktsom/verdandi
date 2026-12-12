@@ -29,7 +29,13 @@ static int fails = 0;
 #define MARGIN 18.0
 
 // the plate before M41 (the rows above the bar, FNV-1a of the pixels at one pixel per unit), made with the old vgrid_skin.c
+// the Mac build (no VGRID_WINDOW) draws that picture to this day
+#ifndef VGRID_WINDOW
 static const unsigned long long golden[4] = {0, 0xf66ad4c6374ad6acULL, 0xf22304715880915cULL, 0xb2d4e5b62044728dULL};
+#else
+// M69: on the Linux desktop and Windows the empty keys are flat and neutral (inset shadow) and the lit keys have a glossy face with an inner light: the same picture, drawn with the M69 look (made with this source)
+static const unsigned long long golden[4] = {0, 0x9715cb0a6fc3931bULL, 0x4ef65ea4224fbbcbULL, 0x9f23ac8c9cf40d2aULL};
+#endif
 
 typedef struct {
     cairo_surface_t *sf;
