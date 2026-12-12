@@ -36,3 +36,11 @@ Checked against the code: `place_reset` never touched the 64/128/256 key count (
 ## Not testable here
 
 The owner's own eyes on the unlit key and the top levels (listed in `HARDWARE-CHECKLIST.md`), a real mouse drag, and the **second monitor** case (a window left on a screen that is unplugged), which was never tested on real hardware.
+
+## CI follow-up (first Windows run of M67)
+
+All seven `m67-*` probes passed on Windows. Two M66 probes (`m66-grid-default`, `m66-grid-live`) failed
+only because their bounds were written for the old, less white level-15 core: the default amber key
+measured (255, 249, 192) against "blue at most 180", and the green key (98, 255, 215) against "red at
+most 60". Both colours are still the chosen colour. The bounds now read "blue at most 215 and 40 under
+red" (amber) and "red at most 130 and green 100 over red" (green). No skin code changed.

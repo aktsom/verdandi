@@ -1650,7 +1650,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         # the pictures with the default colours
         g0 = grid_png(61); a0 = arc_png(61)
         pl, key = grid_at(g0, 31, 214), grid_at(g0, 60, 60)
-        result("m66-grid-default", near(pl, hexc("DEDFE1"), 4) and key[0] >= 230 and key[1] >= 200 and key[2] <= 180, "the default grid: plate %r (wanted about #DEDFE1), lit key %r (amber)" % (pl, key))
+        result("m66-grid-default", near(pl, hexc("DEDFE1"), 4) and key[0] >= 230 and key[1] >= 200 and key[2] <= 215 and key[2] <= key[0] - 40, "the default grid: plate %r (wanted about #DEDFE1), lit key %r (amber)" % (pl, key))
         bx = arc_at(a0, 16, 104)
         result("m66-arc-default", near(bx, hexc("17121C"), 4), "the default arc box %r (wanted about #17121C)" % (bx,))
         # a new colour for each: live in the pictures, saved in ui.conf
@@ -1658,7 +1658,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         time.sleep(2)
         g1 = grid_png(62); a1 = arc_png(62)
         pl, key = grid_at(g1, 31, 214), grid_at(g1, 60, 60)
-        result("m66-grid-live", near(pl, hexc("3050A0"), 4) and key[1] >= 200 and key[0] <= 60, "GRID #3050A0 and GRID LEDS #00FF40 applied at once: plate %r, lit key %r (green)" % (pl, key))
+        result("m66-grid-live", near(pl, hexc("3050A0"), 4) and key[1] >= 200 and key[0] <= 130 and key[1] - key[0] >= 100, "GRID #3050A0 and GRID LEDS #00FF40 applied at once: plate %r, lit key %r (green)" % (pl, key))
         bx = arc_at(a1, 16, 104)
         result("m66-arc-live", near(bx, hexc("204060"), 4), "ARC #204060 applied at once: box %r" % (bx,))
         try:
