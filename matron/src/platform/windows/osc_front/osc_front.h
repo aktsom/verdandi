@@ -20,6 +20,9 @@ extern "C" {
 
 #define OSC_FRONT_PORT 12002
 enum { OSC_FRONT_GRID = 0, OSC_FRONT_ARC = 1, OSC_FRONT_KINDS = 2 };
+// M71 (docs/port/phase-m71.md): more devices than the two virtual ones: every real grid that is shared is a device of its own (own id, own name, own UDP port). a slot is a number from 0 to OSC_FRONT_MAX - 1:
+// 0 and 1 are the virtual grid and arc, the others are given by osc_front_slot_for(key) to a real device (the grid's serial). every function that takes a kind takes any slot
+enum { OSC_FRONT_MAX = 10 };
 // what a device event is (osc_front_device_event)
 enum { OSC_FRONT_EV_KEY = 0, OSC_FRONT_EV_ENC = 1, OSC_FRONT_EV_ENC_KEY = 2 };
 
@@ -42,6 +45,14 @@ extern int osc_front_set_share(int kind, int on);
 extern const char *osc_front_state(int kind, char *buf, size_t cap);
 extern int osc_front_wanted(int kind);  // the switch is on
 extern int osc_front_attached(int kind); // a device is announced
+
+// M71: the slot of a real device, by its key (the serial of the grid): the same key gets the same slot for the whole run. -1 when no slot is left. the slot starts off (set it with osc_front_set_share)
+extern int osc_front_slot_for(const char *key);
+// the key of a slot ("" for the two virtual ones and for a free slot), and whether any real slot exists: for Lua's list of the grids that are shared
+extern const char *osc_front_slot_key(int slot);
+// attach a real device: id (the serial, "m1000123": what a program sees as the device's id), type (the name, "monome 128"), feed (the bytes of the mext protocol that the other program sent: the host writes them to the
+// device). NULL feed: the host's feed. returns the port the device listens on, 0 if it could not be attached (the switch is off, or the discovery port is gone)
+extern int osc_front_attach_real(int slot, int cols, int rows, void *device, const char *id, const char *type, void (*feed)(void *device, const uint8_t *bytes, size_t n));
 
 // the device exists (cols x rows for a grid, 0 x 0 for an arc; device is what the host's feed gets back): announced to the programs that asked
 extern int osc_front_attach(int kind, int cols, int rows, void *device);

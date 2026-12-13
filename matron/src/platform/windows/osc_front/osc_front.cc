@@ -30,6 +30,8 @@ typedef int sock_t;
 namespace {
 
 struct Slot {
+    std::string key; // M71: a real device's key (its serial); "" for the two virtual devices
+    void (*feed_fn)(void *device, const uint8_t *bytes, size_t n) = nullptr; // M71: a real device's own way to take bytes (NULL: the host's feed)
     bool wanted = false;
     bool attached = false;
     int cols = 0, rows = 0;
@@ -46,7 +48,7 @@ struct Front {
     std::recursive_mutex lock;
     osc_front_host_t host{};
     bool inited = false;
-    Slot slot[OSC_FRONT_KINDS];
+    Slot slot[OSC_FRONT_MAX];
     sock_t disc = SOCK_BAD;
     std::vector<std::pair<std::string, int>> notify;
     std::thread th;
@@ -59,7 +61,7 @@ struct Front {
 
 Front F;
 
-bool is_grid(int kind) { return kind == OSC_FRONT_GRID; }
+bool is_grid(int kind) { return kind >= 0 && kind < OSC_FRONT_MAX && (kind == OSC_FRONT_GRID || (kind >= OSC_FRONT_MAX && F.slot[kind].cols > 0)); }
 
 void sock_close(sock_t s) {
 #ifdef _WIN32
@@ -203,7 +205,12 @@ void reply_info(Slot &s, const std::string &host, int port) {
 }
 
 void feed(Slot &s, const std::vector<uint8_t> &b) {
-    if (!b.empty() && F.host.feed != nullptr && s.dev != nullptr) {
+    if (b.empty() || s.dev == nullptr) {
+        return;
+    }
+    if (s.feed_fn != nullptr) {
+        s.feed_fn(s.dev, b.data(), b.size());
+    } else if (F.host.feed != nullptr) {
         F.host.feed(s.dev, b.data(), b.size());
     }
 }
@@ -360,7 +367,7 @@ void disc_message(const char *path, const char *types, lo_arg **argv, int argc) 
         return;
     }
     if (p == "/serialosc/list") {
-        for (int k = 0; k < OSC_FRONT_KINDS; k++) {
+        for (int k = 0; k < OSC_FRONT_MAX; k++) {
             Slot &s = F.slot[k];
             if (s.attached) {
                 lo_message m = lo_message_new();
@@ -430,7 +437,7 @@ void loop() {
             if (F.disc != SOCK_BAD) {
                 socks.push_back({F.disc, -1});
             }
-            for (int k = 0; k < OSC_FRONT_KINDS; k++) {
+            for (int k = 0; k < OSC_FRONT_MAX; k++) {
                 if (F.slot[k].sock != SOCK_BAD) {
                     socks.push_back({F.slot[k].sock, k});
                 }
@@ -560,7 +567,7 @@ void osc_front_shutdown(void) {
 }
 
 int osc_front_set_share(int kind, int on) {
-    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+    if (kind < 0 || kind >= OSC_FRONT_MAX) {
         return 0;
     }
     int result;
@@ -603,7 +610,7 @@ int osc_front_set_share(int kind, int on) {
 
 const char *osc_front_state(int kind, char *buf, size_t cap) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+    if (kind < 0 || kind >= OSC_FRONT_MAX) {
         snprintf(buf, cap, "off");
         return buf;
     }
@@ -633,17 +640,17 @@ const char *osc_front_state(int kind, char *buf, size_t cap) {
 
 int osc_front_wanted(int kind) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    return kind >= 0 && kind < OSC_FRONT_KINDS && F.slot[kind].wanted;
+    return kind >= 0 && kind < OSC_FRONT_MAX && F.slot[kind].wanted;
 }
 
 int osc_front_attached(int kind) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    return kind >= 0 && kind < OSC_FRONT_KINDS && F.slot[kind].attached;
+    return kind >= 0 && kind < OSC_FRONT_MAX && F.slot[kind].attached;
 }
 
-int osc_front_attach(int kind, int cols, int rows, void *device) {
+static int attach_common(int kind, int cols, int rows, void *device, const char *id, const char *type, void (*feed_fn)(void *, const uint8_t *, size_t)) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+    if (kind < 0 || kind >= OSC_FRONT_MAX) {
         return 0;
     }
     Slot &s = F.slot[kind];
@@ -659,27 +666,63 @@ int osc_front_attach(int kind, int cols, int rows, void *device) {
     s.cols = cols;
     s.rows = rows;
     s.dev = device;
+    s.feed_fn = feed_fn;
     s.host = "127.0.0.1";
     s.dport = 8000;
     s.prefix = "/monome";
-    if (is_grid(kind)) {
-        s.id = "m0000001"; // the id the virtual grid always had
-        char t[48];
-        snprintf(t, sizeof t, "monome %d (virtual)", cols * rows);
-        s.type = t;
-    } else {
-        s.id = "m0000002"; // the virtual arc's own id
-        s.type = "monome arc 4 (virtual)";
-    }
+    s.id = id;
+    s.type = type;
     s.attached = true;
     feed(s, clear_bytes(kind)); // the other program starts from a dark device
     notify_all("/serialosc/add", s);
     return s.port;
 }
 
+int osc_front_attach(int kind, int cols, int rows, void *device) {
+    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+        return 0;
+    }
+    if (is_grid(kind)) {
+        char t[48];
+        snprintf(t, sizeof t, "monome %d (virtual)", cols * rows);
+        return attach_common(kind, cols, rows, device, "m0000001", t, nullptr); // the id the virtual grid always had
+    }
+    return attach_common(kind, cols, rows, device, "m0000002", "monome arc 4 (virtual)", nullptr); // the virtual arc's own id
+}
+
+int osc_front_attach_real(int slot, int cols, int rows, void *device, const char *id, const char *type, void (*feed_fn)(void *, const uint8_t *, size_t)) {
+    if (slot < OSC_FRONT_KINDS || slot >= OSC_FRONT_MAX) {
+        return 0;
+    }
+    return attach_common(slot, cols, rows, device, id != nullptr ? id : "", type != nullptr ? type : "monome", feed_fn);
+}
+
+int osc_front_slot_for(const char *key) {
+    std::lock_guard<std::recursive_mutex> g(F.lock);
+    if (key == nullptr || key[0] == 0) {
+        return -1;
+    }
+    for (int k = OSC_FRONT_KINDS; k < OSC_FRONT_MAX; k++) {
+        if (F.slot[k].key == key) {
+            return k;
+        }
+    }
+    for (int k = OSC_FRONT_KINDS; k < OSC_FRONT_MAX; k++) {
+        if (F.slot[k].key.empty()) {
+            F.slot[k].key = key;
+            return k;
+        }
+    }
+    return -1;
+}
+
+const char *osc_front_slot_key(int slot) {
+    return slot >= OSC_FRONT_KINDS && slot < OSC_FRONT_MAX ? F.slot[slot].key.c_str() : "";
+}
+
 void osc_front_detach(int kind) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+    if (kind < 0 || kind >= OSC_FRONT_MAX) {
         return;
     }
     Slot &s = F.slot[kind];
@@ -690,6 +733,7 @@ void osc_front_detach(int kind) {
     feed(s, clear_bytes(kind)); // what the other program drew does not stay on the device that goes back to norns
     s.attached = false;
     s.dev = nullptr;
+    s.feed_fn = nullptr;
     close_slot_socket(s);
     maybe_close_discovery();
 }
@@ -697,7 +741,7 @@ void osc_front_detach(int kind) {
 void osc_front_device_event(void *ctx, int ev, int a, int b) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
     int kind = (int)(intptr_t)ctx;
-    if (kind < 0 || kind >= OSC_FRONT_KINDS || !F.slot[kind].attached) {
+    if (kind < 0 || kind >= OSC_FRONT_MAX || !F.slot[kind].attached) {
         return;
     }
     Slot &s = F.slot[kind];
@@ -722,11 +766,11 @@ void osc_front_device_event(void *ctx, int ev, int a, int b) {
 
 int osc_front_device_port(int kind) {
     std::lock_guard<std::recursive_mutex> g(F.lock);
-    return kind >= 0 && kind < OSC_FRONT_KINDS ? F.slot[kind].port : 0;
+    return kind >= 0 && kind < OSC_FRONT_MAX ? F.slot[kind].port : 0;
 }
 
 const char *osc_front_device_id(int kind) {
-    return kind >= 0 && kind < OSC_FRONT_KINDS ? F.slot[kind].id.c_str() : "";
+    return kind >= 0 && kind < OSC_FRONT_MAX ? F.slot[kind].id.c_str() : "";
 }
 
 } // extern "C"
