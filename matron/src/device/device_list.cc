@@ -14,6 +14,9 @@
 #ifdef NORNS_LINUX_DESKTOP
 #include "device_dedupe.h"
 #endif
+#ifdef VGRID_SHARE
+#include "../platform/windows/osc_front/osc_front.h" // M71: SHARE for a real grid
+#endif
 
 static int id = 0;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -281,6 +284,12 @@ extern "C" union event_data *post_add_event(union dev *d, event_t event_type) {
     return ev;
 }
 
+#ifdef VGRID_SHARE
+static bool is_real_grid(union dev *d);
+static void remember_real(int slot, union dev *d);
+static int real_take(union dev *d, int slot, bool tell_lua);
+#endif
+
 void dev_list_add(device_t type, const char *path, const char *name, lua_State *l) {
     if (type < 0) {
         return;
@@ -410,6 +419,19 @@ void dev_list_add(device_t type, const char *path, const char *name, lua_State *
     case DEV_TYPE_MONOME:
         d = dev_new(type, path, name, true, 0, NULL);
         ev = post_add_event(d, EVENT_MONOME_ADD);
+#ifdef VGRID_SHARE
+        // M71: a grid whose share is wanted (it was shared when it was unplugged, or SHARE was switched on before it was plugged in) goes straight to the other program: Lua never has it
+        if (ev != NULL && d != NULL && is_real_grid(d)) {
+            int slot = osc_front_slot_for(d->base.serial);
+            if (slot >= 0 && osc_front_wanted(slot)) {
+                remember_real(slot, d);
+                if (real_take(d, slot, false)) {
+                    event_data_free(ev);
+                    return;
+                }
+            }
+        }
+#endif
         break;
     case DEV_TYPE_HID:
         d = dev_new(type, path, name, true, 0, NULL);
@@ -452,6 +474,154 @@ static void dev_list_remove_node(struct dev_node *dn, union event_data *event_re
     dev_delete(dn->d);
     free(dn);
 }
+
+#ifdef VGRID_SHARE
+// ---- M71: SHARE for a real grid (docs/port/phase-m71.md)
+static char real_names[OSC_FRONT_MAX][96]; // the last name of the grid of a slot: the row of a shared grid that is unplugged still has its name
+static int real_cols[OSC_FRONT_MAX], real_rows[OSC_FRONT_MAX];
+
+// a real grid: a grid that is not one of the virtual devices of the window (their serials are m0000001 and m0000002; the fake grids of the CI have m100000n and count as real)
+static bool is_real_grid(union dev *d) {
+    if (d == NULL || d->base.type != DEV_TYPE_MONOME || d->monome.type != DEVICE_MONOME_TYPE_GRID || d->base.serial == NULL || d->base.serial[0] == 0) {
+        return false;
+    }
+    return strcmp(d->base.serial, "m0000001") != 0 && strcmp(d->base.serial, "m0000002") != 0;
+}
+
+static struct dev_node *find_real(const char *serial) { // the lock is held
+    for (struct dev_node *dn = dq.head; dn != NULL; dn = dn->next) {
+        if (is_real_grid(dn->d) && strcmp(dn->d->base.serial, serial) == 0) {
+            return dn;
+        }
+    }
+    return NULL;
+}
+
+static void remember_real(int slot, union dev *d) {
+    if (slot >= 0 && slot < OSC_FRONT_MAX) {
+        snprintf(real_names[slot], sizeof real_names[slot], "%s", d->base.name != NULL ? d->base.name : "monome");
+        real_cols[slot] = d->monome.cols;
+        real_rows[slot] = d->monome.rows;
+    }
+}
+
+// the grid goes to the front: its keys and LEDs belong to the other program. tell_lua: Lua is told the device is gone (a running script keeps running without it). 1 if shared now
+static int real_take(union dev *d, int slot, bool tell_lua) {
+    struct dev_monome *md = &d->monome;
+    if (md->shared) {
+        return 1;
+    }
+    if (!dev_monome_share_begin(md, slot)) {
+        return 0;
+    }
+    remember_real(slot, d);
+    if (osc_front_attach_real(slot, md->cols, md->rows, md, d->base.serial, d->base.name != NULL ? d->base.name : "monome", dev_monome_share_feed) <= 0) {
+        dev_monome_share_end(md);
+        return 0;
+    }
+    if (tell_lua) {
+        union event_data *ev = event_data_new(EVENT_MONOME_REMOVE);
+        ev->monome_remove.id = d->base.id;
+        event_post(ev);
+    }
+    fprintf(stderr, "share: %s (%s) is shared with other programs\n", d->base.name != NULL ? d->base.name : "grid", d->base.serial);
+    return 1;
+}
+
+// the grid goes back to norns: the other program is told, the LEDs go dark, Lua gets the device again (its slot is found by name, as after a plug-in)
+static void real_give(union dev *d, int slot) {
+    struct dev_monome *md = &d->monome;
+    if (!md->shared) {
+        return;
+    }
+    osc_front_detach(slot);
+    dev_monome_share_end(md);
+    union event_data *ev = event_data_new(EVENT_MONOME_ADD);
+    ev->monome_add.dev = d;
+    event_post(ev);
+    fprintf(stderr, "share: %s (%s) is back in Verdandi\n", d->base.name != NULL ? d->base.name : "grid", d->base.serial);
+}
+
+extern "C" int dev_list_share_real(const char *serial, int on) {
+    if (serial == NULL || serial[0] == 0) {
+        return 0;
+    }
+    int slot = osc_front_slot_for(serial);
+    if (slot < 0) {
+        return 0;
+    }
+    int r = osc_front_set_share(slot, on ? 1 : 0);
+    pthread_mutex_lock(&lock);
+    struct dev_node *dn = find_real(serial);
+    if (dn != NULL) {
+        remember_real(slot, dn->d);
+        if (on && r == 1) {
+            if (!real_take(dn->d, slot, true)) {
+                pthread_mutex_unlock(&lock);
+                osc_front_set_share(slot, 0);
+                return 0;
+            }
+        } else if (!on) {
+            real_give(dn->d, slot);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
+extern "C" int dev_list_share_real_text(char *buf, size_t n) {
+    std::string out;
+    int count = 0;
+    bool seen[OSC_FRONT_MAX] = {false};
+    pthread_mutex_lock(&lock);
+    for (struct dev_node *dn = dq.head; dn != NULL; dn = dn->next) {
+        if (!is_real_grid(dn->d)) {
+            continue;
+        }
+        int slot = osc_front_slot_for(dn->d->base.serial);
+        if (slot < 0) {
+            continue;
+        }
+        remember_real(slot, dn->d);
+        seen[slot] = true;
+        char st[160];
+        osc_front_state(slot, st, sizeof st);
+        out += std::string(dn->d->base.serial) + "\t" + real_names[slot] + "\t" + std::to_string(real_cols[slot]) + "\t" + std::to_string(real_rows[slot]) + "\t" + st + "\t1\t" + (dn->d->base.path != NULL ? dn->d->base.path : "") + "\n";
+        count++;
+    }
+    pthread_mutex_unlock(&lock);
+    for (int k = OSC_FRONT_KINDS; k < OSC_FRONT_MAX; k++) { // wanted, and not plugged in now
+        if (!seen[k] && osc_front_slot_key(k)[0] != 0 && osc_front_wanted(k)) {
+            char st[160];
+            osc_front_state(k, st, sizeof st);
+            out += std::string(osc_front_slot_key(k)) + "\t" + real_names[k] + "\t" + std::to_string(real_cols[k]) + "\t" + std::to_string(real_rows[k]) + "\t" + st + "\t0\t\n";
+            count++;
+        }
+    }
+    if (buf != NULL && n > 0) {
+        snprintf(buf, n, "%s", out.c_str());
+    }
+    return count;
+}
+
+// a shared grid is unplugged: the other program is told it is gone, nothing goes to Lua (it did not have the device). the wish stays: the grid is shared again when it comes back
+static void real_gone_quiet(struct dev_node *dn) {
+    int slot = dn->d->monome.share_slot;
+    osc_front_detach(slot);
+    dev_monome_share_drop(&dn->d->monome);
+    if (dq.head == dn) {
+        dq.head = dn->next;
+    }
+    if (dq.tail == dn) {
+        dq.tail = dn->prev;
+    }
+    remque(dn);
+    dq.size--;
+    dev_delete(dn->d);
+    free(dn);
+    fprintf(stderr, "share: a shared grid was unplugged; it is shared again when it is back\n");
+}
+#endif
 
 void dev_list_remove(device_t type, const char *node) {
 #if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
@@ -506,6 +676,13 @@ void dev_list_remove(device_t type, const char *node) {
         pthread_mutex_unlock(&lock);
         return;
     case DEV_TYPE_MONOME:
+#ifdef VGRID_SHARE
+        if (dn->d->base.type == DEV_TYPE_MONOME && dn->d->monome.shared) {
+            real_gone_quiet(dn); // M71
+            pthread_mutex_unlock(&lock);
+            return;
+        }
+#endif
         ev = event_data_new(EVENT_MONOME_REMOVE);
         ev->monome_remove.id = dn->d->base.id;
         break;

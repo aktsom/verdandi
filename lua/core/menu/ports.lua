@@ -90,14 +90,69 @@ local function virmidi_rows()
   return {{label = "VIRMIDI", value = "waiting", warn = true, help = "ALSA MIDI: no port named " .. V.to() .. " yet. SYSTEM > DEVICES > VIRMIDI has the guide."}}
 end
 
--- the switches (_norns.share_status: "grid=off|on|blocked: <program>", "arc=...", "grid_open=0|1", "arc_open=0|1"). nil where there is no such thing (not Windows)
+-- the switches (_norns.share_status: "grid=off|on|blocked: <program>", "arc=...", "grid_open=0|1", "arc_open=0|1"). nil where there is no such thing (the Mac build)
 local function share_status()
-  if not windows() or not (_norns and _norns.share_status) then return nil end
+  if not (_norns and _norns.share_status) then return nil end
   local ok, text = pcall(_norns.share_status)
   if not ok or type(text) ~= "string" then return nil end
   local t = {}
   for k, v in text:gmatch("([%w_]+)=([^\n]*)") do t[k] = v end
   return t
+end
+
+-- Linux (M71): Verdandi never stops a program or a service of the system; SYSTEM > DEVICES shows how to stop serialosc
+local function blocked_help(blocked)
+  if windows() then
+    return "Blocked by " .. blocked .. ": it holds UDP port 12002 (a serialosc?). Close it, then press K3 to try again."
+  end
+  return "Blocked by " .. blocked .. ": it holds UDP port 12002 (a serialosc?). Verdandi does not stop it. SYSTEM > DEVICES shows how to stop serialosc. Then press K3 to try again."
+end
+
+-- the real grids (_norns.share_real_list: one line each, tab separated: serial, name, cols, rows, state, plugged, path)
+local function real_grids()
+  local r = {}
+  if not (_norns and _norns.share_real_list) then return r end
+  local ok, text = pcall(_norns.share_real_list)
+  if not ok or type(text) ~= "string" then return r end
+  for line in text:gmatch("[^\n]+") do
+    local f = {}
+    for part in (line .. "\t"):gmatch("([^\t]*)\t") do f[#f + 1] = part end
+    if #f >= 7 then
+      r[#r + 1] = {serial = f[1], name = f[2], cols = tonumber(f[3]) or 0, rows = tonumber(f[4]) or 0, state = f[5], plugged = f[6] == "1", path = f[7]}
+    end
+  end
+  return r
+end
+
+-- "COM6" from \\.\COM6, "ttyUSB0" from /dev/ttyUSB0: the port as the owner knows it
+local function port_name(path)
+  local p = tostring(path or ""):match("([^/\\]+)$") or ""
+  return p
+end
+
+function m.real_label(g)
+  local keys = (g.cols or 0) * (g.rows or 0)
+  local port = port_name(g.path)
+  local label = "SHARE " .. (keys > 0 and tostring(keys) or "GRID")
+  if port:lower():match("^com%d") then port = port:upper() end
+  if port ~= "" then label = label .. " " .. port end
+  return label
+end
+
+local function real_row(g)
+  local on = g.state == "on"
+  local blocked = g.state and g.state:match("^blocked: (.*)$")
+  local what = g.name ~= "" and g.name or "grid"
+  local label = m.real_label(g)
+  if on then
+    local gone = g.plugged and "" or " It is unplugged now: it is shared again when it is plugged in."
+    return {label = label, value = "on", real = g.serial, on = true,
+      help = "On: other programs on this computer use " .. what .. " (OSC, 127.0.0.1 port 12002). Scripts do not get it now. K3 turns it off and gives it back." .. gone}
+  elseif blocked then
+    return {label = label, value = "blocked", real = g.serial, warn = true, program = blocked, help = blocked_help(blocked)}
+  end
+  return {label = label, value = "off", real = g.serial,
+    help = "Off. K3 lets other programs on this computer, such as a Max for Live device, use " .. what .. ". Scripts do not get it while it is on."}
 end
 
 local function share_row(what, state)
@@ -110,7 +165,7 @@ local function share_row(what, state)
       help = "On: other programs on this computer use the " .. dev .. " (OSC, 127.0.0.1 port 12002). Scripts do not get it now. K3 turns it off and gives it back."}
   elseif blocked then
     return {label = label, value = "blocked", share = SHARE[what], warn = true, program = blocked,
-      help = "Blocked by " .. blocked .. ": it holds UDP port 12002 (a serialosc?). Close it, then press K3 to try again."}
+      help = blocked_help(blocked)}
   end
   return {label = label, value = "off", share = SHARE[what],
     help = "Off. K3 lets other programs on this computer, such as a Max for Live device, use the " .. dev .. ". Scripts do not get it while it is on."}
@@ -134,6 +189,7 @@ function m.sections()
     end
   end
   if st then g[#g + 1] = share_row("grid", st.grid) end
+  for _, rg in ipairs(real_grids()) do g[#g + 1] = real_row(rg) end -- (M71) one SHARE row for every real grid
   if #g > 0 then secs[#secs + 1] = {head = "GRID", rows = g} end
   if st then
     local a = {}
@@ -237,15 +293,19 @@ m.key = function(n, z)
   if z ~= 1 then return end
   if n == 2 then
     _menu.set_page("SYSTEM")
-  elseif n == 3 and windows() then
+  elseif n == 3 then
     local lines, total = m.lines()
     local row = selected(lines, total)
-    if row and row.share then
+    if row and row.real then
+      local ok, r = pcall(_norns.share_real_set, row.real, not row.on)
+      if not ok then dbg("share_real_set raised an error: " .. tostring(r)) end
+      _menu.redraw()
+    elseif row and row.share then
       -- the switch turns at once; blocked, off: on (tried), on: off
       local ok, r = pcall(_norns.share_set, row.share, not row.on)
       if not ok then dbg("share_set raised an error: " .. tostring(r)) end
       _menu.redraw()
-    elseif row and row.opens then
+    elseif windows() and row and row.opens then
       stop_timer()
       m.sub = row.opens
       require(SUB[m.sub]).init()
@@ -274,7 +334,7 @@ local function scrollbar(first, total)
 end
 
 local function hint(row)
-  if windows() and row and row.share then return row.on and "K3 OFF  K2 BACK" or "K3 ON  K2 BACK" end
+  if row and (row.share or row.real) then return row.on and "K3 OFF  K2 BACK" or "K3 ON  K2 BACK" end
   if windows() and row and row.opens then return "K3 DETAILS  K2 BACK" end
   return "K2 BACK"
 end

@@ -827,6 +827,34 @@ chk_share() {
     done
     return "$bad"
 }
+# M71: SHARE of real grids in the real program (windows/ci/maiden_probe.py, VERDANDI_PROBE=sharereal; VERDANDI_TEST_HOOKS=1): a fake 128 and a fake 256, an OSC client plays the other program: a blocked port names the program, both grids
+# shared at once, LEDs and keys both ways, removed from scripts and given back, unplug and replug while shared, ten times on and off (the same steps as linux/tests/probe_share_real.lua)
+run_sharereal_probe() {
+    local H="$WORK/user home sharereal" out="$M0_OUT/sharereal"
+    rm -rf "$H" "$out"; mkdir -p "$out"
+    seed_home "$H"
+    VERDANDI_PROBE=sharereal "$PYTHON" "$(native "$HERE/maiden_probe.py")" "$(native "$H")" "$(native "$out/probe.txt")" > "$out/probe.log" 2>&1 &
+    local probe_pid=$!
+    export VERDANDI_TEST_HOOKS=1
+    if command -v timeout > /dev/null 2>&1; then
+        timeout -k 10 400 "$APP/Verdandi$EXE" --headless --exit-after=300 --home="$(native "$H")"
+    else
+        "$APP/Verdandi$EXE" --headless --exit-after=300 --home="$(native "$H")"
+    fi
+    unset VERDANDI_TEST_HOOKS
+    wait "$probe_pid" 2> /dev/null
+    if command -v taskkill > /dev/null 2>&1; then taskkill //F //IM norns.exe //IM sclang.exe //IM scsynth.exe > /dev/null 2>&1 || true; fi
+    cp -r "$H/logs" "$out/logs" 2> /dev/null || true
+    return 0
+}
+chk_sharereal() {
+    local bad=0 out="$M0_OUT/sharereal" p
+    cat "$out/probe.txt" 2> /dev/null
+    for p in m71-up m71-lib m71-two-real-grids m71-off-at-start m71-serials-differ m71-script-keys-before m71-blocked m71-blocked-row m71-blocked-still-script m71-two-shared m71-removed m71-slot-kept m71-on-row m71-list m71-leds m71-keys-to-other m71-keys-not-to-script m71-given-back m71-leds-cleared m71-keys-after-back m71-unplug m71-replug m71-led-after-replug m71-keys-after-replug m71-ten-times m71-after-ten m71-all-off; do
+        has "$out/probe.txt" "PROBE $p ok" "the real-grid share check '$p'" || bad=1
+    done
+    return "$bad"
+}
 # M50 stage 1: the virtual grid on Windows in the real program (windows/ci/maiden_probe.py, VERDANDI_PROBE=vgrid; the program runs with VERDANDI_TEST_HOOKS=1), together with two fake real grids (a 128 and a 256): the GRID action opens the window,
 # the device is listed with serial m0000001, a small script (windows/ci/vgridprobe.lua) lights a diagonal and records keys, the window is clicked through the function the mouse events call (docs/port/phase-m50-1.md), pictures are saved
 run_vgrid_probe() {
@@ -1545,6 +1573,8 @@ if [ "${SMOKE_PART:-all}" != asio ]; then
     m0_run m66-check-look chk_m66
     m0_run m57-run-share-probe run_share_probe
     m0_run m57-check-share chk_share
+    m0_run m71-run-sharereal-probe run_sharereal_probe
+    m0_run m71-check-sharereal chk_sharereal
     m0_run m16-run-pin-probe run_pin_probe
     m0_run m16-check-pin chk_pin
     m0_run m27-run-extdrop run_extdrop

@@ -61,7 +61,7 @@ struct Front {
 
 Front F;
 
-bool is_grid(int kind) { return kind >= 0 && kind < OSC_FRONT_MAX && (kind == OSC_FRONT_GRID || (kind >= OSC_FRONT_MAX && F.slot[kind].cols > 0)); }
+bool is_grid(int kind) { return kind >= 0 && kind < OSC_FRONT_MAX && (kind == OSC_FRONT_GRID || (kind >= OSC_FRONT_KINDS && F.slot[kind].cols > 0)); }
 
 void sock_close(sock_t s) {
 #ifdef _WIN32

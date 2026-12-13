@@ -1,3 +1,11 @@
+## M71: SHARE for every real grid (no gate; the owner's requests were precise)
+- **A shared grid stays open in Verdandi** (one handle to the serial port, so nothing else can take it) and is only taken away from scripts: Lua gets the normal remove event and, at SHARE off, the add event. The alternative (close the device and reopen it at SHARE off) would let another program grab the port in between and would lose the slot logic that already works for plug-in and removal.
+- **Raw, unrotated**: rotation is set to 0 while shared and restored after, as serialosc passes a grid on; the picture is a 16 x 16 shadow written block by block, so any size (64, 128, 256) works.
+- **Unplug while shared**: the switch stays on (the owner's rule); the other program gets `/serialosc/remove`; a replug with the same serial shares it again, with a new UDP port announced by `/serialosc/add`.
+- **Linux uses the same front** (`VGRID_SHARE` now covers the Linux desktop), with the owner of UDP 12002 read from `/proc`. Verdandi never stops or changes a service; the existing hint in DEVICES stays.
+- **A grid that serialosc holds on its serial port** is not opened by Verdandi (existing behaviour and note) and so has no row; sharing it would mean taking it from serialosc, which the owner ruled out. Revisit if the owner wants a row that only explains this.
+- **Arcs**: not shared (no real arc to test); slots are generic (a slot with no columns answers the ring messages), so a real arc can be added later without changing the front.
+
 ## M70: small fixes (no gate; the owner's requests were precise)
 - **Dark end of a colour row**: skipping a code below `min` ends the row at the last dim code of its own hue (a pink at about `060001`) instead of at `000001`. Pure black is still never reached on the SCREEN, GRID LEDS and ARC LEDS rows (that was the point of `min`). The alternative, ending at black like GRID and ARC, would hide the screen.
 - **SHARE row value**: `on` / `off` / `blocked`, the program and the meaning in the detail line. The alternative (keep `blocked: <program>` and shorten the label) would cut the program name for most names.

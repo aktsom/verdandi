@@ -13,6 +13,9 @@
 
 #include "device.h"
 #include "device_monome.h"
+#ifdef VGRID_SHARE
+#include "../platform/windows/osc_front/osc_front.h" // M71: a shared grid's keys go to the front
+#endif
 #ifdef NORNS_WINDOWS
 extern "C" int monome_platform_flush(monome_t *monome); // windows/libmonome/flush.patch
 #endif
@@ -257,6 +260,11 @@ void dev_monome_refresh(struct dev_monome *md) {
     if (md->m == NULL) {
         return;
     }
+#ifdef VGRID_SHARE
+    if (md->shared) {
+        return; // M71: the LEDs belong to the other program
+    }
+#endif
     pthread_mutex_lock(&md->io);
     if (!g_frozen) {
         refresh_raw(md);
@@ -299,6 +307,13 @@ void dev_monome_intensity(struct dev_monome *md, uint8_t i) {
 
 static inline void grid_key_event(const monome_event_t *e, void *p, int state) {
     struct dev_monome *md = (struct dev_monome *)p;
+#ifdef VGRID_SHARE
+    if (md->shared) {
+        // M71: the key belongs to the other program (as serialosc would send it: raw x, y)
+        osc_front_device_event((void *)(intptr_t)md->share_slot, OSC_FRONT_EV_KEY, (e->grid.x & 0xff) | ((e->grid.y & 0xff) << 8), state);
+        return;
+    }
+#endif
     union event_data *ev = event_data_new(EVENT_GRID_KEY);
     ev->grid_key.id = md->dev.id;
     ev->grid_key.x = e->grid.x;
@@ -375,6 +390,103 @@ void *dev_monome_start(void *md) {
     return NULL;
 #endif
 }
+
+#ifdef VGRID_SHARE
+// ---- M71: a real grid shared with another program (docs/port/phase-m71.md)
+// the 16x16 levels of the shadow to the grid (every 8x8 block of its size), the intensity when it changed. the caller holds md->io
+static void share_push(struct dev_monome *md, int force_intensity) {
+    vgrid_proto_t *p = md->shadow;
+    if (p == NULL || md->m == NULL || md->type != DEVICE_MONOME_TYPE_GRID) {
+        return;
+    }
+    if (force_intensity || p->intensity != md->shadow_intensity) {
+        monome_led_intensity(md->m, p->intensity);
+        md->shadow_intensity = p->intensity;
+    }
+    for (int by = 0; by < md->rows && by < VGRID_MAX; by += 8) {
+        for (int bx = 0; bx < md->cols && bx < VGRID_MAX; bx += 8) {
+            uint8_t block[64];
+            for (int y = 0; y < 8; y++) {
+                for (int x = 0; x < 8; x++) {
+                    block[y * 8 + x] = p->level[by + y][bx + x];
+                }
+            }
+            monome_led_level_map(md->m, bx, by, block);
+        }
+    }
+}
+
+int dev_monome_share_begin(struct dev_monome *md, int slot) {
+    if (md == NULL || md->m == NULL || md->type != DEVICE_MONOME_TYPE_GRID || md->shared) {
+        return 0;
+    }
+    vgrid_proto_t *p = (vgrid_proto_t *)calloc(1, sizeof *p);
+    if (p == NULL) {
+        return 0;
+    }
+    pthread_mutex_lock(&md->io);
+    vgrid_proto_init(p, md->dev.serial != NULL ? md->dev.serial : "", md->cols, md->rows);
+    md->shadow = p;
+    md->saved_rotation = (int)monome_get_rotation(md->m);
+    monome_set_rotation(md->m, MONOME_ROTATE_0); // raw, as serialosc passes a grid on
+    md->share_slot = slot;
+    md->shadow_intensity = -1;
+    md->shared = 1;
+    pthread_mutex_unlock(&md->io);
+    return 1;
+}
+
+void dev_monome_share_end(struct dev_monome *md) {
+    if (md == NULL || !md->shared) {
+        return;
+    }
+    pthread_mutex_lock(&md->io);
+    md->shared = 0;
+    vgrid_proto_t *p = md->shadow;
+    md->shadow = NULL;
+    if (md->m != NULL) {
+        monome_led_all(md->m, 0); // what the other program drew does not stay
+        monome_led_intensity(md->m, 15);
+        monome_set_rotation(md->m, (monome_rotate_t)md->saved_rotation);
+        memset(md->data, 0, sizeof(md->data));
+        for (int q = 0; q < 4; q++) {
+            md->dirty[q] = true;
+        }
+    }
+    pthread_mutex_unlock(&md->io);
+    free(p);
+}
+
+// the device is gone (unplugged): nothing is written to it, only the share is forgotten
+void dev_monome_share_drop(struct dev_monome *md) {
+    if (md == NULL || !md->shared) {
+        return;
+    }
+    pthread_mutex_lock(&md->io);
+    md->shared = 0;
+    vgrid_proto_t *p = md->shadow;
+    md->shadow = NULL;
+    pthread_mutex_unlock(&md->io);
+    free(p);
+}
+
+void dev_monome_share_feed(void *dev, const uint8_t *bytes, size_t n) {
+    struct dev_monome *md = (struct dev_monome *)dev;
+    if (md == NULL) {
+        return;
+    }
+    pthread_mutex_lock(&md->io);
+    if (md->shared && md->shadow != NULL && md->m != NULL) {
+        uint8_t reply[256];
+        int changed = 0;
+        vgrid_proto_feed(md->shadow, bytes, n, reply, sizeof reply, &changed);
+        if (changed) {
+            share_push(md, 0);
+        }
+    }
+    pthread_mutex_unlock(&md->io);
+}
+#endif
 
 void dev_monome_deinit(void *self) {
     struct dev_monome *md = (struct dev_monome *)self;

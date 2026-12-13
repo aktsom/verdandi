@@ -14,6 +14,10 @@
 #include "../platform/common/vgrid_features.h" // VGRID_SWITCH (M50)
 #endif
 
+#ifdef VGRID_SHARE
+#include "../platform/macos/vgrid_proto.h" // M71: the shadow of a shared grid's LEDs
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -35,6 +39,14 @@ struct dev_monome {
     int quads;
     int quad_xoff[4];
     int quad_yoff[4];
+#ifdef VGRID_SHARE
+    // M71 (docs/port/phase-m71.md): this grid is shared with another program (SHARE): its keys go to the OSC front, its LEDs come from the front, scripts do not have it
+    volatile int shared;
+    int share_slot;
+    int saved_rotation;
+    int shadow_intensity;
+    vgrid_proto_t *shadow; // the LEDs the other program set (the mext protocol of the front, run through the same code as the virtual grid)
+#endif
     pthread_mutex_t io; // one writer at a time to the LEDs of this device (a script's refresh and the quit's "all off")
 };
 
@@ -52,6 +64,12 @@ extern int dev_monome_grid_rows(struct dev_monome *md);
 extern int dev_monome_grid_cols(struct dev_monome *md);
 // desktop: norns is ending. from now on the LED calls of Lua (set, all, refresh, intensity) change nothing, so that a script or a mod that goes on drawing cannot light a grid again after the "all off" (docs/port/phase-m17.md)
 extern void dev_monome_freeze(void);
+#ifdef VGRID_SHARE
+extern int dev_monome_share_begin(struct dev_monome *md, int slot); // 1 if the grid is shared now
+extern void dev_monome_share_end(struct dev_monome *md);
+extern void dev_monome_share_drop(struct dev_monome *md); // the grid is gone: the share is forgotten, nothing is written
+extern void dev_monome_share_feed(void *md, const uint8_t *bytes, size_t n); // bytes of the mext protocol from the other program: the grid shows them
+#endif
 // every LED of this device off and really written out (on Windows the port's buffers are flushed); bypasses the freeze. 1 if it was sent
 extern int dev_monome_leds_off(struct dev_monome *md);
 // intensity

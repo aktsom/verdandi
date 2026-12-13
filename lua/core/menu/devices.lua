@@ -174,7 +174,7 @@ function m.refresh()
   table.sort(m.options["keyboard layout"])
 end
 
--- M70 (Linux desktop and Windows; the Mac and the device draw the list as before): an entry whose device is saved or mapped to the slot but is not connected now reads "(not connected)" after its name. a slot
+-- M70 (Linux desktop and Windows; the Mac and the device draw the list as before): an entry whose device is saved or mapped to the slot but is not connected now reads "(not connected)" after its name (M71: "(shared)" when the grid is shared with another program). a slot
 -- is "not connected" when it has a name other than "none" and no device (vport.device is set by update_devices for exactly the devices that are listed now, so a connected device is never marked)
 local NOT_CONNECTED = "(not connected)"
 local function marks_on() return os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" end
@@ -185,12 +185,26 @@ local function vports_of(section)
   if section == "hid" then return hid.vports end
   return nil
 end
+-- M71: the names of the real grids that are shared with other programs now (SYSTEM > DEVICES > PORTS: SHARE). a shared grid is not in the list of devices: scripts do not get it
+local SHARED = "(shared)"
+local function shared_names()
+  local t = {}
+  if not (_norns and _norns.share_real_list) then return t end
+  local ok, text = pcall(_norns.share_real_list)
+  if not ok or type(text) ~= "string" then return t end
+  for line in text:gmatch("[^\n]+") do
+    local f = {}
+    for part in (line .. "\t"):gmatch("([^\t]*)\t") do f[#f + 1] = part end
+    if f[5] == "on" and f[2] and f[2] ~= "" then t[f[2] .. " " .. f[1]] = true end -- (the name of the slot: grid.lua writes the name and the serial)
+  end
+  return t
+end
 --- the text of one entry: the name (cut when it is too wide, so that the mark stays) and the mark
 local MARK_MARGIN = 8 -- pixels kept free at the right: the drawn text is a little wider than text_extents says for some fonts and names (M71: "(not connecte" was seen cut on long names)
 local function entry_name(vp, room)
   if not marks_on() then return clip(vp.name, room) end -- (the Mac and the device: as before)
   if vp.name ~= "none" and vp.device == nil then
-    local mark = " " .. NOT_CONNECTED
+    local mark = " " .. (shared_names()[vp.name] and SHARED or NOT_CONNECTED)
     local avail = room - MARK_MARGIN
     local name = tostring(vp.name)
     -- the name is shortened, never the mark: measured on the whole text, so that what is drawn is what was measured

@@ -413,6 +413,88 @@ int main() {
     }
     CHECK(strcmp(osc_front_state(OSC_FRONT_GRID, state, sizeof state), "off") == 0, "off again: %s", state);
 
+    // ---- M71: real grids: a slot for every grid (by serial), its own id, name and port, its own feed, independent switches, and the virtual devices keep their ids
+    {
+        static vgrid_proto_t real_a, real_b;
+        vgrid_proto_init(&real_a, "m1000001", 16, 8);
+        vgrid_proto_init(&real_b, "m1000002", 16, 16);
+        auto feed_to = [](void *dev, const uint8_t *b, size_t n) {
+            std::lock_guard<std::mutex> g(dev_lock);
+            int changed = 0;
+            uint8_t reply[64];
+            vgrid_proto_feed((vgrid_proto_t *)dev, b, n, reply, sizeof reply, &changed);
+        };
+        int sa = osc_front_slot_for("m1000001"), sb = osc_front_slot_for("m1000002");
+        CHECK(sa >= OSC_FRONT_KINDS && sb >= OSC_FRONT_KINDS && sa != sb, "every real grid has a slot of its own (%d %d)", sa, sb);
+        CHECK(osc_front_slot_for("m1000001") == sa && strcmp(osc_front_slot_key(sa), "m1000001") == 0, "the same serial is the same slot, and the slot knows its serial");
+        CHECK(osc_front_set_share(sa, 1) == 1 && osc_front_set_share(sb, 1) == 1, "both real grids on, each independently");
+        int pa = osc_front_attach_real(sa, 16, 8, &real_a, "m1000001", "monome 128", feed_to);
+        int pb = osc_front_attach_real(sb, 16, 16, &real_b, "m1000002", "monome 256", feed_to);
+        CHECK(pa > 0 && pb > 0 && pa != pb && pa != 12002 && pb != 12002, "each has its own port (%d %d)", pa, pb);
+        CHECK(loopback_only(pa) && loopback_only(pb), "the ports of the real grids are on 127.0.0.1 only");
+        clear_got();
+        lo_send(disc, "/serialosc/list", "si", "127.0.0.1", client_port);
+        settle();
+        {
+            std::lock_guard<std::mutex> l(got_lock);
+            int found = 0;
+            for (auto &x : got) {
+                if (x.path != "/serialosc/device") continue;
+                if (x.args[0] == "m1000001" && x.args[1] == "monome 128" && x.args[2] == std::to_string(pa)) found |= 1;
+                if (x.args[0] == "m1000002" && x.args[1] == "monome 256" && x.args[2] == std::to_string(pb)) found |= 2;
+            }
+            CHECK(found == 3, "/serialosc/list names each real grid with its own id, name and port");
+        }
+        lo_address da = to_port(pa), db = to_port(pb);
+        lo_send(da, "/sys/port", "i", client_port);
+        lo_send(db, "/sys/port", "i", client_port);
+        lo_send(da, "/monome/grid/led/set", "iii", 3, 2, 1);
+        lo_send(db, "/monome/grid/led/all", "i", 1);
+        settle();
+        {
+            std::lock_guard<std::mutex> g(dev_lock);
+            CHECK(real_a.level[2][3] == 15 && real_a.level[0][0] == 0, "LEDs of the first grid go to the first grid only");
+            CHECK(real_b.level[0][0] == 15 && real_b.level[15][15] == 15, "LEDs of the second grid go to the second grid only (all 256)");
+        }
+        clear_got();
+        osc_front_device_event((void *)(intptr_t)sa, OSC_FRONT_EV_KEY, 4 | (5 << 8), 1);
+        osc_front_device_event((void *)(intptr_t)sb, OSC_FRONT_EV_KEY, 15 | (14 << 8), 1);
+        settle();
+        {
+            std::lock_guard<std::mutex> l(got_lock);
+            int n = 0;
+            for (auto &x : got) if (x.path == "/monome/grid/key") n++;
+            CHECK(n == 2, "the key of each real grid is sent to the other program (%d)", n);
+        }
+        // unplugged while shared: the other program is told, the switch stays on; plugged in again: told, a (new) port, keeps working
+        clear_got();
+        lo_send(disc, "/serialosc/notify", "si", "127.0.0.1", client_port);
+        settle();
+        osc_front_detach(sa);
+        CHECK(wait_for("/serialosc/remove"), "a detached (unplugged) shared grid is announced as removed");
+        CHECK(osc_front_wanted(sa) == 1, "the switch of an unplugged grid stays on");
+        clear_got();
+        lo_send(disc, "/serialosc/notify", "si", "127.0.0.1", client_port);
+        settle();
+        int pa2 = osc_front_attach_real(sa, 16, 8, &real_a, "m1000001", "monome 128", feed_to);
+        Got add;
+        CHECK(pa2 > 0 && wait_for("/serialosc/add", &add) && add.args[0] == "m1000001" && add.args[2] == std::to_string(pa2), "plugged in again: /serialosc/add with the port");
+        // off and on again, many times, nothing stays behind
+        for (int i = 0; i < 20; i++) {
+            osc_front_set_share(sb, 0);
+            osc_front_detach(sb);
+            osc_front_set_share(sb, 1);
+            CHECK(osc_front_attach_real(sb, 16, 16, &real_b, "m1000002", "monome 256", feed_to) > 0, "attach again, round %d", i);
+        }
+        osc_front_set_share(sa, 0); osc_front_detach(sa);
+        osc_front_set_share(sb, 0); osc_front_detach(sb);
+        settle();
+        char st[160];
+        CHECK(strcmp(osc_front_state(sa, st, sizeof st), "off") == 0 && strcmp(osc_front_state(sb, st, sizeof st), "off") == 0, "all off");
+        lo_address_free(da);
+        lo_address_free(db);
+    }
+
     client_run = false;
     client_thread.join();
     osc_front_shutdown();

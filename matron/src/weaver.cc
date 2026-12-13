@@ -68,6 +68,16 @@
 #include "platform/macos/sdl_bridge.h"
 #ifdef NORNS_LINUX_DESKTOP
 #include "platform/common/vgrid_features.h" // VGRID_SWITCH (M50)
+#ifdef VGRID_SHARE
+static int _share_set(lua_State *l);
+static int _share_status(lua_State *l);
+static int _share_real_set(lua_State *l);
+static int _share_real_list(lua_State *l);
+static int _fake_grid(lua_State *l);
+static int _fake_grid_key(lua_State *l);
+static int _fake_grid_plug(lua_State *l);
+static int _fake_grid_leds(lua_State *l);
+#endif
 #include "crone_main.h"
 #include "platform/linux/aseq_out.h"
 #include "platform/linux/input_route.h"
@@ -362,8 +372,6 @@ static int _midi_status(lua_State *l);
 static int _stage(lua_State *l);
 static int _grid_status(lua_State *l);
 static int _serialosc_status(lua_State *l);
-static int _share_set(lua_State *l);
-static int _share_status(lua_State *l);
 static int _serialosc_stop(lua_State *l);
 static int _midi_route_test(lua_State *l);
 static int _link_info(lua_State *l);
@@ -436,8 +444,6 @@ static int _arc_test(lua_State *l);
 #ifdef NORNS_WINDOWS
 static int _grid_test(lua_State *l);
 #endif
-static int _fake_grid(lua_State *l);
-static int _fake_grid_key(lua_State *l);
 static int _fake_grid_stall(lua_State *l);
 static int _test_quit(lua_State *l);
 #endif
@@ -640,6 +646,18 @@ void w_init(void) {
     lua_register_norns("ext_sync", &_ext_sync);
     lua_register_norns("ext_legacy_list", &_ext_legacy_list);     // M27: the links the old Import made in dust/audio/mac
     lua_register_norns("ext_legacy_remove", &_ext_legacy_remove);
+#ifdef VGRID_SHARE
+    lua_register_norns("share_set", &_share_set);               // M57: SHARE GRID / SHARE ARC (kind 0 grid, 1 arc; on 1/0). M71: Linux too
+    lua_register_norns("share_status", &_share_status);         // M57: grid=, arc= (off, on, blocked: <program>), grid_open=, arc_open=
+    lua_register_norns("share_real_set", &_share_real_set);     // M71: SHARE of a real grid (its serial; on 1/0)
+    lua_register_norns("share_real_list", &_share_real_list);   // M71: the real grids, one line each: serial, name, cols, rows, state, plugged, path
+    if (getenv("VERDANDI_TEST_HOOKS") != NULL) {
+        lua_register_norns("fake_grid", &_fake_grid);           // CI only (Windows M50, Linux M71): a fake grid, listed like a real one
+        lua_register_norns("fake_grid_key", &_fake_grid_key);
+        lua_register_norns("fake_grid_plug", &_fake_grid_plug); // M71: unplug and plug in again
+        lua_register_norns("fake_grid_leds", &_fake_grid_leds); // M71: the lit keys of a fake grid
+    }
+#endif
 #ifdef VGRID_SWITCH
     lua_register_norns("grid_peer", &_grid_peer); // M45 (Linux desktop only): the real grid that takes part in the copy of the LEDs (core/grid.lua)
 #endif
@@ -665,8 +683,6 @@ void w_init(void) {
     lua_register_norns("audio_selftest", &_audio_selftest);
     lua_register_norns("audio_measure", &_audio_measure); // M3: the measured round trip
     lua_register_norns("audio_input", &_audio_input);     // M3: what the input is now (after mic_input / app_input)
-    lua_register_norns("share_set", &_share_set);               // M57: SHARE GRID / SHARE ARC (kind 0 grid, 1 arc; on 1/0)
-    lua_register_norns("share_status", &_share_status);         // M57: grid=, arc= (off, on, blocked: <program>), grid_open=, arc_open=
     lua_register_norns("serialosc_status", &_serialosc_status); // M6: serialosc (process or service) in key=value lines
     lua_register_norns("serialosc_stop", &_serialosc_stop);
     lua_register_norns("grid_status", &_grid_status);     // M5: the grids in key=value lines (the DEVICES grid page)
@@ -891,8 +907,6 @@ void w_init(void) {
 #ifdef NORNS_WINDOWS
     lua_register_norns("grid_test", &_grid_test); // CI only (VERDANDI_TEST_HOOKS=1): the virtual grid window driven like a mouse (docs/port/phase-m50-1.md)
 #endif
-    lua_register_norns("fake_grid", &_fake_grid);
-    lua_register_norns("fake_grid_key", &_fake_grid_key); // M50 stage 3, CI only: a key of a fake grid (the index fake_grid returned)
     lua_register_norns("fake_grid_stall", &_fake_grid_stall);
     lua_register_norns("test_quit", &_test_quit);
 #endif
@@ -4143,11 +4157,124 @@ int _ext_legacy_remove(lua_State *l) {
 }
 #endif // NORNS_LINUX_DESKTOP
 
+#ifdef VGRID_SHARE
+#include "platform/windows/osc_front/osc_front.h"
+#include "platform/windows/osc_front/osc_front_win.h"
+/***
+ * M57 (Linux too since M71): SHARE GRID / SHARE ARC. kind 0 = the virtual grid, 1 = the virtual arc. on: 1 or 0. returns 1 (on), 0 (off) or -1 (blocked: another program holds UDP port 12002; the reason is in share_status)
+ * @function share_set
+ */
+int _share_set(lua_State *l) {
+    int kind = (int)luaL_checkinteger(l, 1);
+    // (a number is on when it is not 0: lua_toboolean would take 0 for true. found by the CI probe of windows-m1 47941130403)
+    int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
+    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
+        lua_pushinteger(l, 0);
+        return 1;
+    }
+    osc_front_win_init();
+    lua_pushinteger(l, osc_front_set_share(kind, on));
+    return 1;
+}
+
+/***
+ * M57 (Linux too since M71): the switches, "key=value" lines: grid=off|on|blocked: <program>, arc=..., grid_open=0|1, arc_open=0|1
+ * @function share_status
+ * @treturn string
+ */
+int _share_status(lua_State *l) {
+    char g[160], a[160], text[512];
+    osc_front_win_init();
+    osc_front_state(OSC_FRONT_GRID, g, sizeof g);
+    osc_front_state(OSC_FRONT_ARC, a, sizeof a);
+    snprintf(text, sizeof text, "grid=%s\narc=%s\ngrid_open=%d\narc_open=%d\n", g, a, sdl_bridge_share_open(OSC_FRONT_GRID), sdl_bridge_share_open(OSC_FRONT_ARC));
+    lua_pushstring(l, text);
+    return 1;
+}
+
+/***
+ * M71: SHARE of a real grid, by its serial (a line of share_real_list). on: 1 or 0. returns 1 (on), 0 (off), -1 (blocked: the reason is in share_real_list) or -2 (no such grid)
+ * @function share_real_set
+ */
+int _share_real_set(lua_State *l) {
+    const char *serial = luaL_checkstring(l, 1);
+    int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
+    osc_front_win_init();
+    lua_pushinteger(l, dev_list_share_real(serial, on));
+    return 1;
+}
+
+/***
+ * M71: the real grids, one line each, tab separated: serial, name, cols, rows, state (off, on, blocked: <program>), plugged (0 or 1), path
+ * @function share_real_list
+ * @treturn string
+ */
+int _share_real_list(lua_State *l) {
+    static char text[4096];
+    osc_front_win_init();
+    dev_list_share_real_text(text, sizeof text);
+    lua_pushstring(l, text);
+    return 1;
+}
+
+extern "C" int vgrid_win_fake_grid(int cols, int rows, const char *name);
+extern "C" int vgrid_win_fake_key(int index, int x, int y, int down);
+extern "C" int vgrid_win_fake_plug(int index, int on);
+extern "C" int vgrid_win_fake_leds(int index, char *out, size_t n);
+static bool fake_hooks_on(void) {
+    const char *e = getenv("VERDANDI_TEST_HOOKS");
+    return e != NULL && strcmp(e, "1") == 0;
+}
+
+/***
+ * CI only (needs VERDANDI_TEST_HOOKS=1): a fake grid that is listed like a real one (its serial is m100000n) and records what it is sent (<home>/fakedev-grid-N.log)
+ * @function fake_grid
+ * @tparam integer cols 16 (a 128 or a 256)
+ * @tparam integer rows 8 or 16
+ * @tparam string name
+ * @treturn integer the index of the fake grid (1 to 4), or 0
+ */
+int _fake_grid(lua_State *l) {
+    lua_pushinteger(l, fake_hooks_on() ? vgrid_win_fake_grid((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), luaL_checkstring(l, 3)) : 0);
+    return 1;
+}
+
+/***
+ * CI only: a key of a fake grid goes down or up (x, y 0-based)
+ * @function fake_grid_key
+ */
+int _fake_grid_key(lua_State *l) {
+    lua_pushboolean(l, fake_hooks_on() && vgrid_win_fake_key((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), lua_toboolean(l, 4)) != 0);
+    return 1;
+}
+
+/***
+ * CI only (M71): a fake grid is unplugged (on 0) or plugged in again with the same serial and name (on 1)
+ * @function fake_grid_plug
+ */
+int _fake_grid_plug(lua_State *l) {
+    lua_pushboolean(l, fake_hooks_on() && vgrid_win_fake_plug((int)luaL_checkinteger(l, 1), lua_toboolean(l, 2)) != 0);
+    return 1;
+}
+
+/***
+ * CI only (M71): the lit keys of a fake grid as "x,y=level" words, and how many there are (-1: the grid is not plugged in)
+ * @function fake_grid_leds
+ * @treturn string
+ * @treturn integer
+ */
+int _fake_grid_leds(lua_State *l) {
+    char out[2048];
+    int n = fake_hooks_on() ? vgrid_win_fake_leds((int)luaL_checkinteger(l, 1), out, sizeof out) : -1;
+    lua_pushstring(l, n >= 0 ? out : "");
+    lua_pushinteger(l, n);
+    return 2;
+}
+#endif // VGRID_SHARE
+
 #ifdef NORNS_WINDOWS
 #include "platform/windows/audio/audio_win.h"
 #include "platform/windows/midi/midi_win.h"
-#include "platform/windows/osc_front/osc_front.h"
-#include "platform/windows/osc_front/osc_front_win.h"
 #include "platform/windows/audio/exit_win.h"
 
 /***
@@ -4268,38 +4395,6 @@ int _app_input(lua_State *l) {
 int _serialosc_status(lua_State *l) {
     static char text[4096];
     vgrid_win_serialosc_status(text, sizeof text);
-    lua_pushstring(l, text);
-    return 1;
-}
-
-/***
- * Windows (M57): SHARE GRID / SHARE ARC. kind 0 = the virtual grid, 1 = the virtual arc. on: 1 or 0. returns 1 (on), 0 (off) or -1 (blocked: another program holds UDP port 12002; the reason is in share_status)
- * @function share_set
- */
-int _share_set(lua_State *l) {
-    int kind = (int)luaL_checkinteger(l, 1);
-    // (a number is on when it is not 0: lua_toboolean would take 0 for true. found by the CI probe of windows-m1 47941130403)
-    int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
-    if (kind < 0 || kind >= OSC_FRONT_KINDS) {
-        lua_pushinteger(l, 0);
-        return 1;
-    }
-    osc_front_win_init();
-    lua_pushinteger(l, osc_front_set_share(kind, on));
-    return 1;
-}
-
-/***
- * Windows (M57): the switches, "key=value" lines: grid=off|on|blocked: <program>, arc=..., grid_open=0|1, arc_open=0|1
- * @function share_status
- * @treturn string
- */
-int _share_status(lua_State *l) {
-    char g[160], a[160], text[512];
-    osc_front_win_init();
-    osc_front_state(OSC_FRONT_GRID, g, sizeof g);
-    osc_front_state(OSC_FRONT_ARC, a, sizeof a);
-    snprintf(text, sizeof text, "grid=%s\narc=%s\ngrid_open=%d\narc_open=%d\n", g, a, sdl_bridge_share_open(OSC_FRONT_GRID), sdl_bridge_share_open(OSC_FRONT_ARC));
     lua_pushstring(l, text);
     return 1;
 }
@@ -4671,34 +4766,10 @@ int _window_test(lua_State *l) {
 #endif
 
 #ifdef NORNS_WINDOWS
-extern "C" int vgrid_win_fake_grid(int cols, int rows, const char *name);
-extern "C" int vgrid_win_fake_key(int index, int x, int y, int down);
 extern "C" int vgrid_win_fake_stall(int index, int on);
 static bool test_hooks_on(void) {
     const char *e = getenv("VERDANDI_TEST_HOOKS");
     return e != NULL && strcmp(e, "1") == 0;
-}
-
-/***
- * Windows CI only (needs VERDANDI_TEST_HOOKS=1): a fake grid that is listed like a real one and records what it is sent (<home>/fakedev-grid-N.log)
- * @function fake_grid
- * @tparam integer cols 16 (a 128 or a 256)
- * @tparam integer rows 8 or 16
- * @tparam string name
- * @treturn integer the index of the fake grid (1 to 4), or 0
- */
-int _fake_grid(lua_State *l) {
-    lua_pushinteger(l, test_hooks_on() ? vgrid_win_fake_grid((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), luaL_checkstring(l, 3)) : 0);
-    return 1;
-}
-
-/***
- * Windows CI only (needs VERDANDI_TEST_HOOKS=1): a key of a fake grid goes down or up (x, y 0-based)
- * @function fake_grid_key
- */
-int _fake_grid_key(lua_State *l) {
-    lua_pushboolean(l, test_hooks_on() && vgrid_win_fake_key((int)luaL_checkinteger(l, 1), (int)luaL_checkinteger(l, 2), (int)luaL_checkinteger(l, 3), lua_toboolean(l, 4)) != 0);
-    return 1;
 }
 
 /***

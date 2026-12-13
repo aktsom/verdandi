@@ -175,6 +175,7 @@ static DWORD WINAPI run(LPVOID arg) {
 }
 
 static int g_seq = 0; // the grids and arcs of this process, for names and serials
+static int force_seq = 0; // CI only: a fake grid that is plugged in again takes its old number (so: the same serial and the same log)
 
 // rings > 0: an arc, otherwise a grid of cols x rows. virt: the virtual grid of the window (serial m0000001, the serial the Linux virtual grid has); the CI's fake grids have their own serials
 static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings, int virt, void (*on_change)(void *ctx), void *ctx) {
@@ -183,7 +184,7 @@ static vgrid_device_t *open_device(const char *id, int cols, int rows, int rings
         return NULL;
     }
     // the serial after the last '-' is what libmonome is told (grid_win.cc, serial hook): m0000002 for the arc (the serial the Linux virtual arc has), m100000n for a fake grid of the CI
-    int seq = ++g_seq;
+    int seq = force_seq > 0 ? force_seq : ++g_seq;
     if (rings > 0) {
         snprintf(g->path, sizeof g->path, "pipe\\verdandi-arc-%lu-%d-m0000002", (unsigned long)GetCurrentProcessId(), seq);
     } else if (virt) {
@@ -260,6 +261,8 @@ void vgrid_close(vgrid_device_t *g) {
 
 // CI only: fake grids that the program lists like real ones (a 128 and a 256 are two of them), and one that stops reading
 static vgrid_device_t *fakes[4];
+static int fake_cols[4], fake_rows[4], fake_seq[4];
+static char fake_name[4][64];
 extern int dev_list_test_wedge(const char *path);
 
 int vgrid_win_fake_grid(int cols, int rows, const char *name) {
@@ -272,6 +275,10 @@ int vgrid_win_fake_grid(int cols, int rows, const char *name) {
             if (fakes[i] == NULL) {
                 return 0;
             }
+            fake_cols[i] = cols;
+            fake_rows[i] = rows;
+            fake_seq[i] = g_seq;
+            snprintf(fake_name[i], sizeof fake_name[i], "%s", name);
             dev_list_add(DEV_TYPE_MONOME, vgrid_path(fakes[i]), strdup(name), NULL);
             return i + 1;
         }
@@ -286,6 +293,54 @@ int vgrid_win_fake_key(int index, int x, int y, int down) {
     }
     vgrid_key(fakes[index - 1], x, y, down);
     return 1;
+}
+
+// M71, CI only: the plug of a fake grid. on 0: unplugged (the device goes, as a USB grid does). on 1: plugged in again with the same serial, name and log
+int vgrid_win_fake_plug(int index, int on) {
+    int i = index - 1;
+    if (!test_hooks() || i < 0 || i >= 4 || fake_seq[i] == 0) {
+        return 0;
+    }
+    if (!on && fakes[i] != NULL) {
+        dev_list_remove(DEV_TYPE_MONOME, vgrid_path(fakes[i]));
+        vgrid_close(fakes[i]);
+        fakes[i] = NULL;
+        return 1;
+    }
+    if (on && fakes[i] == NULL) {
+        force_seq = fake_seq[i];
+        fakes[i] = open_device(fake_name[i], fake_cols[i], fake_rows[i], 0, 0, NULL, NULL);
+        force_seq = 0;
+        if (fakes[i] == NULL) {
+            return 0;
+        }
+        dev_list_add(DEV_TYPE_MONOME, vgrid_path(fakes[i]), strdup(fake_name[i]), NULL);
+        return 1;
+    }
+    return 0;
+}
+
+// M71, CI only: the lit keys of a fake grid as "x,y=level" words (at most 64 are written); the count, or -1
+int vgrid_win_fake_leds(int index, char *out, size_t n) {
+    uint8_t level[VGRID_MAX][VGRID_MAX];
+    int intensity, count = 0;
+    out[0] = 0;
+    if (!test_hooks() || index < 1 || index > 4 || fakes[index - 1] == NULL) {
+        return -1;
+    }
+    vgrid_levels(fakes[index - 1], level, &intensity);
+    size_t used = 0;
+    for (int y = 0; y < VGRID_MAX; y++) {
+        for (int x = 0; x < VGRID_MAX; x++) {
+            if (level[y][x] > 0) {
+                count++;
+                if (used + 16 < n) {
+                    used += (size_t)snprintf(out + used, n - used, "%d,%d=%d ", x, y, level[y][x]);
+                }
+            }
+        }
+    }
+    return count;
 }
 
 int vgrid_win_fake_stall(int index, int on) {

@@ -55,6 +55,13 @@ extern int dev_list_grid_peer(char *out, size_t n);
 extern int dev_list_grid_copy_leds(const char *from_path, const char *to_path);
 #endif
 
+#ifdef VGRID_SHARE
+// M71 (docs/port/phase-m71.md): SHARE for a real grid, by its serial. 1: on, 0: off, -1: blocked (UDP 12002 is held: the name is in the state). a grid that is not plugged in stays wanted and is shared when it comes
+extern int dev_list_share_real(const char *serial, int on);
+// one line for each real grid that is plugged in or wanted: "serial<TAB>name<TAB>cols<TAB>rows<TAB>state<TAB>plugged<TAB>path", state as osc_front_state ("off", "on", "blocked: <program>"). returns how many
+extern int dev_list_share_real_text(char *buf, size_t n);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

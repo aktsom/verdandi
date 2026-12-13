@@ -859,7 +859,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
 # off at the start; a held UDP port 12002 blocks the switch and names the program; on: the window opens, the virtual grid is gone from norns' list, /serialosc/list names the grid (m0000001), LEDs sent to it light the window (_norns.test_vgrid_leds),
 # a click in the window arrives as /monome/grid/key, the arc is the same (m0000002, /monome/enc/delta, /monome/enc/key); off gives the devices back to norns; /serialosc/notify hears /serialosc/remove; closing the window ends the share.
 # the results are 'PROBE share-... ok|FAIL' lines
-if os.environ.get("VERDANDI_PROBE") == "share":
+if os.environ.get("VERDANDI_PROBE") in ("share", "sharereal"):
     import re, struct
     def pad(b):
         return b + b"\0" * (4 - len(b) % 4)
@@ -915,6 +915,147 @@ if os.environ.get("VERDANDI_PROBE") == "share":
             if path == "/serialosc/device":
                 d[a[0]] = (a[1], a[2])
         return d
+    if os.environ.get("VERDANDI_PROBE") == "sharereal":
+        # M71 (docs/port/phase-m71.md): SHARE of real grids (a fake 128 and a fake 256, VERDANDI_TEST_HOOKS=1): the same steps as linux/tests/probe_share_real.lua, with this client in the place of the other program.
+        # a blocked port names the program, two grids at once, LEDs and keys both ways, removed from scripts and given back, unplug and replug while shared, ten times on and off
+        try:
+            up = False
+            for _ in range(100):
+                try:
+                    ok, _t = run("print('VT_UP ' .. tostring(norns.state.name))\n", "VT_UP", 8)
+                    if ok: up = True; break
+                except Exception:
+                    pass
+                time.sleep(2)
+            result("m71-up", up, "norns answers")
+            time.sleep(3)
+            import json
+            lib = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "linux", "tests", "share_lib.lua")).read()
+            ok, r = lua("(function() local f = assert(load(%s)) f() return 'loaded' end)()" % json.dumps(lib), "VT_LIB")
+            result("m71-lib", ok and r == "loaded", "the helpers are loaded: %r" % r)
+            def L(expr, tag="VT_X", seconds=10):
+                return lua(expr, tag, seconds)[1]
+            def real(name):
+                return L("(function() local g = S.by_name('%s') return g and (g.serial .. '|' .. g.state .. '|' .. g.plugged) or 'none|none|none' end)()" % name)
+            def leds(i):
+                try:
+                    return int(L("(S.leds(%d))" % i))
+                except ValueError:
+                    return -1
+            f1 = L("_norns.fake_grid(16, 8, 'fake128')")
+            f2 = L("_norns.fake_grid(16, 16, 'fake256')")
+            time.sleep(3)
+            result("m71-two-real-grids", f1 == "1" and f2 == "2" and L("#S.real()") == "2" and L("S.devices()") == "2", "two real grids are listed: %s %s" % (f1, f2))
+            r1, r2 = real("fake128").split("|"), real("fake256").split("|")
+            result("m71-off-at-start", r1[1] == "off" and r2[1] == "off", "both SHARE rows are off at the start: %r %r" % (r1, r2))
+            ser1, ser2 = r1[0], r2[0]
+            result("m71-serials-differ", ser1 != ser2 and ser1.startswith("m1") and ser2.startswith("m1"), "each grid has its own serial: %s %s" % (ser1, ser2))
+            L("S.connect('fake128')")
+            time.sleep(1)
+            L("_norns.fake_grid_key(1, 2, 3, true)"); L("_norns.fake_grid_key(1, 2, 3, false)")
+            time.sleep(1)
+            result("m71-script-keys-before", L("S.counter") == "2", "a script on the grid gets its keys before sharing (%s)" % L("S.counter"))
+            # a program holds 12002: the switch does not turn on and names it
+            h = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                h.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            h.bind(("127.0.0.1", 12002))
+            r = L("_norns.share_real_set('%s', 1)" % ser1)
+            st = real("fake128").split("|")[1]
+            result("m71-blocked", r == "-1" and st.startswith("blocked: ") and "python" in st.lower(), "a held port blocks the switch of a grid and names the program (%s, %r)" % (r, st))
+            ok, rr = lua("(function() local P = require('core/menu/ports') for _, sc in ipairs(P.sections()) do for _, r in ipairs(sc.rows) do if r.label:find('^SHARE 128') then return r.value .. '|' .. tostring(r.program) .. '|' .. (screen.text_extents(r.label) + screen.text_extents(r.value) + 5) .. '|' .. r.label end end end return 'none' end)()", "VT_RB")
+            parts = rr.split("|")
+            result("m71-blocked-row", ok and len(parts) == 4 and parts[0] == "blocked" and "python" in parts[1].lower() and float(parts[2]) <= 124, "the row of the grid reads blocked and fits with its name whole (%r)" % (rr,))
+            result("m71-blocked-still-script", L("S.has('fake128')") == "true" and L("S.g.device ~= nil") == "true", "a blocked switch leaves the grid with the scripts")
+            h.close()
+            time.sleep(1)
+            r = L("_norns.share_real_set('%s', 1)" % ser1); r2_ = L("_norns.share_real_set('%s', 1)" % ser2)
+            time.sleep(1)
+            result("m71-two-shared", r == "1" and r2_ == "1" and real("fake128").split("|")[1] == "on" and real("fake256").split("|")[1] == "on", "both grids are shared at once (%s %s)" % (r, r2_))
+            result("m71-removed", L("S.devices()") == "0" and L("S.has('fake128')") == "false" and L("S.has('fake256')") == "false" and L("S.g.device ~= nil") == "false", "scripts do not get a shared grid, and a running script keeps running without it")
+            result("m71-slot-kept", "fake128" in L("grid.vports[1].name"), "the slot keeps the name of the grid")
+            ok, rr = lua("(function() local P = require('core/menu/ports') for _, sc in ipairs(P.sections()) do for _, r in ipairs(sc.rows) do if r.label:find('^SHARE 128') then return r.value .. '|' .. (screen.text_extents(r.label) + screen.text_extents(r.value) + 5) end end end return 'none' end)()", "VT_RO")
+            parts = rr.split("|")
+            result("m71-on-row", ok and len(parts) == 2 and parts[0] == "on" and float(parts[1]) <= 124, "the row reads on and fits (%r)" % (rr,))
+            c = listen()
+            dev = devices(c)
+            ids = sorted(dev.keys())
+            result("m71-list", ids == sorted([ser1, ser2]) and dev[ser1][1] != dev[ser2][1], "/serialosc/list names each grid with its own id and port: %r" % dev)
+            c.sendto(osc("/serialosc/notify", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+            gp = {}
+            for sid in ids:
+                gp[sid] = ("127.0.0.1", dev[sid][1])
+                c.sendto(osc("/sys/port", c.getsockname()[1]), gp[sid])
+                c.sendto(osc("/sys/host", "127.0.0.1"), gp[sid])
+            time.sleep(0.5)
+            c.sendto(osc("/monome/grid/led/set", 3, 2, 1), gp[ser1]); c.sendto(osc("/monome/grid/led/set", 5, 4, 1), gp[ser1])
+            c.sendto(osc("/monome/grid/led/all", 1), gp[ser2])
+            n1 = n2 = -1
+            for _ in range(20):
+                n1, n2 = leds(1), leds(2)
+                if n1 == 2 and n2 == 256:
+                    break
+                time.sleep(0.5)
+            result("m71-leds", n1 == 2 and n2 == 256, "the other program draws on each grid on its own (%s, %s lit)" % (n1, n2))
+            drain(c, 0.3)
+            L("_norns.fake_grid_key(1, 4, 5, true)"); L("_norns.fake_grid_key(2, 15, 14, true)"); L("_norns.fake_grid_key(1, 4, 5, false)")
+            keys = [(p, a) for p, a in drain(c, 2.0) if p.endswith("/grid/key")]
+            result("m71-keys-to-other", ("/monome/grid/key", [4, 5, 1]) in keys and ("/monome/grid/key", [15, 14, 1]) in keys and ("/monome/grid/key", [4, 5, 0]) in keys, "keys of a shared grid arrive raw as /monome/grid/key: %r" % keys)
+            result("m71-keys-not-to-script", L("S.counter") == "2", "the script gets none of them (%s)" % L("S.counter"))
+            # one grid back to norns
+            r = L("_norns.share_real_set('%s', 0)" % ser1)
+            time.sleep(2)
+            result("m71-given-back", r == "0" and L("S.has('fake128')") == "true" and L("S.has('fake256')") == "false" and L("S.g.device ~= nil") == "true", "SHARE off gives the grid back to norns and to its slot (%s)" % r)
+            result("m71-leds-cleared", leds(1) == 0 and leds(2) == 256, "the picture of the other program is gone from the grid that went back, the other grid keeps its picture (%s %s)" % (leds(1), leds(2)))
+            drain(c, 0.3)
+            L("_norns.fake_grid_key(1, 6, 6, true)"); L("_norns.fake_grid_key(1, 6, 6, false)")
+            keys = [(p, a) for p, a in drain(c, 1.5) if p.endswith("/grid/key")]
+            result("m71-keys-after-back", not keys and L("S.counter") == "4", "after the hand-over the script gets the keys and the other program none (%r, %s)" % (keys, L("S.counter")))
+            # unplugged while shared, then plugged in again
+            L("_norns.share_real_set('%s', 1)" % ser1)
+            time.sleep(1)
+            dev = devices(c)
+            c.sendto(osc("/serialosc/notify", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+            time.sleep(0.5)
+            drain(c, 0.2)
+            L("_norns.fake_grid_plug(1, false)")
+            got = drain(c, 3.0)
+            rem = [a for p, a in got if p == "/serialosc/remove"]
+            st = real("fake128").split("|")
+            result("m71-unplug", bool(rem) and rem[0][0] == ser1 and st[1] == "on" and st[2] == "0", "an unplugged shared grid: the other program gets /serialosc/remove, the switch stays on (%r, %r)" % (rem, st))
+            c.sendto(osc("/serialosc/notify", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+            time.sleep(0.5)
+            L("_norns.fake_grid_plug(1, true)")
+            got = drain(c, 4.0)
+            add = [a for p, a in got if p == "/serialosc/add"]
+            st = real("fake128").split("|")
+            result("m71-replug", bool(add) and add[0][0] == ser1 and st[1] == "on" and st[2] == "1" and L("S.has('fake128')") == "false", "plugged in again: /serialosc/add, shared again with no restart, still not with scripts (%r, %r)" % (add, st))
+            if add:
+                gp[ser1] = ("127.0.0.1", add[0][2])
+                c.sendto(osc("/sys/port", c.getsockname()[1]), gp[ser1])
+                c.sendto(osc("/monome/grid/led/set", 9, 5, 1), gp[ser1])
+            time.sleep(1)
+            result("m71-led-after-replug", leds(1) == 1, "the other program draws on the grid again (%s)" % leds(1))
+            drain(c, 0.2)
+            L("_norns.fake_grid_key(1, 7, 7, true)"); L("_norns.fake_grid_key(1, 7, 7, false)")
+            keys = [(p, a) for p, a in drain(c, 2.0) if p.endswith("/grid/key")]
+            result("m71-keys-after-replug", len(keys) == 2, "keys flow after the replug: %r" % keys)
+            # on and off ten times
+            L("(function() for i = 1, 10 do _norns.share_real_set('%s', 0) _norns.share_real_set('%s', 1) end _norns.share_real_set('%s', 0) return 1 end)()" % (ser1, ser1, ser1))
+            time.sleep(3)
+            st = real("fake128").split("|")
+            result("m71-ten-times", st[1] == "off" and L("S.devices()") == "1" and L("S.g.device ~= nil") == "true" and leds(1) == 0, "ten times on and off: the grid is with norns once, dark (%r, %s devices)" % (st, L("S.devices()")))
+            drain(c, 0.2)
+            L("_norns.fake_grid_key(1, 1, 1, true)"); L("_norns.fake_grid_key(1, 1, 1, false)")
+            keys = [(p, a) for p, a in drain(c, 1.5) if p.endswith("/grid/key")]
+            result("m71-after-ten", not keys and L("S.counter") == "6", "after ten times the script gets the keys (%s) and the other program none (%r)" % (L("S.counter"), keys))
+            L("_norns.share_real_set('%s', 0)" % ser2)
+            time.sleep(2)
+            result("m71-all-off", L("S.devices()") == "2" and leds(2) == 0 and real("fake256").split("|")[1] == "off", "all off: both grids are with norns, dark")
+            c.close()
+        except Exception as e:
+            result("m71-error", False, "%s" % e)
+        sys.exit(0)
     try:
         up = False
         for _ in range(100):

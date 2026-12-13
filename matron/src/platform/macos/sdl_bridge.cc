@@ -130,7 +130,7 @@
 extern "C" int pin_native_topmost(SDL_Window *w);
 #endif
 #include "vgrid_device.h"
-#ifdef NORNS_WINDOWS
+#ifdef VGRID_SHARE
 #include "platform/windows/osc_front/osc_front.h" // M57: SHARE GRID / SHARE ARC
 #include "platform/windows/osc_front/osc_front_win.h"
 #endif

@@ -434,8 +434,8 @@ run "lua:M53 C3 on Windows (the same)" env FONT_WIDTHS="$T/font_widths_liquid.tx
 run "lua:M53 C3 on the Mac (CLEAN UP and EXT FOLDERS stay, no FILES)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=macos lua5.3 linux/tests/files_page_test.lua
 run "lua:M53 C4: SYSTEM > PORTS on Windows (GRID and MIDI ROUTES sections over the old pages, serialosc row only when running, virtual grid, K3 opens the old page, DEVICES entries gone, widths)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=windows lua5.3 linux/tests/ports_page_test.lua
 run "lua:M53 C4 on Linux (VIRMIDI state by the note's checks, no Windows-only rows, virtual grid, read only)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=linux lua5.3 linux/tests/ports_page_test.lua
-run "windows:M57: SHARE GRID and SHARE ARC rows on SYSTEM > PORTS (places, off / on / blocked with the program named under the rows, K3 switches at once and tries again when blocked, independent switches, widths with the real font, none off Windows)" env FONT_WIDTHS="$T/font_widths_liquid.txt" lua5.3 linux/tests/ports_share_test.lua
-run "windows:M57: the OSC front (serialosc on 127.0.0.1:12002 for other programs): list, notify, add, remove, /sys/info, every LED message, keys and encoders out, loopback only, blocked by a held port, wipe on detach" "$REPO/linux/tests/osc_front_test.sh"
+run "windows:M57: SHARE GRID and SHARE ARC rows on SYSTEM > PORTS (places, off / on / blocked with the program named under the rows, K3 switches at once and tries again when blocked, independent switches, widths with the real font; M71: the same rows on Linux, one SHARE row for every real grid, none where there is no service)" env FONT_WIDTHS="$T/font_widths_liquid.txt" lua5.3 linux/tests/ports_share_test.lua
+run "windows:M57: the OSC front (serialosc on 127.0.0.1:12002 for other programs): list, notify, add, remove, /sys/info, every LED message, keys and encoders out, loopback only, blocked by a held port, wipe on detach; M71: real slots (own id, name and port per grid, independent switches, remove and add on unplug and replug)" "$REPO/linux/tests/osc_front_test.sh"
 run "windows:M57: the Windows CI probe of SHARE GRID / SHARE ARC (probe and check agree, steps registered, the OSC helpers of the probe, sources and flag in the Windows build)" "$REPO/linux/tests/windows_share_probe_test.sh"
 run "lua:M53 C4 on the Mac (the SYSTEM list is exactly as it was, no PORTS)" env NORNS_PLATFORM=macos lua5.3 linux/tests/ports_page_test.lua
 run "lua:M53 C5: colour nudge on a colour row of LOOK (E3 and the keys - and = step the hex code as one number: step 8, faster 64 and 512, stops at both ends, K3 keeps once, K2 and a second K2, E2 and leaving keep, the step saved in ui.conf and not a row, old pages by their own ids unchanged)" env NORNS_PLATFORM=linux lua5.3 linux/tests/colour_nudge_test.lua
@@ -1510,6 +1510,57 @@ if command -v xdotool > /dev/null && command -v convert > /dev/null; then
         return $bad
     }
     run "$S2NAME" vgrid_slot2_ok
+    # M71 (docs/port/phase-m71.md): SHARE of real grids in the real program, with two fake grids (a 128 and a 256) and the front on 127.0.0.1:12002 (norns' own OSC input is "the other program"): a blocked
+    # port names the program, two grids shared at once, LEDs and keys both ways, removed from scripts and given back, unplug and replug while shared, ten times on and off, all off
+    SHNAME="window:SHARE of real grids (two at once, LEDs and keys both ways, removed from scripts and given back, unplug and replug, ten times on and off, a blocked port names the program)"
+    share_real_scenario() {
+        SH="$(mktemp -d)"
+        ln -s "$REPO" "$SH/norns"
+        SHLOG="$T/share-real.log"
+        VERDANDI_TEST_HOOKS=1 NORNS_HOME="$SH" "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_share_real.lua" "$SHLOG" > /dev/null 2>&1
+    }
+    ! wanted "$SHNAME" || share_real_scenario
+    share_real_ok() {
+        local bad=0
+        pl() { grep -a "^PROBE $1" "$SHLOG" | head -1 | sed "s/^PROBE $1 *//"; }
+        chk() { [ "$(pl "$1")" = "$2" ] || { echo "$1: wanted '$2', got '$(pl "$1")'"; bad=1; }; }
+        grep -aq "PROBE done" "$SHLOG" || { echo "the probe did not finish"; bad=1; }
+        chk "fake" "1 2"
+        chk "devices" "2 true true"
+        chk "real" "2 m1000001 m1000002 off off 16x8 16x16"
+        chk "script connected" "true"
+        chk "script keys before" "2"
+        chk "blocked set" "-1 blocked: python3 blocked: python3"
+        chk "blocked still in list" "true true"
+        chk "share 1" "1 on"
+        chk "share 2" "1 on"
+        chk "removed from scripts" "0 false false false"
+        chk "slot name kept" "fake128 m1000001"
+        chk "listed" "2 true"
+        pl "ids" | grep -Eq '^m1000001:[0-9]+,m1000002:[0-9]+$' || { echo "ids: each shared grid is a device of its own with its own id and port: $(pl ids)"; bad=1; }
+        chk "leds 128" "2"
+        chk "leds 256" "256"
+        chk "keys to other" "3 1 1"
+        chk "script keys while shared" "2"
+        chk "share 1 off" "0 off"
+        chk "given back" "1 true false true"
+        chk "leds 128 after" "0"
+        chk "leds 256 still" "256"
+        chk "keys after give back" "0 4"
+        chk "share 1 on" "1 on"
+        chk "unplug" "true"
+        chk "unplugged" "on 0 1 false 0"
+        chk "replug" "true"
+        chk "replugged" "on 1 1 false 0"
+        chk "led after replug" "1"
+        chk "keys after replug" "2"
+        chk "ten times" "off 1 true true 0"
+        chk "after ten times keys" "0 6"
+        chk "off 2" "0"
+        chk "all off" "2 off off 0"
+        return $bad
+    }
+    run "$SHNAME" share_real_ok
     # M46 (docs/port/phase-m46.md): the RIGHT mouse button latches a key of the virtual grid down (documented, in the hint line of the window): it stays down after the button is let go, a second right click lets it go
     # (one key-up), a left click on a latched key lets it go, a key held by the Shift latch is let go by a right click once (no second key-up later), Ctrl held changes nothing for the right button
     RCNAME="window:virtual grid right click latches a key (stays down, second right click lets go, left click lets go, Shift latch, Ctrl)"

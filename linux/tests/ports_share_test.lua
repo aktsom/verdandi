@@ -1,5 +1,5 @@
 -- M57 (docs/port/phase-m57.md): the SHARE GRID and SHARE ARC rows of SYSTEM > PORTS (Windows). rows and their place (GRID: monome rows, VIRTUAL GRID, SHARE GRID; ARC: VIRTUAL ARC, SHARE ARC; MIDI ROUTES below),
--- the texts "off", "on", "blocked" (the program in the line under the rows), K3 switches at once (and tries again when blocked), nothing wider than the screen, no rows off Windows.
+-- the texts "off", "on", "blocked" (the program in the line under the rows), K3 switches at once (and tries again when blocked), nothing wider than the screen, no rows where there is no service (the Mac).
 --   FONT_WIDTHS=<table> lua5.3 linux/tests/ports_share_test.lua
 package.path = "lua/?.lua;lua/lib/?.lua;lua/core/?.lua;" .. package.path
 local fails = 0
@@ -133,12 +133,101 @@ if W then
   check(W.widest == nil or W.widest <= 128, "nothing wider than the screen")
 end
 
--- ---- not Windows: no such rows ----
+-- ---- M71: Linux has the same rows (the same service), and a build without the service (the Mac) has none ----
+local function row_names(secs) local t = {} for _, sec in ipairs(secs) do for _, r in ipairs(sec.rows) do t[#t + 1] = r.label end end return table.concat(t, "|") end
+try("windows")
+package.loaded["core/menu/ports"] = nil
+m = dofile("lua/core/menu/ports.lua")
+local win_rows = row_names(m.sections())
 try("linux")
+reset()
 package.loaded["core/menu/ports"] = nil
 m = dofile("lua/core/menu/ports.lua")
 secs = m.sections()
-check(find(secs, "SHARE GRID") == nil and find(secs, "SHARE ARC") == nil and find(secs, "VIRTUAL ARC") == nil, "no SHARE rows and no ARC section off Windows")
+check(find(secs, "SHARE GRID") ~= nil and find(secs, "SHARE ARC") ~= nil and find(secs, "VIRTUAL ARC") ~= nil, "M71: the same SHARE rows on Linux")
+check(find(secs, "SHARE GRID").value == "off", "M71: off at the start on Linux")
+F.holder = "serialosc"; F.grid = "off"
+local _real = _norns.share_status
+_norns.share_status = function() return "grid=blocked: serialosc\narc=off\ngrid_open=0\narc_open=0\n" end
+local lr = find(m.sections(), "SHARE GRID")
+check(lr.value == "blocked" and lr.help:find("serialosc", 1, true) and lr.help:find("does not stop", 1, true) and lr.help:find("SYSTEM > DEVICES", 1, true), "M71: blocked on Linux names the program, says nothing is stopped and where the way to stop serialosc is")
+_norns.share_status = _real
+F.holder = nil
+local share_set_saved = _norns.share_set
+local saved_status, saved_set = _norns.share_status, _norns.share_set
+_norns.share_status, _norns.share_set = nil, nil
+package.loaded["core/menu/ports"] = nil
+m = dofile("lua/core/menu/ports.lua")
+secs = m.sections()
+check(find(secs, "SHARE GRID") == nil and find(secs, "SHARE ARC") == nil and find(secs, "VIRTUAL ARC") == nil, "no SHARE rows and no ARC section where there is no service (the Mac)")
+_norns.share_status, _norns.share_set = saved_status, saved_set
+
+-- ---- M71: a SHARE row for every real grid ----
+local R = {}   -- the fake service: the real grids
+local rcalls = {}
+local function reset_real()
+  R = {
+    {serial = "m1000001", name = "monome 128 m1000001", cols = 16, rows = 8, state = "off", plugged = 1, path = "\\\\.\\COM6"},
+    {serial = "m1000002", name = "monome 256 m1000002", cols = 16, rows = 16, state = "off", plugged = 1, path = "\\\\.\\COM4"},
+  }
+  rcalls = {}
+end
+_norns.share_real_list = function()
+  local t = {}
+  for _, g in ipairs(R) do t[#t + 1] = table.concat({g.serial, g.name, g.cols, g.rows, g.state, g.plugged, g.path}, "\t") end
+  return table.concat(t, "\n")
+end
+_norns.share_real_set = function(serial, on)
+  rcalls[#rcalls + 1] = {serial, on}
+  for _, g in ipairs(R) do
+    if g.serial == serial then
+      if on and F.holder then g.state = "off"; return -1 end
+      g.state = on and "on" or "off"
+      return on and 1 or 0
+    end
+  end
+  return -2
+end
+for _, platform in ipairs({"windows", "linux"}) do
+  try(platform)
+  reset(); reset_real()
+  package.loaded["core/menu/ports"] = nil
+  m = dofile("lua/core/menu/ports.lua")
+  m.init()
+  local sg = m.sections()
+  local g128, g256 = find(sg, "SHARE 128 COM6"), find(sg, "SHARE 256 COM4")
+  check(g128 ~= nil and g256 ~= nil, platform .. ": M71: one SHARE row for every real grid, named by its size and its port")
+  check(g128 and g128.value == "off" and g256 and g256.value == "off", platform .. ": M71: both are off at the start")
+  local _, head = find(sg, "SHARE 128 COM6")
+  check(head == "GRID", platform .. ": M71: the rows are in the GRID section, next to SHARE GRID")
+  check(row_names(sg):find("SHARE GRID|SHARE 128 COM6|SHARE 256 COM4", 1, true), platform .. ": M71: the rows follow SHARE GRID in the order of the grids")
+  -- K3 on the first, then on the second: independent
+  lines, total = m.lines(); m.pos = pos_of("SHARE 128 COM6"); m.key(3, 1)
+  check(R[1].state == "on" and R[2].state == "off", platform .. ": M71: K3 shares one grid only")
+  lines, total = m.lines(); m.pos = pos_of("SHARE 256 COM4"); m.key(3, 1)
+  check(R[1].state == "on" and R[2].state == "on", platform .. ": M71: both grids can be shared at once")
+  sg = m.sections()
+  check(find(sg, "SHARE 128 COM6").value == "on" and find(sg, "SHARE 256 COM4").value == "on", platform .. ": M71: both rows say on")
+  lines, total = m.lines(); m.pos = pos_of("SHARE 128 COM6"); m.key(3, 1)
+  check(R[1].state == "off" and R[2].state == "on", platform .. ": M71: K3 on an on row turns only that grid off")
+  -- unplugged and shared: the row stays
+  R[2].plugged = 0
+  local ur = find(m.sections(), "SHARE 256 COM4")
+  check(ur and ur.value == "on" and ur.help:find("unplugged", 1, true), platform .. ": M71: an unplugged grid that is shared keeps its row (and says so)")
+  -- blocked: the program is named (M70 style)
+  R[2].plugged = 1; R[2].state = "blocked: Max.exe"
+  local br = find(m.sections(), "SHARE 256 COM4")
+  check(br.value == "blocked" and br.program == "Max.exe" and br.help:find("Blocked by Max.exe", 1, true), platform .. ": M71: a blocked row is short and the program is in its help")
+  m.pos = pos_of("SHARE 256 COM4"); m.draw_rows()
+  check(shown("blocked") and shown("Blocked by Max.exe"), platform .. ": M71: blocked and the program are drawn")
+end
+
+try("linux")
+package.loaded["core/menu/ports"] = nil
+m = dofile("lua/core/menu/ports.lua")
+check(m.real_label({cols = 16, rows = 8, path = "/dev/ttyUSB0"}) == "SHARE 128 ttyUSB0", "M71: the label of a Linux grid is its size and its port")
+check(m.real_label({cols = 8, rows = 8, path = "/dev/ttyACM1"}) == "SHARE 64 ttyACM1", "M71: 64 keys")
+check(m.real_label({cols = 16, rows = 16, path = "\\\\.\\com4"}) == "SHARE 256 COM4", "M71: a Windows port is written in capitals")
 
 print(fails == 0 and "ports share: all passed" or (fails .. " failures"))
 os.exit(fails == 0)

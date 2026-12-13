@@ -64,6 +64,20 @@ for len = 1, 70 do
   if marks and not okg then check(false, "grid, name of " .. len .. " letters: the whole mark is drawn") break end
 end
 grid.vports[4].name = "none"; midi.vports[3].name = "none"
+-- M71: a grid that is shared with another program is not in the list of devices (scripts do not get it): its slot reads "(shared)", never "(not connected)", and only while it is shared
+local SH = {state = "off"}
+_norns.share_real_list = function() return "m1\tsg1\t16\t8\t" .. SH.state .. "\t1\tCOM6\n" end
+grid.vports[4].name, grid.vports[4].device = "sg1 m1", nil
+m.mode = "type"; m.pos = 2; m.key(3, 1); m.redraw()
+check(shown("sg1 m1 (not connected)") == marks, "M71: a grid that is not shared and not connected is (not connected)")
+SH.state = "on"
+m.redraw()
+check(not marks or (shown("sg1 m1 (shared)") and not shown("sg1 m1 (not connected)")), "M71: a shared grid reads (shared)")
+SH.state = "blocked: other"
+m.redraw()
+check(shown("sg1 m1 (not connected)") == marks, "M71: a blocked switch is not shared: (not connected)")
+_norns.share_real_list = nil
+grid.vports[4].name = "none"
 -- midi: the entry of the slot, connected and not
 m.mode = "type"; m.pos = 1; m.key(3, 1)
 midi.vports[1].name, midi.vports[1].device = "virtual", {}
