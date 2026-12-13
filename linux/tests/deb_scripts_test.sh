@@ -32,7 +32,7 @@ before="$(snap)"
 
 run() { # script args... with VERDANDI_PROC_DIR
     local dir="$1" s="$2"; shift 2
-    HOME="$T/home" VERDANDI_PROC_DIR="$dir" "$D/$s" "$@" > "$T/out.txt" 2>&1
+    HOME="$T/home" VERDANDI_PROC_DIR="$dir" VERDANDI_INFO_DIR="${INFODIR:-$T/info-none}" "$D/$s" "$@" > "$T/out.txt" 2>&1
 }
 for a in "install" "upgrade 0.1~git20261122.55.985caf98"; do
     run "$T/proc-run" preinst $a; rc=$?
@@ -60,9 +60,25 @@ done
 ok "postinst and postrm pass (configure, remove, purge, upgrade) with or without udevadm"
 # M70: only what is printed. a refusal says that nothing was changed; a removal that leaves files in /opt/verdandi (made while it ran) says in plain words that this is harmless (when the folder is there: only a
 # real /opt/verdandi can be tested for that, so the script is read here); no script prints "warning", "error", "failed" or "WARNING" itself
-grep -q "Nothing was installed" "$D/preinst" && grep -q "Nothing was removed" "$D/prerm" && ok "the refusals say that nothing was installed / removed" || bad "refusal texts" "missing"
+grep -q "Nothing was changed" "$D/preinst" && grep -q "Nothing was changed" "$D/prerm" && ok "the refusals say that nothing was changed" || bad "refusal texts" "missing"
 grep -q "This is harmless" "$D/postrm" && ok "the removal says that files left in the program folder are harmless" || bad "postrm note" "missing"
 if grep -v '^[[:space:]]*#' "$D"/preinst "$D"/prerm "$D"/postinst "$D"/postrm | grep -i 'echo' | grep -iE 'warning|error|fail'; then bad "scary words" "a script prints a word like warning/error/fail"; else ok "no script prints a scary word of its own"; fi
+# M71: a process that disappears while the scripts scan /proc (a pid directory without cmdline and exe) prints nothing, and does not stop anything
+mkdir -p "$T/proc-gone/1" "$T/proc-gone/2"; ln -s /usr/bin/bash "$T/proc-gone/2/exe"
+for s in preinst prerm; do
+    a=upgrade; [ $s = prerm ] && a=remove
+    run "$T/proc-gone" $s $a 1; rc=$?
+    [ $rc = 0 ] && [ ! -s "$T/out.txt" ] && ok "$s: a process that vanished while /proc was read says nothing and does not stop the install" || bad "$s vanished" "rc=$rc $(cat "$T/out.txt")"
+done
+# M71: the refusal is said once. an upgrade: the installed package's prerm (an M36+ one) has said it already, so the new preinst refuses silently; a first install or an old package without that guard says it
+mkdir -p "$T/info-guard" "$T/info-old"; cp "$D/prerm" "$T/info-guard/verdandi.prerm"; printf '#!/bin/sh\nexit 0\n' > "$T/info-old/verdandi.prerm"
+INFODIR="$T/info-guard" run "$T/proc-run" preinst upgrade 1; rc=$?
+[ $rc = 1 ] && [ ! -s "$T/out.txt" ] && ok "preinst upgrade over a package whose prerm has the guard: refuses silently (the message came from that prerm)" || bad "preinst once" "rc=$rc $(cat "$T/out.txt")"
+INFODIR="$T/info-old" run "$T/proc-run" preinst upgrade 1; rc=$?
+[ $rc = 1 ] && [ "$(grep -c 'Verdandi is running' "$T/out.txt")" = 1 ] && ok "preinst upgrade over an old package without the guard: says it once" || bad "preinst old" "rc=$rc $(cat "$T/out.txt")"
+INFODIR="$T/info-guard" run "$T/proc-run" preinst install; rc=$?
+[ $rc = 1 ] && [ "$(grep -c 'Verdandi is running' "$T/out.txt")" = 1 ] && ok "preinst install: says it once" || bad "preinst install" "rc=$rc"
+run "$T/proc-run" prerm upgrade 1; [ "$(grep -c 'Verdandi is running' "$T/out.txt")" = 1 ] && [ "$(wc -l < "$T/out.txt")" = 1 ] && ok "prerm: one line" || bad "prerm one line" "$(cat "$T/out.txt")"
 after="$(snap)"
 [ "$before" = "$after" ] && ok "the fake home (scripts, midimap.conf, the norns link) is exactly the same after every call, purge included" || bad "home changed" ""
 # no script has a command that writes, moves or deletes anything but the udev reload; none names a home folder

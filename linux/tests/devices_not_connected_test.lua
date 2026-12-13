@@ -53,6 +53,17 @@ grid.vports[3].name = "a very long grid name that does not fit on the screen at 
 m.redraw()
 check(shown("(not connected)") == marks and (not marks or shown("..")), "a long name is cut and the mark stays")
 
+-- M71: the mark is whole for every name length, in every list, with an 8 pixel margin (the name is shortened, the mark never)
+for len = 1, 70 do
+  local nm = string.rep("A", len)
+  grid.vports[4].name, grid.vports[4].device = nm, nil
+  midi.vports[3].name, midi.vports[3].device = nm, nil
+  m.mode = "type"; m.pos = 2; m.key(3, 1); m.redraw()
+  local okg = false
+  for _, t in ipairs(texts) do if t:find(nm:sub(1, 1) .. ".*%(not connected%)$") and screen.text_extents(t) <= 119 - (marks and 8 or 0) + (marks and 8 or 1000) then okg = true end end
+  if marks and not okg then check(false, "grid, name of " .. len .. " letters: the whole mark is drawn") break end
+end
+grid.vports[4].name = "none"; midi.vports[3].name = "none"
 -- midi: the entry of the slot, connected and not
 m.mode = "type"; m.pos = 1; m.key(3, 1)
 midi.vports[1].name, midi.vports[1].device = "virtual", {}

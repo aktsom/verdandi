@@ -8,7 +8,7 @@ running() {
     for p in "$PROC"/[0-9]*; do
         exe="$(readlink "$p/exe" 2> /dev/null)" || exe=""
         case "$exe" in /opt/verdandi/*) return 0 ;; esac
-        args="$(tr '\0' '\n' < "$p/cmdline" 2> /dev/null | head -n 2)" || args=""
+        args="$(tr '\0' '\n' 2> /dev/null < "$p/cmdline" | head -n 2)" || args="" # (M71: the 2> comes first: a process that has gone makes the shell itself say "cannot open ... cmdline", which a 2> after the < does not hide)
         first="$(printf '%s\n' "$args" | sed -n 1p)"
         second="$(printf '%s\n' "$args" | sed -n 2p)"
         case "$first" in /opt/verdandi/*) return 0 ;; esac
@@ -19,7 +19,7 @@ running() {
 case "$1" in
     remove | upgrade)
         if running; then
-            echo "Verdandi is running. Close Verdandi (quit it from its window) and try again. Nothing was removed." >&2
+            echo "Verdandi is running. Close Verdandi and try again. Nothing was changed." >&2
             exit 1
         fi
         ;;

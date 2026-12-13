@@ -186,11 +186,20 @@ local function vports_of(section)
   return nil
 end
 --- the text of one entry: the name (cut when it is too wide, so that the mark stays) and the mark
+local MARK_MARGIN = 8 -- pixels kept free at the right: the drawn text is a little wider than text_extents says for some fonts and names (M71: "(not connecte" was seen cut on long names)
 local function entry_name(vp, room)
   if not marks_on() then return clip(vp.name, room) end -- (the Mac and the device: as before)
-  if marks_on() and vp.name ~= "none" and vp.device == nil then
-    local used = screen.text_extents(" " .. NOT_CONNECTED)
-    return clip(vp.name, room - used) .. " " .. NOT_CONNECTED
+  if vp.name ~= "none" and vp.device == nil then
+    local mark = " " .. NOT_CONNECTED
+    local avail = room - MARK_MARGIN
+    local name = tostring(vp.name)
+    -- the name is shortened, never the mark: measured on the whole text, so that what is drawn is what was measured
+    if screen.text_extents(name .. mark) > avail then
+      local n = #name
+      while n > 1 and screen.text_extents(name:sub(1, n) .. ".." .. mark) > avail do n = n - 1 end
+      name = name:sub(1, n) .. ".."
+    end
+    return name .. mark
   end
   return clip(vp.name, room)
 end

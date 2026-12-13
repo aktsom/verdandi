@@ -10,7 +10,7 @@ running() {
     for p in "$PROC"/[0-9]*; do
         exe="$(readlink "$p/exe" 2> /dev/null)" || exe=""
         case "$exe" in /opt/verdandi/*) return 0 ;; esac
-        args="$(tr '\0' '\n' < "$p/cmdline" 2> /dev/null | head -n 2)" || args=""
+        args="$(tr '\0' '\n' 2> /dev/null < "$p/cmdline" | head -n 2)" || args="" # (M71: the 2> comes first: a process that has gone makes the shell itself say "cannot open ... cmdline", which a 2> after the < does not hide)
         first="$(printf '%s\n' "$args" | sed -n 1p)"
         second="$(printf '%s\n' "$args" | sed -n 2p)"
         case "$first" in /opt/verdandi/*) return 0 ;; esac
@@ -18,10 +18,16 @@ running() {
     done
     return 1
 }
+# M71: on an upgrade dpkg runs the OLD package's prerm first. when that one has this guard it has already said the one message, and then dpkg tries the new package's scripts: so the refusal is silent here
+# when the installed package's prerm is such a guard (read only), and said here only when it is not (an older package, or a first install)
+INFO="${VERDANDI_INFO_DIR:-/var/lib/dpkg/info}"
+said_before() { [ "$1" = upgrade ] && [ -r "$INFO/verdandi.prerm" ] && grep -q "Verdandi is running" "$INFO/verdandi.prerm" 2> /dev/null; }
 case "$1" in
     upgrade | install)
         if running; then
-            echo "Verdandi is running. Close Verdandi (quit it from its window) and install again: its files cannot be replaced while it runs. Nothing was installed." >&2
+            if ! said_before "$1"; then
+                echo "Verdandi is running. Close Verdandi and try again. Nothing was changed." >&2
+            fi
             exit 1
         fi
         ;;
