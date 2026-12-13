@@ -325,7 +325,7 @@ jobs:
     needs: [assemble]
     if: ${{ !cancelled() && needs.assemble.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
-    timeout-minutes: 150   # M50: was 110 (M30). the run grew with the virtual grid probe: 97 minutes before stage 2, 103 with stage 3. the step has 140
+    timeout-minutes: 180   # M71: 180 (was 150): the run grew with the real-grid share probe (7 minutes) and ran into the 140 minute step limit at the very end (d9d1000c). the step has 170
     defaults:
       run:
         shell: bash
@@ -336,7 +336,7 @@ jobs:
           name: m1-zip
           path: m1-stage
       - name: Start it headless and check
-        timeout-minutes: 140
+        timeout-minutes: 170
         run: ZIP="$PWD/m1-stage/Verdandi-windows-latest.zip" WORK="$RUNNER_TEMP/m1" SMOKE_SECONDS=90 SMOKE_PART=main windows/ci/smoke-m1.sh
       - name: What failed
         if: always()
