@@ -135,6 +135,7 @@ function m.real_label(g)
   local port = port_name(g.path)
   local label = "SHARE " .. (keys > 0 and tostring(keys) or "GRID")
   if port:lower():match("^com%d") then port = port:upper() end
+  if #port > 10 then port = "#" .. tostring(g.serial or ""):sub(-4) end -- (a long port name would cut the row: the end of the serial names the grid then)
   if port ~= "" then label = label .. " " .. port end
   return label
 end

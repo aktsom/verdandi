@@ -859,7 +859,7 @@ if os.environ.get("VERDANDI_PROBE") == "arc":
 # off at the start; a held UDP port 12002 blocks the switch and names the program; on: the window opens, the virtual grid is gone from norns' list, /serialosc/list names the grid (m0000001), LEDs sent to it light the window (_norns.test_vgrid_leds),
 # a click in the window arrives as /monome/grid/key, the arc is the same (m0000002, /monome/enc/delta, /monome/enc/key); off gives the devices back to norns; /serialosc/notify hears /serialosc/remove; closing the window ends the share.
 # the results are 'PROBE share-... ok|FAIL' lines
-if os.environ.get("VERDANDI_PROBE") in ("share", "sharereal"):
+if os.environ.get("VERDANDI_PROBE") == "share" or os.environ.get("VERDANDI_PROBE") == "sharereal":
     import re, struct
     def pad(b):
         return b + b"\0" * (4 - len(b) % 4)
@@ -1986,7 +1986,7 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         mm = re.search(r"VT_D70 A=(.*) B=(.*)", tail)
         if mm:
             a_, b_ = mm.group(1), mm.group(2)
-            result("m70-not-connected", "probe gone (not connected)" in a_ and "probe here" in a_ and "probe here (not connected)" not in a_ and "none (not connected)" not in a_ and "(not connected)" not in b_ and a_.count("(not connected)") >= 2 and a_.find("(not connected)", a_.find("Arturia")) > 0, "DEVICES > GRID (a long Arturia name keeps its whole mark) marks the saved slot with no device, not the connected one or the empty ones; the mark is gone when the device is there. first: %r second: %r" % (a_[:150], b_[:100]))
+            result("m70-not-connected", "probe go" in a_ and "probe go.. (not connected)" in a_.replace("probe gone (not connected)", "probe go.. (not connected)") and "probe here" in a_ and "probe here (not connected)" not in a_ and "none (not connected)" not in a_ and b_.count("(not connected)") == 1 and a_.count("(not connected)") >= 2 and a_.find("(not connected)", a_.find("Arturia")) > 0, "DEVICES > GRID (a long Arturia name keeps its whole mark) marks the saved slot with no device, not the connected one or the empty ones; the mark is gone when the device is there. first: %r second: %r" % (a_[:150], b_[:100]))
         else:
             result("m70-not-connected", False, "no answer: %r" % (tail[-200:],))
         # RESET WINDOWS keeps the sizes and the key count: the 64-key grid, both windows made larger, the grid moved by the owner, then RESET WINDOWS

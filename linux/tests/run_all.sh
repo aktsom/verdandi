@@ -246,7 +246,7 @@ run "udev:rule syntax and narrowness (monome devices only, uaccess only)" linux/
 run "manual:file, table of contents, sources comments, names exist in the code" linux/tests/manual_test.sh
 run "screen:a script's global refresh() is called about 60 times a second, stops with the script, scripts without it are unaffected" linux/tests/refresh_test.sh
 run "window:buttons start the system xdg-open with the user's own HOME and XDG folders (not the norns home)" linux/tests/open_browser_test.sh
-g++ -std=gnu++14 -D_GNU_SOURCE -DNORNS_LINUX_DESKTOP -I matron/src -I matron/src/device -I matron/src/platform/linux -I matron/src/platform/macos \
+g++ -std=gnu++14 -D_GNU_SOURCE -DNORNS_LINUX_DESKTOP -DVGRID_TEST_NO_SWITCH -I matron/src -I matron/src/device -I matron/src/platform/linux -I matron/src/platform/macos \
     $(pkg-config --cflags lua5.3 libevdev 2>/dev/null) -I/usr/include/libevdev-1.0 linux/tests/device_monitor_null_test.cc -o "$T/dmn" \
     && run "c:device_monitor (devices without node, product, vendor or model: no strdup(NULL), no crash)" "$T/dmn"
 # the virtual MIDI card (snd-virmidi) is the bridge a DAW reads: norns must never list or open it as a controller (KNOWN-ISSUES 40). the rules (names, defaults, midi_ignore, the
@@ -260,7 +260,7 @@ run "midi:sources scan (the raw port is opened in one place, ALSA cards only beh
 run "midi:VIRMIDI page load with a fake pkexec (running, then loaded by itself; cancelled, no agent, modprobe failed, timeout, no pkexec)" linux/tests/virmidi_pkexec_test.sh
 # a USB MIDI device that is unplugged, powered off and comes back (the BeatStep Pro of the owner's laptop, KNOWN-ISSUES 36): the real device monitor, list and read threads with a fake udev and a fake ALSA, lua/core/midi.lua as norns
 # runs it: the same node again, a new node, no udev remove, a remove that comes late, a card that is not ready, a busy port, repeated adds, and random plug / unplug sequences (the settled state is checked: list, Lua, vports, handles)
-g++ -std=gnu++14 -D_GNU_SOURCE -DNORNS_LINUX_DESKTOP -I matron/src -I matron/src/device -I matron/src/platform/linux -I matron/src/platform/macos \
+g++ -std=gnu++14 -D_GNU_SOURCE -DNORNS_LINUX_DESKTOP -DVGRID_TEST_NO_SWITCH -I matron/src -I matron/src/device -I matron/src/platform/linux -I matron/src/platform/macos \
     $(pkg-config --cflags lua5.3 libevdev alsa 2>/dev/null) -I/usr/include/libevdev-1.0 linux/tests/midi_replug_test.cc matron/src/device/device_list.cc matron/src/device/device.cc matron/src/device/device_midi.cc \
     -Wl,--wrap=access -o "$T/midi_replug_test" $(pkg-config --libs lua5.3 libevdev) -lpthread -ldl 2> "$T/midi_replug_build.log" \
     && run "c:midi unplug and replug (device monitor, list, read threads with a fake udev and ALSA that answers like the kernel; no remove, late remove, not ready, busy, duplicates, the virtual MIDI card skipped and released; M37: a port that another program holds is skipped, said once, added by itself when it is free, two threads adding the same port, a scan that blocks, a write that is not taken; 30 random sequences)" "$T/midi_replug_test" 30 1 \

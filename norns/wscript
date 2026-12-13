@@ -202,6 +202,7 @@ def build(bld):
         ]
         matron_sources = [f for f in matron_sources if f not in replaced] + [
             '../matron/src/platform/linux/app_audio_linux.cc',
+            '../matron/src/platform/linux/vgrid_fake_linux.c', # M71: fake grids of the test hooks
             '../matron/src/platform/linux/osc_front_linux.cc', # M71: SHARE on Linux (the same front as Windows)
             '../matron/src/platform/windows/osc_front/osc_front.cc',
             '../matron/src/platform/linux/crash_report.cc',

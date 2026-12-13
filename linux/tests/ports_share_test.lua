@@ -226,6 +226,7 @@ try("linux")
 package.loaded["core/menu/ports"] = nil
 m = dofile("lua/core/menu/ports.lua")
 check(m.real_label({cols = 16, rows = 8, path = "/dev/ttyUSB0"}) == "SHARE 128 ttyUSB0", "M71: the label of a Linux grid is its size and its port")
+check(m.real_label({cols = 16, rows = 8, serial = "m1000001", path = "pipe\\verdandi-grid-1248-1-m1000001"}) == "SHARE 128 #0001", "M71: a very long port name gives way to the end of the serial")
 check(m.real_label({cols = 8, rows = 8, path = "/dev/ttyACM1"}) == "SHARE 64 ttyACM1", "M71: 64 keys")
 check(m.real_label({cols = 16, rows = 16, path = "\\\\.\\com4"}) == "SHARE 256 COM4", "M71: a Windows port is written in capitals")
 
