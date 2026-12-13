@@ -93,6 +93,9 @@ known() { # name, command...: a failure is expected and recorded
 }
 
 run "lua:devices midi status" lua5.3 linux/tests/devices_midi_test.lua
+run "lua:M70 DEVICES: an entry that is saved or mapped but not connected reads (not connected), never a connected one or an empty slot, the mark follows a plug-in and a removal, the Mac list as before" env NORNS_PLATFORM=linux lua5.3 linux/tests/devices_not_connected_test.lua
+run "lua:M70 DEVICES on Windows (the same)" env NORNS_PLATFORM=windows lua5.3 linux/tests/devices_not_connected_test.lua
+run "lua:M70 DEVICES on the Mac (no mark, no watch)" env NORNS_PLATFORM=macos lua5.3 linux/tests/devices_not_connected_test.lua
 run "lua:devices midi busy (M37: a MIDI port that another program holds is said on SYSTEM > DEVICES: the list entry and the title row; nothing when none; no error without the function)" lua5.3 linux/tests/devices_midi_busy_test.lua
 run "lua:ext folders together at the top of the file browsers (M42: A to Z by real name, digits first, case, same name, files, no ext folder = unchanged, the EXT FOLDERS page untouched; Windows and Linux)" lua5.3 linux/tests/ext_sort_test.lua
 run "midi:busy port guard (M37: the skip list, the non-blocking open and the bounded scan are Linux desktop only: the device build, macOS and Windows keep their code)" bash linux/tests/midi_busy_guard_test.sh
@@ -431,7 +434,7 @@ run "lua:M53 C3 on Windows (the same)" env FONT_WIDTHS="$T/font_widths_liquid.tx
 run "lua:M53 C3 on the Mac (CLEAN UP and EXT FOLDERS stay, no FILES)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_HOME="$(mktemp -d)" NORNS_TIDY="$REPO/linux/tidy.sh" NORNS_PLATFORM=macos lua5.3 linux/tests/files_page_test.lua
 run "lua:M53 C4: SYSTEM > PORTS on Windows (GRID and MIDI ROUTES sections over the old pages, serialosc row only when running, virtual grid, K3 opens the old page, DEVICES entries gone, widths)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=windows lua5.3 linux/tests/ports_page_test.lua
 run "lua:M53 C4 on Linux (VIRMIDI state by the note's checks, no Windows-only rows, virtual grid, read only)" env FONT_WIDTHS="$T/font_widths_liquid.txt" NORNS_PLATFORM=linux lua5.3 linux/tests/ports_page_test.lua
-run "windows:M57: SHARE GRID and SHARE ARC rows on SYSTEM > PORTS (places, off / on: other programs / blocked: <program>, K3 switches at once and tries again when blocked, independent switches, widths with the real font, none off Windows)" env FONT_WIDTHS="$T/font_widths_liquid.txt" lua5.3 linux/tests/ports_share_test.lua
+run "windows:M57: SHARE GRID and SHARE ARC rows on SYSTEM > PORTS (places, off / on / blocked with the program named under the rows, K3 switches at once and tries again when blocked, independent switches, widths with the real font, none off Windows)" env FONT_WIDTHS="$T/font_widths_liquid.txt" lua5.3 linux/tests/ports_share_test.lua
 run "windows:M57: the OSC front (serialosc on 127.0.0.1:12002 for other programs): list, notify, add, remove, /sys/info, every LED message, keys and encoders out, loopback only, blocked by a held port, wipe on detach" "$REPO/linux/tests/osc_front_test.sh"
 run "windows:M57: the Windows CI probe of SHARE GRID / SHARE ARC (probe and check agree, steps registered, the OSC helpers of the probe, sources and flag in the Windows build)" "$REPO/linux/tests/windows_share_probe_test.sh"
 run "lua:M53 C4 on the Mac (the SYSTEM list is exactly as it was, no PORTS)" env NORNS_PLATFORM=macos lua5.3 linux/tests/ports_page_test.lua

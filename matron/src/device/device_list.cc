@@ -128,7 +128,73 @@ static pthread_mutex_t add_lock = PTHREAD_MUTEX_INITIALIZER;
 static std::string skip_key(const char *node, unsigned port) {
     return std::string(node != NULL ? node : "") + "#" + std::to_string(port);
 }
-static void midi_skip_set(const char *node, unsigned port, const char *name, const char *reason) {
+#if defined(NORNS_LINUX_DESKTOP) && defined(__linux__)
+// M70: the program that has the port open, found by looking for the device node in the open files of the other processes of this user (/proc/<pid>/fd; a process of another user cannot be read: then
+// there is no name and the page says "another program"). the name is the process name of /proc/<pid>/comm. "" when nothing is found
+#include <dirent.h>
+#include <unistd.h>
+static std::string midi_holder_name(const char *node) {
+    if (node == NULL || node[0] != '/') {
+        return "";
+    }
+    DIR *proc = opendir("/proc");
+    if (proc == NULL) {
+        return "";
+    }
+    std::string found;
+    int self = (int)getpid();
+    while (found.empty()) {
+        struct dirent *e = readdir(proc);
+        if (e == NULL) {
+            break;
+        }
+        int pid = atoi(e->d_name);
+        if (pid <= 0 || pid == self) {
+            continue;
+        }
+        std::string fdpath = std::string("/proc/") + e->d_name + "/fd";
+        DIR *fds = opendir(fdpath.c_str());
+        if (fds == NULL) {
+            continue;
+        }
+        struct dirent *f;
+        while ((f = readdir(fds)) != NULL) {
+            char link[256];
+            ssize_t n = readlink((fdpath + "/" + f->d_name).c_str(), link, sizeof link - 1);
+            if (n <= 0) {
+                continue;
+            }
+            link[n] = 0;
+            if (strcmp(link, node) == 0) {
+                char comm[64] = "";
+                FILE *c = fopen((std::string("/proc/") + e->d_name + "/comm").c_str(), "r");
+                if (c != NULL) {
+                    if (fgets(comm, sizeof comm, c) != NULL) {
+                        comm[strcspn(comm, "\n")] = 0;
+                    }
+                    fclose(c);
+                }
+                found = comm;
+                break;
+            }
+        }
+        closedir(fds);
+    }
+    closedir(proc);
+    return found;
+}
+#endif
+static void midi_skip_set(const char *node, unsigned port, const char *name, const char *reason_in) {
+    std::string reason_s = reason_in != NULL ? reason_in : "";
+#if defined(NORNS_LINUX_DESKTOP) && defined(__linux__)
+    if (reason_s.compare(0, 4, "busy") == 0) {
+        std::string who = midi_holder_name(node);
+        if (!who.empty()) {
+            reason_s += " [" + who + "]";
+        }
+    }
+#endif
+    const char *reason = reason_s.c_str();
     std::string key = skip_key(node, port);
     bool say = false;
     pthread_mutex_lock(&skip_lock);

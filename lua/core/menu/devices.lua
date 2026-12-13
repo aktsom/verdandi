@@ -44,7 +44,9 @@ local function midi_busy()
   local n, text = _norns.midi_skipped()
   local names = {}
   for line in tostring(text or ""):gmatch("[^\n]+") do
-    names[#names + 1] = line:match("^(.-): ") or line
+    -- M70: the program that has the port (the end of the line, "[reaper]", when Linux can tell) follows the name
+    local who = line:match("%[([^%]]+)%]%s*$")
+    names[#names + 1] = (line:match("^(.-): ") or line) .. (who and (" (" .. who .. ")") or "")
   end
   return n or 0, names
 end
@@ -172,12 +174,60 @@ function m.refresh()
   table.sort(m.options["keyboard layout"])
 end
 
+-- M70 (Linux desktop and Windows; the Mac and the device draw the list as before): an entry whose device is saved or mapped to the slot but is not connected now reads "(not connected)" after its name. a slot
+-- is "not connected" when it has a name other than "none" and no device (vport.device is set by update_devices for exactly the devices that are listed now, so a connected device is never marked)
+local NOT_CONNECTED = "(not connected)"
+local function marks_on() return os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" end
+local function vports_of(section)
+  if section == "midi" then return midi.vports end
+  if section == "grid" then return grid.vports end
+  if section == "arc" then return arc.vports end
+  if section == "hid" then return hid.vports end
+  return nil
+end
+--- the text of one entry: the name (cut when it is too wide, so that the mark stays) and the mark
+local function entry_name(vp, room)
+  if not marks_on() then return clip(vp.name, room) end -- (the Mac and the device: as before)
+  if marks_on() and vp.name ~= "none" and vp.device == nil then
+    local used = screen.text_extents(" " .. NOT_CONNECTED)
+    return clip(vp.name, room - used) .. " " .. NOT_CONNECTED
+  end
+  return clip(vp.name, room)
+end
+-- the list is redrawn when a device comes or goes while it is shown (a timer of half a second looks at the names and the devices of the slots; it ends when the list is left)
+local list_sig = nil
+local function list_signature(section)
+  local vps, t = vports_of(section), {}
+  if vps then for i = 1, #vps do t[#t + 1] = tostring(vps[i].name) .. (vps[i].device ~= nil and "+" or "-") end end
+  return table.concat(t, "|")
+end
+local function list_poll_tick()
+  if not (m.mode == "list" or m.mode == "select") or not vports_of(m.section) then
+    if _menu.timer and _menu.timer.stop then _menu.timer:stop() end
+    return
+  end
+  local sig = list_signature(m.section)
+  if sig ~= list_sig then
+    list_sig = sig
+    _menu.redraw()
+  end
+end
+local function list_poll_start()
+  if not marks_on() or not _menu.timer then return end
+  list_sig = list_signature(m.section)
+  _menu.timer.time = 0.5
+  _menu.timer.count = -1
+  _menu.timer.event = list_poll_tick
+  _menu.timer:start()
+end
+
 local function set_len_for_list()
   if m.section == "midi" then
     m.len = 16
   else
     m.len = 4
   end
+  list_poll_start()
 end
 
 -- Linux desktop and Windows (M51): a slot chosen here is written to system.state at once. it was written only at the next script load, SLEEP or RESTART, so a Verdandi that was closed after the choice
@@ -622,27 +672,31 @@ m.redraw = function()
         for j = 1,4 do
           screen.move(0,10*j+20)
           if m.pos+(j-1) <= m.len then
-            local line = m.pos+(j-1)..". "..midi.vports[m.pos+(j-1)].name
+            local prefix = m.pos+(j-1)..". "
             if j == 1 then
               screen.level(15)
             else
               screen.level(3)
             end
-            screen.text(clip(line, 127))
+            if marks_on() then
+              screen.text(prefix .. entry_name(midi.vports[m.pos+(j-1)], 127 - screen.text_extents(prefix)))
+            else
+              screen.text(clip(prefix .. midi.vports[m.pos+(j-1)].name, 127))
+            end
           end
         end
       elseif m.section == "grid" then
         screen.text(i..".")
         screen.move(8,10*i+y_offset)
-        screen.text(clip(grid.vports[i].name, 119))
+        screen.text(entry_name(grid.vports[i], 119))
       elseif m.section == "arc" then
         screen.text(i..".")
         screen.move(8,10*i+y_offset)
-        screen.text(clip(arc.vports[i].name, 119))
+        screen.text(entry_name(arc.vports[i], 119))
       elseif m.section == "hid" then
         screen.text(i..".")
         screen.move(8,10*i+y_offset)
-        screen.text(clip(hid.vports[i].name, 119))
+        screen.text(entry_name(hid.vports[i], 119))
       end
     end
   end

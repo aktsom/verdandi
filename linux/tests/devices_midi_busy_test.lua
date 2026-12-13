@@ -36,6 +36,11 @@ skipped = {2, "mio 1: busy: another program has it open (its input)\nmio 2: busy
 m.redraw()
 check(shown("BUSY: mio 1, mio 2"), "two ports: both named")
 
+-- M70: the program that has the port is named when the system can tell (the end of the line, [name]); without it the line is as before
+skipped = {2, "mio 1: busy: another program has it open (its input) [reaper]\nmio 2: busy: another program has it open (its output)\n"}
+m.redraw()
+check(shown("BUSY: mio 1 (reaper), mio 2"), "M70: the program that holds the first port is named, the second (not found) is not")
+
 skipped = {0, ""}
 m.redraw()
 check(not shown("BUSY"), "the port is free and added: the note is gone by itself")

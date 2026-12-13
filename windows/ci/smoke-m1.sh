@@ -822,7 +822,7 @@ run_share_probe() {
 chk_share() {
     local bad=0 out="$M0_OUT/share" p
     cat "$out/probe.txt" 2> /dev/null
-    for p in share-up share-off-at-start share-blocked share-on share-hidden share-list share-info share-leds share-key share-arc-on share-arc-hidden share-arc-list share-arc-delta share-arc-key share-arc-button share-arc-button-latch share-arc-rot share-arc-trail share-arc-trail-stop-press share-arc-trail-button share-arc-script share-arc-trail-stop-off share-arc-trail-stop-on share-remove share-back share-list-after share-close share-port-free; do
+    for p in share-up share-off-at-start share-blocked m70-share-blocked-row share-on m70-share-on-row share-hidden share-list share-info share-leds share-key share-arc-on share-arc-hidden share-arc-list share-arc-delta share-arc-key share-arc-button share-arc-button-latch share-arc-rot share-arc-trail share-arc-trail-stop-press share-arc-trail-button share-arc-script share-arc-trail-stop-off share-arc-trail-stop-on share-remove share-back share-list-after share-close share-port-free; do
         has "$out/probe.txt" "PROBE $p ok" "the share check '$p'" || bad=1
     done
     return "$bad"
@@ -916,7 +916,7 @@ run_m66_probe() {
 chk_m66() {
     local bad=0 out="$M0_OUT/m66" p
     cat "$out/probe.txt" 2> /dev/null
-    for p in m66-up m66-rows m66-defaults m66-screen-rows m66-script m66-auto m66-grid-default m66-arc-default m66-grid-live m66-arc-live m66-ui-conf m66-preset-file m66-preset-default-again m66-preset-load m66-old-preset m66-pos-saved m66-pos-restored m66-pos-size m66-pos-offscreen m66-reset m66-pos-rot m67-unlit-default m67-unlit-dark-plate m69-empty-notint m67-mid-levels m68-levels-grid m68-levels-arc m69-grid-contrast m69-grid-empty-neutral m69-grid-empty-flat m69-arc-empty-neutral m69-arc-contrast m67-reset-size m67-reset-keys m68-size-saved m68-size-reopen m68-size-keys m68-size-rot m68-size-rot-back m68-reset-size; do
+    for p in m66-up m66-rows m66-defaults m66-screen-rows m66-script m66-auto m66-grid-default m66-arc-default m66-grid-live m66-arc-live m66-ui-conf m66-preset-file m66-preset-default-again m66-preset-load m66-old-preset m66-pos-saved m66-pos-restored m66-pos-size m66-pos-offscreen m66-reset m66-pos-rot m67-unlit-default m67-unlit-dark-plate m69-empty-notint m67-mid-levels m68-levels-grid m68-levels-arc m69-grid-contrast m69-grid-empty-neutral m69-grid-empty-flat m69-arc-empty-neutral m69-arc-contrast m70-dark-hue m70-not-connected m67-reset-size m67-reset-keys m68-size-saved m68-size-reopen m68-size-keys m68-size-rot m68-size-rot-back m68-reset-size; do
         has "$out/probe.txt" "PROBE $p ok" "the M66/M67/M68 check '$p'" || bad=1
     done
     if ls "$out/logs/crash"/* > /dev/null 2>&1; then echo "NOT FOUND: a clean run (crash reports exist):"; ls -l "$out/logs/crash"; bad=1; else echo "found: no crash report"; fi

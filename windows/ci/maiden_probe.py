@@ -936,6 +936,10 @@ if os.environ.get("VERDANDI_PROBE") == "share":
         ok, r = lua("_norns.share_set(0, 1)", "VT_B1")
         st = status()
         result("share-blocked", r == "-1" and st.get("grid", "").startswith("blocked: ") and "python" in st.get("grid", "").lower(), "a held port blocks the switch, with the name of the program (%s, %r)" % (r, st.get("grid")))
+        # M70: the row (its label whole at the real font, the value short, the program named in the line under the rows)
+        ok, rr = lua("(function() local P = require('core/menu/ports') for _, sc in ipairs(P.sections()) do for _, r in ipairs(sc.rows) do if r.label == 'SHARE GRID' then return r.value .. '|' .. tostring(r.program) .. '|' .. (screen.text_extents(r.label) + screen.text_extents(r.value) + 5) .. '|' .. r.help end end end return 'none' end)()", "VT_RB")
+        parts = rr.split("|")
+        result("m70-share-blocked-row", ok and len(parts) >= 4 and parts[0] == "blocked" and "python" in parts[1].lower() and float(parts[2]) <= 124 and ("Blocked by " + parts[1]) in parts[3], "the blocked SHARE GRID row reads blocked, fits with its name whole, and its line names the program: %r" % (rr,))
         h.close()
         time.sleep(1)
         # the switch on: the window opens and the device leaves norns
@@ -947,6 +951,9 @@ if os.environ.get("VERDANDI_PROBE") == "share":
                 on = True; break
             time.sleep(0.5)
         result("share-on", ok and r == "1" and on, "SHARE GRID on: the window is open: %r" % st)
+        ok, rr = lua("(function() local P = require('core/menu/ports') for _, sc in ipairs(P.sections()) do for _, r in ipairs(sc.rows) do if r.label == 'SHARE GRID' then return r.value .. '|' .. (screen.text_extents(r.label) + screen.text_extents(r.value) + 5) end end end return 'none' end)()", "VT_RO")
+        parts = rr.split("|")
+        result("m70-share-on-row", ok and len(parts) == 2 and parts[0] == "on" and float(parts[1]) <= 124, "the SHARE GRID row reads on and its name is not cut at the real font (width %s of 124)" % (rr,))
         ok, r = lua("(function() local n = 0 for _, d in pairs(grid.devices) do if tostring(d.name):find('^virtual grid') then n = n + 1 end end return n end)()", "VT_NV")
         result("share-hidden", ok and r == "0", "the scripts do not get the virtual grid while it is shared (%s)" % r)
         c = listen()
@@ -1823,6 +1830,24 @@ if os.environ.get("VERDANDI_PROBE") == "m66":
         result("m69-arc-contrast", all(dist(r[1], r[2]) >= 40 for r in results), "the empty arc LED is clearly not level 1 (an RGB distance of 40 at least): %r" % ([(r[0], r[1], r[2], round(dist(r[1], r[2]))) for r in results],))
         run("require('core/ui_settings').set_look('arc_leds', 'FF7FB0') print('VT_E5 sent')\n", "VT_E5 sent", 10)
 
+        # ---- M70 (docs/port/phase-m70.md) ----
+        # 1. SCREEN colour, dark end: a pink stepped darker keeps its hue at every step, ends at a dim pink (not 000001, which is pure blue); stepped brighter it still ends at white
+        ok, tail = run("(function() local N = require('core/menu/nudge') local hex, page, steps, worst = 'FF7FB0', {}, 0, 0 local _, _, h0 = N.to_oklch(hex) while steps < 400 and N.turn(page, 'k', hex, 'normal', -1, function(x) hex = x return true end, 1) do steps = steps + 1 local _, C, h = N.to_oklch(hex) if C >= 0.006 and tonumber(hex, 16) > 0 then local d = math.abs(h - h0) % (2 * math.pi) if d > math.pi then d = 2 * math.pi - d end if d > worst then worst = d end end end local dark = hex local up, page2, n = dark, {}, 0 while n < 400 and N.turn(page2, 'k', up, 'normal', 1, function(x) up = x return true end, 1) do n = n + 1 end print(string.format('VT_N70 %d %.3f %s %s', steps, worst, dark, up)) end)()\n", "VT_N70", 20)
+        mm = re.search(r"VT_N70 (\d+) ([\d.]+) ([0-9A-F]{6}) ([0-9A-F]{6})", tail)
+        if mm:
+            st_, wo, dk, upc = int(mm.group(1)), float(mm.group(2)), mm.group(3), mm.group(4)
+            dr, db = int(dk[0:2], 16), int(dk[4:6], 16)
+            result("m70-dark-hue", st_ > 20 and wo < 0.25 and dk != "000001" and dk != "000000" and dr >= db and upc == "FFFFFF", "pink stepped darker keeps its hue at all %d steps (worst %.2f rad), ends at a dim pink %s (not blue), and stepping up ends at white %s" % (st_, wo, dk, upc))
+        else:
+            result("m70-dark-hue", False, "no answer: %r" % (tail[-200:],))
+        # 4. DEVICES: a slot with a saved name and no device reads (not connected), a connected one does not, an empty slot does not; the mark goes when the device is there
+        ok, tail = run("(function() local texts = {} local st, sr, sc, su = screen.text, screen.text_right, screen.clear, screen.update screen.text = function(x) texts[#texts + 1] = x end screen.text_right = screen.text screen.clear = function() end screen.update = function() end local m = require('core/menu/devices') local sv = {grid.vports[2].name, grid.vports[2].device, grid.vports[3].name, grid.vports[3].device} grid.vports[2].name, grid.vports[2].device = 'probe gone', nil grid.vports[3].name, grid.vports[3].device = 'probe here', {} m.init() for i, n in ipairs(m.list) do if n == 'grid' then m.pos = i end end m.key(3, 1) m.redraw() local a = table.concat(texts, '|') grid.vports[2].device = {} texts = {} m.redraw() local b = table.concat(texts, '|') m.deinit() grid.vports[2].name, grid.vports[2].device, grid.vports[3].name, grid.vports[3].device = sv[1], sv[2], sv[3], sv[4] screen.text, screen.text_right, screen.clear, screen.update = st, sr, sc, su print('VT_D70 A=' .. a .. ' B=' .. b) end)()\n", "VT_D70", 20)
+        mm = re.search(r"VT_D70 A=(.*) B=(.*)", tail)
+        if mm:
+            a_, b_ = mm.group(1), mm.group(2)
+            result("m70-not-connected", "probe gone (not connected)" in a_ and "probe here" in a_ and "probe here (not connected)" not in a_ and "none (not connected)" not in a_ and "(not connected)" not in b_, "DEVICES > GRID marks the saved slot with no device, not the connected one or the empty ones; the mark is gone when the device is there. first: %r second: %r" % (a_[:150], b_[:100]))
+        else:
+            result("m70-not-connected", False, "no answer: %r" % (tail[-200:],))
         # RESET WINDOWS keeps the sizes and the key count: the 64-key grid, both windows made larger, the grid moved by the owner, then RESET WINDOWS
         run("print('VT_S64 ' .. tostring(_norns.grid_test(3, 1, 0, 0)))\n", "VT_S64", 10)
         time.sleep(3)

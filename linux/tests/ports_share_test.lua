@@ -1,5 +1,5 @@
 -- M57 (docs/port/phase-m57.md): the SHARE GRID and SHARE ARC rows of SYSTEM > PORTS (Windows). rows and their place (GRID: monome rows, VIRTUAL GRID, SHARE GRID; ARC: VIRTUAL ARC, SHARE ARC; MIDI ROUTES below),
--- the texts "off", "on: other programs", "blocked: <program>", K3 switches at once (and tries again when blocked), nothing wider than the screen, no rows off Windows.
+-- the texts "off", "on", "blocked" (the program in the line under the rows), K3 switches at once (and tries again when blocked), nothing wider than the screen, no rows off Windows.
 --   FONT_WIDTHS=<table> lua5.3 linux/tests/ports_share_test.lua
 package.path = "lua/?.lua;lua/lib/?.lua;lua/core/?.lua;" .. package.path
 local fails = 0
@@ -76,12 +76,14 @@ m.pos = pos_of("SHARE GRID")
 m.key(3, 1)
 check(#F.calls == 1 and F.calls[1][1] == 0 and F.calls[1][2] == true, "K3 on SHARE GRID asks for the switch at once")
 secs = m.sections()
-check(find(secs, "SHARE GRID").value == "on: other programs", "SHARE GRID reads on: other programs: " .. tostring(find(secs, "SHARE GRID").value))
+check(find(secs, "SHARE GRID").value == "on", "SHARE GRID reads on (M70: short, so that the row name is not cut): " .. tostring(find(secs, "SHARE GRID").value))
 check(find(secs, "VIRTUAL GRID").value == "shared", "the virtual grid is shown as shared")
 check(find(secs, "SHARE ARC").value == "off", "the arc switch is independent (still off)")
 check(find(secs, "SHARE GRID").help:find("Scripts do not get it", 1, true) ~= nil, "a note says the scripts do not get it while it is on")
 m.draw_rows()
-check(shown("on: other programs"), "the value is drawn")
+check(shown("on"), "the value is drawn")
+check(shown("SHARE GRID") and not shown("SHARE G.."), "M70: the row name SHARE GRID is drawn whole, not cut (SHARE G..)")
+check(find(secs, "SHARE GRID").help:find("other programs", 1, true) ~= nil, "the help still says that other programs use it")
 -- K3 again: off
 lines, total = m.lines(); m.pos = pos_of("SHARE GRID")
 m.key(3, 1)
@@ -92,7 +94,7 @@ check(find(m.sections(), "SHARE GRID").value == "off", "off again")
 lines, total = m.lines(); m.pos = pos_of("SHARE ARC")
 m.key(3, 1)
 secs = m.sections()
-check(find(secs, "SHARE ARC").value == "on: other programs" and find(secs, "SHARE GRID").value == "off", "SHARE ARC on, SHARE GRID off")
+check(find(secs, "SHARE ARC").value == "on" and find(secs, "SHARE GRID").value == "off", "SHARE ARC on, SHARE GRID off")
 check(find(secs, "VIRTUAL ARC").value == "shared", "the virtual arc is shown as shared")
 
 -- ---- blocked: the port is held ----
@@ -109,17 +111,18 @@ m.key(3, 1)
 F.blocked_grid = true
 secs = m.sections()
 r = find(secs, "SHARE GRID")
-check(r.value == "blocked: testprog.exe", "blocked reads the program name: " .. tostring(r.value))
+check(r.value == "blocked" and r.program == "testprog.exe", "blocked reads blocked and carries the program name: " .. tostring(r.value) .. " " .. tostring(r.program))
 check(r.warn == true, "a blocked row is a warning")
-check(r.help:find("testprog.exe", 1, true) and r.help:find("press K3", 1, true), "the help names the program and says to try again")
+check(r.help:find("Blocked by testprog.exe", 1, true) and r.help:find("press K3", 1, true), "the help names the program and says to try again")
 m.draw_rows()
-check(shown("blocked: testprog.exe"), "blocked is drawn")
+check(shown("blocked") and shown("SHARE GRID") and not shown("SHARE G.."), "blocked is drawn and the row name is whole")
+check(shown("Blocked by testprog.exe"), "M70: the line under the rows names the program that holds the port")
 -- the program quits: K3 tries again and it works
 F.holder = nil; F.blocked_grid = false
 lines, total = m.lines(); m.pos = pos_of("SHARE GRID")
 m.key(3, 1)
 check(F.calls[#F.calls][2] == true, "K3 on a blocked row asks again")
-check(find(m.sections(), "SHARE GRID").value == "on: other programs", "on after the other program let go")
+check(find(m.sections(), "SHARE GRID").value == "on", "on after the other program let go")
 
 -- ---- width ----
 if W then

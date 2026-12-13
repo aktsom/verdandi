@@ -120,6 +120,20 @@ local function turn(d, gap) clock = clock + (gap or 1) look.enc(3, d) end   -- o
 local function fast(d) clock = clock + 0.03 look.enc(3, d) end
 local function lightness(hex) return (nudge.to_oklch and (nudge.to_oklch(hex))) or 0 end
 local function hue_chroma(hex) if not nudge.to_oklch then return 0, 0 end local _, c, h = nudge.to_oklch(hex) return h, c end
+
+-- M70: the SCREEN colour never reaches pure black and never turns into another colour near black: it stops at the last dim code of its own hue (it used to be given 000001, which is pure blue)
+local function dim_end(t, h0)
+  local n = tonumber(t, 16)
+  if n == nil or n == 0 then return false end
+  if math.max(n >> 16, (n >> 8) & 255, n & 255) > 24 then return false end
+  if h0 ~= nil then
+    local h, c = hue_chroma(t)
+    local d = math.abs(h - h0) % (2 * math.pi)
+    if d > math.pi then d = 2 * math.pi - d end
+    if c > 0.012 and d > 0.25 then return false end
+  end
+  return true
+end
 local function cur_part(part) return box.state.colours[part] end
 
 local ui_page = require('core/menu/ui')
@@ -193,7 +207,7 @@ n = #looks
 turn(1)
 check(#looks == n and tint() == "FFFFFF", "at FFFFFF another turn up changes nothing")
 for _ = 1, 150 do turn(-1) end
-check(tint() == "000001", "SCREEN going down ends just above black: 000001 (" .. tint() .. ")")
+check(dim_end(tint()), "SCREEN going down ends just above black, never pure black (" .. tint() .. ")")
 n = #looks
 turn(-1)
 check(#looks == n, "at the lowest another turn down changes nothing")
@@ -225,7 +239,7 @@ setup("101010")
 local dead = 0
 local pv = tint()
 for _ = 1, 40 do turn(-1) if tint() == pv then dead = dead + 1 end pv = tint() end
-check(dead <= 0 or tint() == "000001", "going down through the dark: no dead step before black (" .. dead .. ")")
+check(dead <= 0 or dim_end(tint()), "going down through the dark: no dead step before black (" .. dead .. ")")
 
 -- ---- 6. the hue is remembered through black and white ----
 setup("336699")
@@ -234,7 +248,7 @@ local ups = 0
 for _ = 1, 120 do turn(1) end
 check(tint() == "FFFFFF", "to white")
 for _ = 1, 120 do turn(-1) end
-check(tint() == "000001", "and on to black (SCREEN)")
+check(dim_end(tint(), start_h), "and on to black (SCREEN): the last dim code of the same hue (" .. tint() .. ")")
 for _ = 1, 52 do turn(1) end
 local bh, bc = hue_chroma(tint())
 check(bc > 0.05 and math.abs(bh - start_h) < 0.1, "coming back up from black the colour has its hue and saturation again (" .. tint() .. ", " .. string.format("%.3f vs %.3f, chroma %.3f", bh, start_h, bc) .. ")")
@@ -335,12 +349,13 @@ local function gap(a, b) local d = math.abs(a - b) % (2 * math.pi); if d > math.
 for _, start in ipairs({"FF69B4", "FFCC00", "33CC33", "C040FF", "E91E63", "FF8000", "00CCCC"}) do
   setup(start)
   local h_start = hue_chroma(start)
-  local worst, at, count = 0, nil, 0
+  local worst, at, count, last_t = 0, nil, 0, nil
   for _ = 1, 130 do
     turn(-1)
     count = count + 1
     local t = tint()
-    if t == "000001" then break end
+    if t == last_t then break end
+    last_t = t
     local h, c = hue_chroma(t)
     if c > 0.012 then
       local g = gap(h, h_start)
@@ -348,7 +363,25 @@ for _, start in ipairs({"FF69B4", "FFCC00", "33CC33", "C040FF", "E91E63", "FF800
     end
   end
   check(worst < 0.25, start .. " darkened: the hue stays within 0.25 rad all the way to black (worst " .. string.format("%.2f", worst) .. " at " .. tostring(at) .. ")")
-  check(tint() == "000001", start .. " ends at black (" .. tint() .. ")")
+  check(dim_end(tint(), h_start), start .. " ends at the last dim code of its hue, not pure black and not blue (" .. tint() .. ")")
+end
+-- M70: pink stepped darker on the SCREEN colour row: the hue is the same at every step, the last code is a dim pink and not blue (the colour used to turn blue on the last steps, 000001)
+for _, start in ipairs({"FF7FB0", "FF69B4", "FF1493", "FFC0CB"}) do
+  setup(start)
+  local h0 = hue_chroma(start)
+  local worst, steps, bad = 0, 0, nil
+  for _ = 1, 200 do
+    local before = tint()
+    turn(-1)
+    if tint() == before then break end
+    steps = steps + 1
+    local h, c = hue_chroma(tint())
+    local d = math.abs(h - h0) % (2 * math.pi)
+    if d > math.pi then d = 2 * math.pi - d end
+    if c > 0.006 and d > worst then worst, bad = d, tint() end
+  end
+  check(steps > 20 and worst < 0.25, start .. " pink darker: the hue stays at every one of " .. steps .. " steps (worst " .. string.format("%.2f", worst) .. " rad at " .. tostring(bad) .. ")")
+  check(tint() ~= "000001" and dim_end(tint(), h0), start .. " pink darker ends at a dim pink, not blue (" .. tint() .. ")")
 end
 -- the same on a THEME colour (it can reach 000000), and every step still changes the code
 goto_row("box", "ENCODERS")

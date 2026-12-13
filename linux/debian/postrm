@@ -5,4 +5,9 @@ set -e
 if { [ "$1" = remove ] || [ "$1" = purge ]; } && command -v udevadm > /dev/null 2>&1; then
     udevadm control --reload-rules > /dev/null 2>&1 || true
 fi
+# M70 (only what is printed): if files that Verdandi made while it ran are still in its program folder, dpkg keeps the folder and says "directory ... not empty so not removed". that is harmless: say so in plain words
+# first, so that the warning that follows is not read as a failure. nothing is deleted here.
+if [ "$1" = remove ] && [ -d /opt/verdandi ]; then
+    echo "Verdandi: the folder /opt/verdandi keeps some files made while Verdandi ran. This is harmless. Your own scripts, presets and settings were not touched. Delete that folder when you like."
+fi
 exit 0

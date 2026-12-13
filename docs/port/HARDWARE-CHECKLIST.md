@@ -1,3 +1,11 @@
+## M70: small fixes (owner, by hand)
+- Windows: THEME or SCREEN with a pink colour (try `FF7FB0`): scroll the colour darker with E3 down to the end: it stays pink and gets darker, the last code is a dim pink and never blue; scroll brighter: it ends at white as before. Try GRID LEDS and ARC LEDS the same way (they never reach pure black).
+- Windows: SYSTEM > PORTS: SHARE GRID and SHARE ARC read `off`, `on` or `blocked` and the name is whole. Start a program that holds UDP 12002, press K3: `blocked`, and the line under the rows says `Blocked by <program>`. If Windows cannot tell it says `another program`.
+- Windows and Linux: SYSTEM > DEVICES > GRID/ARC/MIDI/HID: a slot with a saved device that is unplugged reads `<name> (not connected)`; plug it in with the list open: the mark goes within a second; unplug it: it comes back. A connected device and an empty slot have no mark.
+- Linux laptop: with Reaper holding a MIDI port, DEVICES > MIDI shows `BUSY: <port> (reaper)`. Not tested: no MIDI hardware or Reaper here.
+- Linux laptop (when there is a package): `sudo apt install ./Verdandi-linux-latest.deb` from `/tmp` (apt prints `N: Download is performed unsandboxed as root ...` when the file is in a home folder: harmless, not from the package); remove it: the refusal while Verdandi runs ends with `Nothing was removed.`; with files left in /opt/verdandi dpkg says `directory not empty`, the note before it says this is harmless. Not tested on Mint.
+- Not done by eye: everything above (probes and Lua tests only).
+
 ## M69: the empty grid key and arc LED (owner, by hand, Windows and Linux)
 - Grid: with the default colours, the empty keys are a flat milky neutral grey, slightly pressed in, and level 1 is clearly lit next to them. Try a silver plate and a dark plate (`101014`), amber and pink GRID LEDS: the empty key stays the same grey (no tint). Lit keys look glossier with an inner glow in the LED colour; the level steps and the glow outside are as before.
 - Arc: the empty LED is a neutral lighter or darker patch on the box, no ARC LEDS tint, and level 1 is clearly lit. The levels look as before.

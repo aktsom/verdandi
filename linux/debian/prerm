@@ -19,7 +19,7 @@ running() {
 case "$1" in
     remove | upgrade)
         if running; then
-            echo "Verdandi is running. Close Verdandi (quit it from its window) and try again." >&2
+            echo "Verdandi is running. Close Verdandi (quit it from its window) and try again. Nothing was removed." >&2
             exit 1
         fi
         ;;

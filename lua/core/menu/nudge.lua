@@ -1,5 +1,5 @@
 -- the colour nudge of LOOK (Linux desktop and Windows, M53 step C5, reworked by M55 step A, docs/port/phase-m55-brightness-nudge.md): on a colour row E3 (the wheel, the keys - and =) makes the colour LIGHTER or
--- DARKER in small, even steps; its hue and saturation stay. going up ends at white (FFFFFF), going down at black (000000; the SCREEN colour stops at 000001: pure black would hide the screen). the hex code on the row
+-- DARKER in small, even steps; its hue and saturation stay. going up ends at white (FFFFFF), going down at black (000000; the SCREEN colour never reaches pure black, it stops at the last dim code of its own hue (M70)). the hex code on the row
 -- follows as the result. every step is applied and saved at once, like every other menu value (the same call as the picker and the paste: ui.set_custom / box.set_part); there is no keep and no undo on the row.
 -- hue and saturation are set with the picker (K3), as before.
 --
@@ -164,7 +164,9 @@ local function next_code(s, dir, size, min)
     if L <= 0 then L = 0 elseif L >= 1 then L = 1 end
     local hex, fits = N.from_oklch(L, s.C, s.h)
     if fits == false then hex = nil end -- (a dark code with another hue: this lightness is skipped)
-    if hex ~= nil and min ~= nil and tonumber(hex, 16) < min then hex = string.format("%06X", min) end
+    -- M70: a code below `min` (000000 when the row must never go pure black) is skipped, NOT replaced by the code `min` itself: 000001 is pure blue, so a pink that was stepped down turned blue on the last step.
+    -- the colour now stops at the last dim code that still has its hue
+    if hex ~= nil and min ~= nil and tonumber(hex, 16) < min then hex = nil end
     if hex ~= nil and hex ~= s.hex then return hex, L end
     if L <= 0 or L >= 1 then return nil end -- (the end: the code cannot change any more)
   end

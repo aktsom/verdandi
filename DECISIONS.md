@@ -1,3 +1,10 @@
+## M70: small fixes (no gate; the owner's requests were precise)
+- **Dark end of a colour row**: skipping a code below `min` ends the row at the last dim code of its own hue (a pink at about `060001`) instead of at `000001`. Pure black is still never reached on the SCREEN, GRID LEDS and ARC LEDS rows (that was the point of `min`). The alternative, ending at black like GRID and ARC, would hide the screen.
+- **SHARE row value**: `on` / `off` / `blocked`, the program and the meaning in the detail line. The alternative (keep `blocked: <program>` and shorten the label) would cut the program name for most names.
+- **Program names for held ports**: where the system can tell, the name is shown (SHARE on Windows, MIDI on Linux via `/proc`); where it cannot (Windows MIDI and COM ports) the help says so. No name is guessed. The Linux lookup reads `/proc/<pid>/fd` of processes the user may read, nothing is written.
+- **`(not connected)`** is decided by `vport.device == nil` with a name other than `none` (not by a stored list), so it can never mark a connected device.
+- **.deb**: only printed text changed; the scripts do the same as before. dpkg's own `directory ... not empty` warning cannot be switched off without deleting files, which would change what the installer does, so a plain note comes before it.
+
 ## M69: the empty LED (no gate; the owner chose variant B for the grid and the arc)
 - **Lit keys start from the plain neutral base, not the LED-tinted one** (the empty key must not take the LED tint, and the lit curve ran from it). With the default LEDs the lit curve is the same as M68; with other GRID LEDS colours level 1 to 14 differ from M68 slightly (at most 12 % of the colour's distance from amber, times one minus the level fraction). The outer glow is untouched.
 - **The inner light is the same 35 % at every lit level**, so level 1 is clearly not the empty key (contrast measured 29 to 38 RGB distance at level 1; the tests demand 24 on the grid).

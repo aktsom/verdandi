@@ -58,6 +58,11 @@ for c in "postinst configure 0.1~git20261122.55.985caf98" "postinst abort-upgrad
     run "$T/proc-idle" $c || bad "$c" "failed: $(cat "$T/out.txt")"
 done
 ok "postinst and postrm pass (configure, remove, purge, upgrade) with or without udevadm"
+# M70: only what is printed. a refusal says that nothing was changed; a removal that leaves files in /opt/verdandi (made while it ran) says in plain words that this is harmless (when the folder is there: only a
+# real /opt/verdandi can be tested for that, so the script is read here); no script prints "warning", "error", "failed" or "WARNING" itself
+grep -q "Nothing was installed" "$D/preinst" && grep -q "Nothing was removed" "$D/prerm" && ok "the refusals say that nothing was installed / removed" || bad "refusal texts" "missing"
+grep -q "This is harmless" "$D/postrm" && ok "the removal says that files left in the program folder are harmless" || bad "postrm note" "missing"
+if grep -v '^[[:space:]]*#' "$D"/preinst "$D"/prerm "$D"/postinst "$D"/postrm | grep -i 'echo' | grep -iE 'warning|error|fail'; then bad "scary words" "a script prints a word like warning/error/fail"; else ok "no script prints a scary word of its own"; fi
 after="$(snap)"
 [ "$before" = "$after" ] && ok "the fake home (scripts, midimap.conf, the norns link) is exactly the same after every call, purge included" || bad "home changed" ""
 # no script has a command that writes, moves or deletes anything but the udev reload; none names a home folder

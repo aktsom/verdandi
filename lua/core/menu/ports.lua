@@ -5,7 +5,7 @@
 -- rows that do not apply on this machine are not there (a section without a row has no heading either). keys as on norns: E2 moves over the rows, K2 goes back; K3 on a Windows row opens the old page for it (the settings
 -- and tests are still there: SERIALOSC stop and AUTO STOP, the route tests), K2 there comes back here.
 -- M57 (Windows, docs/port/phase-m57.md): two switch rows, SHARE GRID (last row of GRID) and SHARE ARC (in the new ARC section, under VIRTUAL ARC). K3 on one turns the switch at once: while it is on the virtual
--- device belongs to the other programs on this computer (serialosc on 127.0.0.1:12002), norns scripts do not get it. "off", "on: other programs" or "blocked: <program>" (the port is held). both are off at every start; nothing is saved.
+-- device belongs to the other programs on this computer (serialosc on 127.0.0.1:12002), norns scripts do not get it. "off", "on" or "blocked" (the port is held; M70: the program that holds it is named in the line under the rows, the row is kept short so that its name is not cut). both are off at every start; nothing is saved.
 local winui = require 'core/menu/winui'
 
 local m = {id = "PORTS", pos = 1, top = 1, tick = 0, sub = nil}
@@ -106,11 +106,11 @@ local function share_row(what, state)
   local label = "SHARE " .. what:upper()
   local dev = "virtual " .. what
   if on then
-    return {label = label, value = "on: other programs", share = SHARE[what], on = true,
+    return {label = label, value = "on", share = SHARE[what], on = true,
       help = "On: other programs on this computer use the " .. dev .. " (OSC, 127.0.0.1 port 12002). Scripts do not get it now. K3 turns it off and gives it back."}
   elseif blocked then
-    return {label = label, value = "blocked: " .. blocked, share = SHARE[what], warn = true,
-      help = "Blocked: " .. blocked .. " holds UDP port 12002 (a serialosc?). Close it, then press K3 to try again."}
+    return {label = label, value = "blocked", share = SHARE[what], warn = true, program = blocked,
+      help = "Blocked by " .. blocked .. ": it holds UDP port 12002 (a serialosc?). Close it, then press K3 to try again."}
   end
   return {label = label, value = "off", share = SHARE[what],
     help = "Off. K3 lets other programs on this computer, such as a Max for Live device, use the " .. dev .. ". Scripts do not get it while it is on."}
