@@ -1,1 +1,641 @@
-int main(){return 0;}
+// A small VST3 test host: loads a built module like a DAW would (no Ableton needed) and checks outputs, tones, state, two instances,
+// transport/MIDI logging, offline detection, load time, and (Linux only) that process() allocates nothing.
+//   companion_test_host <module.vst3> <aux buses> <channels per aux bus> <log file>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <new>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "base/source/fstreamer.h"
+#include "pluginterfaces/base/funknown.h"
+#include "pluginterfaces/vst/ivstaudioprocessor.h"
+#include "pluginterfaces/vst/ivstcomponent.h"
+#include "pluginterfaces/vst/ivsteditcontroller.h"
+#include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmessage.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
+#include "pluginterfaces/vst/ivstprocesscontext.h"
+#include "pluginterfaces/vst/vsttypes.h"
+#include "public.sdk/source/common/memorystream.h"
+#include "public.sdk/source/vst/hosting/eventlist.h"
+#include "public.sdk/source/vst/hosting/hostclasses.h"
+#include "public.sdk/source/vst/hosting/module.h"
+#include "public.sdk/source/vst/hosting/parameterchanges.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+#include "companion_config.h"
+#include "ids.h"
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+using namespace companion;
+
+// ---- allocation counter (Linux only: the executable's operator new replaces the plug-in's, since the plug-in resolves it dynamically)
+#if !defined(_WIN32)
+static std::atomic<long> g_allocs{0};
+static thread_local bool g_count = false; // per thread: the plug-in's log thread may allocate, the audio (this) thread may not
+static bool g_measure = false;
+void *operator new(std::size_t n) {
+    if (g_count) g_allocs.fetch_add(1, std::memory_order_relaxed);
+    void *p = std::malloc(n ? n : 1);
+    if (!p) throw std::bad_alloc();
+    return p;
+}
+void operator delete(void *p) noexcept { std::free(p); }
+void operator delete(void *p, std::size_t) noexcept { std::free(p); }
+void *operator new[](std::size_t n) { return operator new(n); }
+void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+#endif
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond, ...)                                  \
+    do {                                                  \
+        if (cond) {                                       \
+            g_pass++;                                     \
+        } else {                                          \
+            g_fail++;                                     \
+            std::printf("FAIL %s:%d  %s  -- ", __FILE__, __LINE__, #cond); \
+            std::printf(__VA_ARGS__);                     \
+            std::printf("\n");                            \
+        }                                                 \
+    } while (0)
+
+static std::string g_logPath;
+static std::string readLog() {
+    std::ifstream f(g_logPath, std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+// the log is written by the plug-in's own thread: wait (up to 5 s) until the text shows up
+static bool logHas(const std::string &needle, int ms = 5000) {
+    for (int t = 0; t <= ms; t += 25) {
+        if (readLog().find(needle) != std::string::npos) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    return false;
+}
+
+constexpr int kMaxBlock = 4096;
+constexpr double kSR = 48000.0;
+
+struct Inst {
+    IPtr<IComponent> comp;
+    IPtr<IEditController> ctrl;
+    FUnknownPtr<IAudioProcessor> proc;
+    int nBus = 0;
+    std::vector<int> busCh;
+    std::vector<bool> busOn;
+    std::vector<std::vector<float>> bufs; // [channel][kMaxBlock]
+    float *chPtr[kMaxChannels] = {};
+    AudioBusBuffers out[1 + 16] = {};
+    ProcessData pd{};
+    EventList events{64};
+    ParameterChanges params{64};
+    ProcessContext ctx{};
+    int mode = kRealtime;
+    bool started = false;
+    int paramCount() { return ctrl ? ctrl->getParameterCount() : 0; }
+};
+
+static bool createInst(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, Inst &I, const VST3::Hosting::ClassInfo &ci, const VST3::Hosting::ClassInfo *cctl) {
+    (void)cctl;
+    I.comp = mod->getFactory().createInstance<IComponent>(ci.ID());
+    if (!I.comp) return false;
+    if (I.comp->initialize(&host) != kResultOk) return false;
+    I.proc = I.comp;
+    TUID cid;
+    if (I.comp->getControllerClassId(cid) != kResultTrue) return false;
+    VST3::UID cuid = VST3::UID::fromTUID(cid);
+    I.ctrl = mod->getFactory().createInstance<IEditController>(cuid);
+    if (!I.ctrl) return false;
+    if (I.ctrl->initialize(&host) != kResultOk) return false;
+    FUnknownPtr<IConnectionPoint> a(I.comp), b(I.ctrl);
+    if (a && b) {
+        a->connect(b);
+        b->connect(a);
+    }
+    return true;
+}
+
+static bool prepare(Inst &I, int mode, int firstActiveAux) {
+    I.mode = mode;
+    I.nBus = I.comp->getBusCount(kAudio, kOutput);
+    std::vector<SpeakerArrangement> arrs;
+    I.busCh.clear();
+    I.busOn.clear();
+    for (int b = 0; b < I.nBus; b++) {
+        BusInfo bi{};
+        I.comp->getBusInfo(kAudio, kOutput, b, bi);
+        I.busCh.push_back(bi.channelCount);
+        arrs.push_back(bi.channelCount == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo);
+        I.busOn.push_back(false);
+    }
+    if (I.proc->setBusArrangements(nullptr, 0, arrs.data(), (int32)arrs.size()) != kResultTrue) { std::printf("setBusArrangements refused\n"); return false; }
+    I.comp->activateBus(kEvent, kInput, 0, true);
+    for (int b = 0; b < I.nBus; b++) {
+        bool on = b == 0 || b >= firstActiveAux;
+        I.comp->activateBus(kAudio, kOutput, b, on);
+        I.busOn[b] = on;
+    }
+    ProcessSetup ps{mode, kSample32, kMaxBlock, kSR};
+    if (I.proc->setupProcessing(ps) != kResultOk) { std::printf("setupProcessing refused\n"); return false; }
+    if (I.comp->setActive(true) != kResultOk) { std::printf("setActive refused\n"); return false; }
+    tresult sp = I.proc->setProcessing(true);
+    if (sp != kResultOk && sp != kNotImplemented) { /* not implemented is allowed */ std::printf("setProcessing returned %d\n", (int)sp); return false; }
+    int total = 0;
+    for (int c : I.busCh) total += c;
+    I.bufs.assign(total, std::vector<float>(kMaxBlock, 0.f));
+    I.started = true;
+    return true;
+}
+
+static void setupData(Inst &I, int n) {
+    int ch = 0, nb = 0;
+    for (int b = 0; b < I.nBus; b++) {
+        AudioBusBuffers &o = I.out[b];
+        o = AudioBusBuffers{};
+        if (I.busOn[b]) {
+            o.numChannels = I.busCh[b];
+            o.channelBuffers32 = &I.chPtr[ch];
+            for (int c = 0; c < I.busCh[b]; c++) I.chPtr[ch + c] = I.bufs[ch + c].data();
+        }
+        ch += I.busCh[b];
+        nb++;
+    }
+    I.pd = ProcessData{};
+    I.pd.processMode = I.mode;
+    I.pd.symbolicSampleSize = kSample32;
+    I.pd.numSamples = n;
+    I.pd.numOutputs = nb;
+    I.pd.outputs = I.out;
+    I.pd.inputEvents = &I.events;
+    I.pd.inputParameterChanges = &I.params;
+    I.pd.processContext = &I.ctx;
+}
+
+static tresult runBlock(Inst &I, int n) {
+    setupData(I, n);
+#if !defined(_WIN32)
+    g_count = g_measure; // only the plug-in's process() is counted, not this host's own work
+    tresult r = I.proc->process(I.pd);
+    g_count = false;
+    return r;
+#else
+    return I.proc->process(I.pd);
+#endif
+}
+
+static void sendParam(Inst &I, ParamID id, double norm) {
+    int32 idx = 0;
+    IParamValueQueue *q = I.params.addParameterData(id, idx);
+    int32 pi = 0;
+    q->addPoint(0, norm, pi);
+}
+
+// amplitude of x at frequency f (Hann window, exact frequency projection): the level of that tone in the signal
+static double toneLevel(const float *x, int n, double f) {
+    double re = 0, im = 0, ws = 0;
+    for (int i = 0; i < n; i++) {
+        double w = 0.5 - 0.5 * std::cos(2.0 * M_PI * i / (n - 1));
+        double ph = 2.0 * M_PI * f * i / kSR;
+        re += w * x[i] * std::cos(ph);
+        im -= w * x[i] * std::sin(ph);
+        ws += w;
+    }
+    return 2.0 * std::sqrt(re * re + im * im) / ws;
+}
+
+static double channelHz(int totalChannelIndex) {
+    using namespace companion;
+    if (totalChannelIndex == 0) return kMainLeftHz;
+    if (totalChannelIndex == 1) return kMainRightHz;
+    int k = totalChannelIndex - 2;
+    return kAuxBaseHz * std::pow(2.0, kAuxSemitoneStep * k / 12.0);
+}
+
+// render a stretch with blocks of changing size into one long recording per channel
+static void record(Inst &I, int total, std::vector<std::vector<float>> &rec) {
+    static const int sizes[] = {64, 128, 257, 512, 1000, 37, 2048};
+    rec.assign(I.bufs.size(), std::vector<float>());
+    int done = 0, si = 0;
+    while (done < total) {
+        int n = std::min(sizes[si++ % 7], total - done);
+        I.ctx.state = ProcessContext::kPlaying;
+        runBlock(I, n);
+        I.params.clearQueue();
+        I.events.clear();
+        int ch = 0;
+        for (int b = 0; b < I.nBus; b++) {
+            for (int c = 0; c < I.busCh[b]; c++, ch++)
+                if (I.busOn[b]) rec[ch].insert(rec[ch].end(), I.bufs[ch].begin(), I.bufs[ch].begin() + n);
+                else rec[ch].insert(rec[ch].end(), n, 0.f);
+        }
+        done += n;
+    }
+}
+
+static double dbLin(double db) { return std::pow(10.0, db / 20.0); }
+
+static void checkTones(Inst &I, double gainDb, const char *what) {
+    std::vector<std::vector<float>> rec;
+    record(I, 16384, rec);
+    const int N = 8192, off = 4096;
+    int ch = 0;
+    for (int b = 0; b < I.nBus; b++) {
+        for (int c = 0; c < I.busCh[b]; c++, ch++) {
+            const float *x = rec[ch].data() + off;
+            if (!I.busOn[b]) {
+                double mx = 0;
+                for (int i = 0; i < N; i++) mx = std::max(mx, (double)std::fabs(x[i]));
+                CHECK(mx == 0.0, "%s: inactive bus %d is silent in the host's view (%g)", what, b, mx);
+                continue;
+            }
+            double want = dbLin(gainDb);
+            double got = toneLevel(x, N, channelHz(ch));
+            CHECK(std::fabs(got - want) < 0.03 * want, "%s: ch %d at %.1f Hz: level %.5f, want %.5f", what, ch, channelHz(ch), got, want);
+            // no cross-talk: no other channel's tone in this channel
+            for (int o = 0; o < (int)rec.size(); o++) {
+                if (o == ch) continue;
+                double leak = toneLevel(x, N, channelHz(o));
+                CHECK(leak < 0.02 * want, "%s: ch %d has %.5f of the tone of ch %d", what, ch, leak, o);
+            }
+        }
+    }
+}
+
+static std::string stateBytes(Inst &I, uint32_t &id, uint32_t &count, int32_t &test) {
+    MemoryStream ms;
+    I.comp->getState(&ms);
+    std::string s(ms.getData(), (size_t)ms.getSize());
+    std::memcpy(&test, s.data() + 8, 4);
+    std::memcpy(&id, s.data() + 24, 4);
+    std::memcpy(&count, s.data() + 28, 4);
+    return s;
+}
+
+static void shutdown(Inst &I) {
+    if (I.started) {
+        I.proc->setProcessing(false);
+        I.comp->setActive(false);
+    }
+    if (I.ctrl) I.ctrl->terminate();
+    I.comp->terminate();
+    I.ctrl = nullptr;
+    I.comp = nullptr;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 5) {
+        std::printf("usage: %s module.vst3 auxCount auxChannels logfile\n", argv[0]);
+        return 2;
+    }
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    const std::string path = argv[1];
+    const int auxCount = std::atoi(argv[2]), auxCh = std::atoi(argv[3]);
+    g_logPath = argv[4];
+    std::remove(g_logPath.c_str());
+#ifdef _WIN32
+    _putenv_s("VERDANDI_COMPANION_LOG", g_logPath.c_str());
+#else
+    setenv("VERDANDI_COMPANION_LOG", g_logPath.c_str(), 1);
+#endif
+
+    // ---- load (a scan does exactly this) and time it
+    auto t0 = std::chrono::steady_clock::now();
+    std::string err;
+    auto mod = VST3::Hosting::Module::create(path, err);
+    if (!mod) {
+        std::printf("FAIL cannot load %s: %s\n", path.c_str(), err.c_str());
+        return 1;
+    }
+    VST3::Hosting::ClassInfo audio;
+    bool found = false;
+    for (auto &ci : mod->getFactory().classInfos())
+        if (ci.category() == kVstAudioEffectClass) {
+            audio = ci;
+            found = true;
+        }
+    auto t1 = std::chrono::steady_clock::now();
+    double loadMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    std::printf("module load + class scan: %.2f ms\n", loadMs);
+    CHECK(found, "no audio effect class");
+    CHECK(loadMs < 500.0, "load took %.1f ms", loadMs);
+    std::printf("class: '%s' sub categories '%s' vendor '%s' version %s\n", audio.name().c_str(), audio.subCategoriesString().c_str(), audio.vendor().c_str(), audio.version().c_str());
+    CHECK(audio.subCategoriesString().find("Instrument") != std::string::npos, "not an instrument: %s", audio.subCategoriesString().c_str());
+    CHECK(!mod->getFactory().classInfos().empty(), "no classes");
+    if (!found) return 1;
+    // nothing may have been written or started by a scan
+    CHECK(readLog().empty(), "the log was written during load (it must stay quiet while scanning)");
+
+    HostApplication host;
+
+    // ---- buses
+    Inst A;
+    CHECK(createInst(mod, host, A, audio, nullptr), "create instance A");
+    if (!A.comp) return 1;
+    CHECK(A.comp->getBusCount(kAudio, kInput) == 0, "audio inputs");
+    CHECK(A.comp->getBusCount(kEvent, kInput) == 1, "event input");
+    int nb = A.comp->getBusCount(kAudio, kOutput);
+    CHECK(nb == 1 + auxCount, "output buses %d, want %d", nb, 1 + auxCount);
+    for (int b = 0; b < nb; b++) {
+        BusInfo bi{};
+        A.comp->getBusInfo(kAudio, kOutput, b, bi);
+        CHECK(bi.channelCount == (b == 0 ? 2 : auxCh), "bus %d has %d channels", b, bi.channelCount);
+        CHECK(bi.busType == (b == 0 ? kMain : kAux), "bus %d type", b);
+        CHECK(((bi.flags & BusInfo::kDefaultActive) != 0) == (b == 0), "bus %d default active flag %u", b, bi.flags);
+        std::printf("  bus %d: %d channel(s), %s\n", b, bi.channelCount, bi.busType == kMain ? "main" : "aux");
+    }
+    CHECK(A.proc->canProcessSampleSize(kSample32) == kResultTrue, "32 bit");
+    CHECK(A.ctrl->getParameterCount() >= 3, "parameters");
+
+    // ---- tones: all buses active, varying block sizes
+    CHECK(prepare(A, kRealtime, 1), "prepare A");
+    checkTones(A, companion::kDefaultGainDb, "default gain");
+
+    // gain change
+    sendParam(A, kParamGain, (-12.0 + 60.0) / 60.0);
+    {
+        std::vector<std::vector<float>> warm;
+        record(A, 4096, warm); // ramp
+    }
+    checkTones(A, -12.0, "gain -12 dB");
+
+    // inactive aux bus (host deactivates bus 2): the rest keep playing, no crash
+    if (nb > 2) {
+        A.proc->setProcessing(false);
+        A.comp->setActive(false);
+        A.comp->activateBus(kAudio, kOutput, 2, false);
+        A.busOn[2] = false;
+        A.comp->setActive(true);
+        A.proc->setProcessing(true);
+        sendParam(A, kParamGain, (-12.0 + 60.0) / 60.0);
+        checkTones(A, -12.0, "aux bus 2 off");
+        A.proc->setProcessing(false);
+        A.comp->setActive(false);
+        A.comp->activateBus(kAudio, kOutput, 2, true);
+        A.busOn[2] = true;
+        A.comp->setActive(true);
+        A.proc->setProcessing(true);
+    }
+
+    // tones off: silence flags, zeros
+    sendParam(A, kParamTones, 0.0);
+    {
+        std::vector<std::vector<float>> warm;
+        record(A, 2048, warm);
+        runBlock(A, 256);
+        bool flags = true;
+        for (int b = 0; b < A.nBus; b++) {
+            if (!A.busOn[b]) continue;
+            uint64 want = ((uint64)1 << A.busCh[b]) - 1;
+            if ((A.out[b].silenceFlags & want) != want) flags = false;
+        }
+        CHECK(flags, "silence flags when tones are off");
+        double mx = 0;
+        for (auto &v : A.bufs)
+            for (int i = 0; i < 256; i++) mx = std::max(mx, (double)std::fabs(v[i]));
+        CHECK(mx == 0.0, "tones off: output must be zero (%g)", mx);
+    }
+    sendParam(A, kParamTones, 1.0);
+    sendParam(A, kParamGain, (companion::kDefaultGainDb + 60.0) / 60.0);
+    {
+        std::vector<std::vector<float>> warm;
+        record(A, 4096, warm);
+    }
+
+    // ---- state round trip: test value via parameter, save, load into a NEW instance
+    sendParam(A, kParamTest, 42.0 / companion::kTestValueMax);
+    runBlock(A, 128);
+    A.params.clearQueue();
+    uint32_t idA = 0, cntA = 0;
+    int32_t testA = 0;
+    std::string st1 = stateBytes(A, idA, cntA, testA);
+    CHECK(st1.size() == 32, "state size %zu", st1.size());
+    CHECK(testA == 42, "saved test value %d", testA);
+    CHECK(idA != 0, "instance id");
+    CHECK(cntA == 1, "save count %u", cntA);
+    uint32_t idA2 = 0, cntA2 = 0;
+    int32_t t2 = 0;
+    stateBytes(A, idA2, cntA2, t2);
+    CHECK(cntA2 == 2 && idA2 == idA, "second save: count %u id %08x vs %08x", cntA2, idA2, idA);
+
+    Inst B;
+    CHECK(createInst(mod, host, B, audio, nullptr), "create instance B");
+    CHECK(prepare(B, kRealtime, 1), "prepare B");
+    {
+        MemoryStream ms((void *)st1.data(), (TSize)st1.size());
+        CHECK(B.comp->setState(&ms) == kResultOk, "setState on B");
+        MemoryStream ms2((void *)st1.data(), (TSize)st1.size());
+        CHECK(B.ctrl->setComponentState(&ms2) == kResultOk, "controller setComponentState");
+        ParamValue tv = B.ctrl->getParamNormalized(kParamTest);
+        CHECK(std::lround(tv * companion::kTestValueMax) == 42, "controller shows test value %g", tv * companion::kTestValueMax);
+    }
+    uint32_t idB = 0, cntB = 0;
+    int32_t testB = 0;
+    stateBytes(B, idB, cntB, testB);
+    CHECK(testB == 42, "restored test value %d", testB);
+    CHECK(idB == idA, "restored instance id %08x vs %08x", idB, idA);
+    // garbage state is refused and does not crash
+    {
+        char junk[7] = {1, 2, 3, 4, 5, 6, 7};
+        MemoryStream bad(junk, 7);
+        CHECK(B.comp->setState(&bad) != kResultOk, "garbage state refused");
+    }
+    // ---- two instances at once, independent
+    Inst C;
+    CHECK(createInst(mod, host, C, audio, nullptr), "create instance C");
+    CHECK(prepare(C, kRealtime, 1), "prepare C");
+    sendParam(C, kParamTest, 7.0 / companion::kTestValueMax);
+    sendParam(C, kParamGain, (-30.0 + 60.0) / 60.0);
+    runBlock(C, 128);
+    C.params.clearQueue();
+    uint32_t idC = 0, cntC = 0;
+    int32_t testC = 0;
+    stateBytes(C, idC, cntC, testC);
+    CHECK(idC != idA, "two instances have different ids (%08x)", idC);
+    CHECK(testC == 7, "instance C test value %d", testC);
+    stateBytes(A, idA2, cntA2, t2);
+    CHECK(t2 == 42, "instance A is unchanged by C (%d)", t2);
+    for (int i = 0; i < 4; i++) { // run both interleaved with different block sizes
+        runBlock(A, 100 + i * 37);
+        runBlock(C, 64);
+    }
+    checkTones(C, -30.0, "instance C gain -30 dB");
+    checkTones(A, companion::kDefaultGainDb, "instance A still at its own gain");
+    shutdown(C);
+
+    // ---- transport and MIDI (A), then the log
+    {
+        A.ctx = ProcessContext{};
+        A.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid | ProcessContext::kBarPositionValid;
+        A.ctx.tempo = 123.0;
+        A.ctx.timeSigNumerator = 4;
+        A.ctx.timeSigDenominator = 4;
+        A.ctx.sampleRate = kSR;
+        A.ctx.projectTimeMusic = 8.0;
+        A.ctx.barPositionMusic = 8.0;
+        A.ctx.projectTimeSamples = 0;
+        Event e{};
+        e.type = Event::kNoteOnEvent;
+        e.noteOn.channel = 2;
+        e.noteOn.pitch = 61;
+        e.noteOn.velocity = 0.5f;
+        e.sampleOffset = 10;
+        A.events.addEvent(e);
+        Event e2{};
+        e2.type = Event::kNoteOffEvent;
+        e2.noteOff.channel = 2;
+        e2.noteOff.pitch = 61;
+        e2.noteOff.velocity = 0.f;
+        e2.sampleOffset = 100;
+        A.events.addEvent(e2);
+        FUnknownPtr<IMidiMapping> mm(A.ctrl);
+        CHECK(mm != nullptr, "controller offers IMidiMapping");
+        ParamID cc = 0;
+        if (mm) {
+            CHECK(mm->getMidiControllerAssignment(0, 0, 1, cc) == kResultTrue, "mod wheel mapped");
+            sendParam(A, cc, 0.5);
+        }
+        A.ctx.state |= ProcessContext::kPlaying;
+        setupData(A, 256);
+        A.proc->process(A.pd);
+        A.params.clearQueue();
+        A.events.clear();
+        // a block that continues in the right place, then a jump
+        A.ctx.projectTimeSamples = 256;
+        A.ctx.projectTimeMusic = 8.0 + 256 * 123.0 / 60.0 / kSR;
+        runBlock(A, 256);
+        A.ctx.projectTimeSamples = 512;
+        A.ctx.projectTimeMusic = 40.0; // jump
+        runBlock(A, 256);
+    }
+    CHECK(logHas("MIDI note on  channel 3 note 61"), "log: note on");
+    CHECK(logHas("MIDI note off channel 3 note 61"), "log: note off");
+    CHECK(logHas("MIDI controller 1 value 0.500"), "log: controller");
+    CHECK(logHas("tempo 123.000"), "log: tempo");
+    CHECK(logHas("POSITION JUMP"), "log: position jump");
+    CHECK(logHas("first block: "), "log: first block");
+    CHECK(logHas("setup: sample rate 48000 Hz"), "log: setup line");
+    CHECK(logHas("state SAVED by the host (save number 1)"), "log: save");
+    CHECK(logHas("state RESTORED from the host"), "log: restore");
+    CHECK(logHas("Verdandi Companion Test build"), "log: header line");
+
+    // ---- offline process mode
+    {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "create instance D");
+        CHECK(prepare(D, kOffline, 1), "prepare D (offline)");
+        D.ctx.state = ProcessContext::kPlaying;
+        runBlock(D, 512);
+        CHECK(logHas("OFFLINE"), "log: offline");
+        CHECK(logHas("process mode OFFLINE"), "log: setup says OFFLINE");
+        shutdown(D);
+    }
+
+    // ---- allocation check and timing in process()
+    {
+        A.ctx = ProcessContext{};
+        A.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid;
+        A.ctx.tempo = 120.0;
+        runBlock(A, 512);
+        const int blocks = 4000;
+#if !defined(_WIN32)
+        g_allocs = 0;
+        g_measure = true;
+#endif
+        auto p0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < blocks; i++) {
+            Event e{};
+            e.type = Event::kNoteOnEvent;
+            e.noteOn.pitch = 60 + i % 12;
+            e.noteOn.velocity = 0.7f;
+            e.sampleOffset = 3;
+            if (i % 50 == 0) A.events.addEvent(e);
+            if (i % 70 == 0) sendParam(A, kParamTest, (i % 900) / (double)companion::kTestValueMax);
+            A.ctx.projectTimeSamples += 512;
+            A.ctx.projectTimeMusic += 512 * 120.0 / 60.0 / kSR;
+            runBlock(A, 512);
+            A.params.clearQueue();
+            A.events.clear();
+        }
+        auto p1 = std::chrono::steady_clock::now();
+#if !defined(_WIN32)
+        g_measure = false;
+        std::printf("allocations in %d process() calls: %ld\n", blocks, g_allocs.load());
+        CHECK(g_allocs.load() == 0, "process() allocated %ld times", g_allocs.load());
+#else
+        std::printf("(allocation counting is done on the Linux build)\n");
+#endif
+        double us = std::chrono::duration<double, std::micro>(p1 - p0).count() / blocks;
+        std::printf("process(): %.2f us per 512-sample block (%d output channels) = %.3f%% of one core at 48 kHz\n", us, (int)A.bufs.size(), us / (512 / kSR * 1e6) * 100.0);
+        CHECK(us < 3000.0, "process() too slow: %.1f us", us);
+    }
+
+#ifdef _WIN32
+    // ---- the window: attach the view to a real window and read what it shows
+    {
+        WNDCLASSA wc{};
+        wc.lpfnWndProc = DefWindowProcA;
+        wc.hInstance = GetModuleHandleA(nullptr);
+        wc.lpszClassName = "TestHostParent";
+        RegisterClassA(&wc);
+        HWND parent = CreateWindowExA(0, "TestHostParent", "host", WS_OVERLAPPEDWINDOW, 0, 0, 640, 480, nullptr, nullptr, wc.hInstance, nullptr);
+        IPtr<IPlugView> view = owned(A.ctrl->createView(ViewType::kEditor));
+        CHECK(view != nullptr, "createView");
+        if (view) {
+            CHECK(view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultTrue, "HWND supported");
+            ViewRect r{};
+            CHECK(view->getSize(&r) == kResultOk && r.getWidth() > 100 && r.getHeight() > 100, "view size");
+            CHECK(view->attached(parent, kPlatformTypeHWND) == kResultOk, "attached");
+            for (int i = 0; i < 20; i++) {
+                MSG m;
+                while (PeekMessageA(&m, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&m);
+                    DispatchMessageA(&m);
+                }
+                Sleep(30);
+            }
+            std::string all;
+            struct Ctx { std::string *s; } cx{&all};
+            EnumChildWindows(parent, [](HWND h, LPARAM l) -> BOOL {
+                char buf[4096];
+                int n = GetWindowTextA(h, buf, sizeof buf);
+                if (n > 0) ((Ctx *)l)->s->append(buf, n).append("\n");
+                return TRUE;
+            }, (LPARAM)&cx);
+            std::printf("---- window text ----\n%s---------------------\n", all.c_str());
+            CHECK(all.find("Tempo: ") != std::string::npos, "window shows tempo");
+            CHECK(all.find("Play state: ") != std::string::npos, "window shows play state");
+            CHECK(all.find("Sample rate: 48000 Hz") != std::string::npos, "window shows sample rate");
+            CHECK(all.find("Test value: ") != std::string::npos, "window shows test value");
+            CHECK(all.find("MIDI") != std::string::npos, "window shows MIDI");
+            CHECK(all.find("Test value +10") != std::string::npos, "window has the test value buttons");
+            view->removed();
+        }
+        DestroyWindow(parent);
+    }
+#endif
+
+    shutdown(B);
+    shutdown(A);
+    mod.reset();
+    std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
