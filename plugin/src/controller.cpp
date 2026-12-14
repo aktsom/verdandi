@@ -1,0 +1,83 @@
+#include "controller.h"
+
+#include <cmath>
+
+#include "base/source/fstreamer.h"
+#include "pluginterfaces/base/ibstream.h"
+#include "pluginterfaces/base/ustring.h"
+#include "pluginterfaces/vst/ivstmessage.h"
+
+#include "companion_config.h"
+#include "ids.h"
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+namespace companion {
+
+tresult PLUGIN_API CompanionController::initialize(FUnknown *context) {
+    tresult r = EditController::initialize(context);
+    if (r != kResultOk) return r;
+    auto *gain = new RangeParameter(USTRING("Gain"), kParamGain, USTRING("dB"), kMinGainDb, kMaxGainDb, kDefaultGainDb, 0, ParameterInfo::kCanAutomate);
+    gain->setPrecision(1);
+    parameters.addParameter(gain);
+    auto *test = new RangeParameter(USTRING("Test value"), kParamTest, nullptr, 0, kTestValueMax, 0, kTestValueMax, ParameterInfo::kCanAutomate);
+    test->setPrecision(0);
+    parameters.addParameter(test);
+    parameters.addParameter(new RangeParameter(USTRING("Tones"), kParamTones, nullptr, 0, 1, 1, 1, ParameterInfo::kCanAutomate));
+    for (int n = 0; n < kMidiCtrlCount; n++) {
+        char title[40];
+        std::snprintf(title, sizeof title, "MIDI controller %d", n);
+        UString128 t(title);
+        parameters.addParameter(t, nullptr, 0, 0.0, ParameterInfo::kIsHidden, (ParamID)(kParamMidiBase + n));
+    }
+    return kResultOk;
+}
+
+tresult PLUGIN_API CompanionController::terminate() {
+    info_.reset();
+    return EditController::terminate();
+}
+
+tresult PLUGIN_API CompanionController::setComponentState(IBStream *state) {
+    if (!state) return kResultFalse;
+    IBStreamer s(state, kLittleEndian);
+    uint32 magic = 0;
+    int32 version = 0, test = 0, tones = 1;
+    double gain = kDefaultGainDb;
+    if (!s.readInt32u(magic) || magic != 0x31544356 || !s.readInt32(version) || !s.readInt32(test) || !s.readDouble(gain) || !s.readInt32(tones)) return kResultFalse;
+    setParamNormalized(kParamTest, (double)test / kTestValueMax);
+    setParamNormalized(kParamGain, (gain - kMinGainDb) / (kMaxGainDb - kMinGainDb));
+    setParamNormalized(kParamTones, tones ? 1.0 : 0.0);
+    return kResultOk;
+}
+
+tresult PLUGIN_API CompanionController::notify(IMessage *message) {
+    if (!message) return kInvalidArgument;
+    if (FIDStringsEqual(message->getMessageID(), "VCInfo")) {
+        int64 token = 0;
+        if (message->getAttributes()->getInt("token", token) == kResultOk) {
+            info_ = registryFind(token); // empty when the processor lives in another process: the window says so
+        }
+        return kResultOk;
+    }
+    return EditController::notify(message);
+}
+
+tresult PLUGIN_API CompanionController::getMidiControllerAssignment(int32 busIndex, int16 channel, CtrlNumber midiControllerNumber, ParamID &id) {
+    (void)channel; // the channel of a controller is not kept (hidden parameters have no channel); notes carry their channel
+    if (busIndex != 0 || midiControllerNumber < 0 || midiControllerNumber >= kMidiCtrlCount) return kResultFalse;
+    id = (ParamID)(kParamMidiBase + midiControllerNumber);
+    return kResultTrue;
+}
+
+IPlugView *PLUGIN_API CompanionController::createView(FIDString name) {
+#ifdef _WIN32
+    if (name && FIDStringsEqual(name, ViewType::kEditor)) return createCompanionView(this);
+#else
+    (void)name;
+#endif
+    return nullptr;
+}
+
+} // namespace companion

@@ -1,0 +1,62 @@
+#pragma once
+#include <chrono>
+#include <memory>
+
+#include "public.sdk/source/vst/vstaudioeffect.h"
+
+#include "companion_config.h"
+#include "log.h"
+#include "shared_info.h"
+
+namespace companion {
+
+class CompanionProcessor : public Steinberg::Vst::AudioEffect {
+  public:
+    CompanionProcessor();
+    ~CompanionProcessor() override;
+
+    static Steinberg::FUnknown *createInstance(void *) { return static_cast<Steinberg::Vst::IAudioProcessor *>(new CompanionProcessor); }
+
+    Steinberg::tresult PLUGIN_API initialize(Steinberg::FUnknown *context) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API terminate() SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API activateBus(Steinberg::Vst::MediaType type, Steinberg::Vst::BusDirection dir, Steinberg::int32 index, Steinberg::TBool state) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API setupProcessing(Steinberg::Vst::ProcessSetup &setup) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API canProcessSampleSize(Steinberg::int32 symbolicSampleSize) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API setBusArrangements(Steinberg::Vst::SpeakerArrangement *inputs, Steinberg::int32 numIns, Steinberg::Vst::SpeakerArrangement *outputs, Steinberg::int32 numOuts) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData &data) SMTG_OVERRIDE;
+    Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE { return 0; }
+    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream *state) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream *state) SMTG_OVERRIDE;
+    Steinberg::tresult PLUGIN_API connect(Steinberg::Vst::IConnectionPoint *other) SMTG_OVERRIDE;
+
+  private:
+    void sendToken();
+    void push(const LogRecord &r) { ring_.push(r); }
+    void renderTones(Steinberg::Vst::ProcessData &data);
+
+    std::shared_ptr<SharedInfo> info_;
+    InstanceTag tag_;
+    Ring ring_;
+    int64_t token_ = 0;
+    bool registered_ = false, acquired_ = false, terminated_ = false;
+
+    // audio thread state (fixed size: nothing is allocated while playing)
+    double sampleRate_ = 48000.0;
+    double phase_[kMaxChannels];
+    double inc_[kMaxChannels];
+    float curGain_ = 0.f;
+    float curTones_ = 0.f;
+    int32_t lastBlock_ = 0, prevN_ = 0;
+    bool firstBlock_ = true;
+    bool offlineLogged_ = false;
+    uint32_t lastFlags_ = 0xFFFFFFFFu;
+    double lastTempo_ = -1.0, lastPpq_ = 0.0, lastTsNum_ = -1.0, lastTsDen_ = -1.0;
+    bool lastPlaying_ = false;
+    int64_t sinceBeat_ = 0, winSamples_ = 0;
+    int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
+    std::chrono::steady_clock::time_point winStart_;
+    bool speedWarned_ = false;
+};
+
+} // namespace companion

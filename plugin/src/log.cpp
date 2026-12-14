@@ -1,0 +1,290 @@
+#include "log.h"
+
+#include <chrono>
+#include <cstdarg>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <thread>
+#include <vector>
+
+#include "version.h"
+#include "shared_info.h"
+
+namespace fs = std::filesystem;
+
+namespace companion {
+namespace {
+
+struct Registered {
+    Ring *ring;
+    const InstanceTag *who;
+};
+
+struct State {
+    std::mutex m;
+    std::condition_variable cv;
+    std::vector<Registered> rings;
+    std::deque<std::string> texts;
+    std::thread th;
+    int refs = 0;
+    bool stop = false;
+    bool started = false;
+    std::string host;
+    std::string status;
+    fs::path path;
+    bool pathDone = false;
+    bool announced = false;
+};
+
+State &S() {
+    static State s;
+    return s;
+}
+
+fs::path computePath() {
+    if (const char *e = std::getenv("VERDANDI_COMPANION_LOG")) {
+        if (*e) return fs::path(e);
+    }
+#ifdef _WIN32
+    const wchar_t *u = _wgetenv(L"USERPROFILE");
+    fs::path base = (u && *u) ? fs::path(u) : fs::temp_directory_path();
+#else
+    const char *h = std::getenv("HOME");
+    fs::path base = (h && *h) ? fs::path(h) : fs::temp_directory_path();
+#endif
+    return base / "Verdandi" / "logs" / "companion-test.log";
+}
+
+std::string stamp() {
+    using namespace std::chrono;
+    auto now = system_clock::now();
+    auto ms = duration_cast<milliseconds>(now.time_since_epoch()).count() % 1000;
+    std::time_t t = system_clock::to_time_t(now);
+    std::tm tmv;
+#ifdef _WIN32
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    char b[48];
+    std::snprintf(b, sizeof b, "%04d-%02d-%02d %02d:%02d:%02d.%03d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec, (int)ms);
+    return b;
+}
+
+std::string tag(const InstanceTag *w) {
+    char b[40];
+    if (!w) return "[-]";
+    std::snprintf(b, sizeof b, "[#%u %08x]", w->no.load(), w->id.load());
+    return b;
+}
+
+std::string fmt(const char *f, ...) {
+    char b[400];
+    va_list ap;
+    va_start(ap, f);
+    std::vsnprintf(b, sizeof b, f, ap);
+    va_end(ap);
+    return b;
+}
+
+const char *modeName(int m) { return m == 0 ? "realtime" : m == 1 ? "prefetch" : m == 2 ? "OFFLINE" : "?"; }
+
+std::string flagsText(uint32_t f) {
+    std::string s;
+    s += (f & (1u << 1)) ? "PLAYING" : "stopped";
+    if (f & (1u << 3)) s += " recording";
+    if (f & (1u << 2)) s += " loop";
+    return s;
+}
+
+std::string describe(const LogRecord &r) {
+    switch (r.type) {
+    case LT_SETUP:
+        return fmt("setup: sample rate %.0f Hz, max block %lld, process mode %s, %s", r.v[0], (long long)r.i, modeName(r.a), r.b == 0 ? "32 bit float" : "64 bit float");
+    case LT_ACTIVE:
+        return r.a ? "activated (audio is about to run)" : "deactivated";
+    case LT_FIRSTBLOCK:
+        return fmt("first block: %lld frames, %u output buses given by the host, %u with audio buffers", (long long)r.i, (unsigned)r.a, (unsigned)r.b);
+    case LT_BLOCKSIZE:
+        return fmt("block size is now %lld frames", (long long)r.i);
+    case LT_TRANSPORT: {
+        uint32_t f = (uint32_t)r.c | ((uint32_t)r.d << 16);
+        std::string s = fmt("%s: %s, tempo %.3f bpm, beat position %.4f quarter notes, time signature %d/%d, project time %lld samples", r.a ? "POSITION JUMP" : "transport", flagsText(f).c_str(), r.v[0], r.v[1], (int)r.v[2], (int)r.v[3], (long long)r.i);
+        if (!(f & (1u << 10))) s += " (host gave no tempo)";
+        if (!(f & (1u << 9))) s += " (host gave no beat position)";
+        if (!(f & (1u << 13))) s += " (host gave no time signature)";
+        return s;
+    }
+    case LT_HEARTBEAT:
+        return fmt("heartbeat: %s, tempo %.3f, beat %.4f, speed %.2fx real time, %.0f blocks so far, block size %u..%u, project time %lld", r.a ? "PLAYING" : "stopped", r.v[0], r.v[1], r.v[2], r.v[3], (unsigned)r.b, (unsigned)r.c, (long long)r.i);
+    case LT_MIDI: {
+        double val = r.d / 16383.0;
+        switch (r.a) {
+        case kNoteOn: return fmt("MIDI note on  channel %u note %u velocity %.2f (offset %lld in block)", r.b + 1u, (unsigned)r.c, val, (long long)r.i);
+        case kNoteOff: return fmt("MIDI note off channel %u note %u velocity %.2f (offset %lld in block)", r.b + 1u, (unsigned)r.c, val, (long long)r.i);
+        case kPolyPressure: return fmt("MIDI poly pressure channel %u note %u value %.2f", r.b + 1u, (unsigned)r.c, val);
+        default: {
+            unsigned n = r.c;
+            const char *nm = n == 128 ? "after touch" : n == 129 ? "pitch bend" : n == 130 ? "program change" : "controller";
+            if (n < 128) return fmt("MIDI controller %u value %.3f (%d of 127; the host does not tell the channel of controllers)", n, val, (int)(val * 127 + 0.5));
+            return fmt("MIDI %s value %.3f (the host does not tell the channel)", nm, val);
+        }
+        }
+    }
+    case LT_OFFLINE:
+        return r.a == 0 ? "OFFLINE RENDERING: the host says process mode offline. This plug-in is real-time only (version 1 idea of the project)"
+                        : fmt("OFFLINE or freeze suspected: audio runs %.1fx faster than real time", r.v[0]);
+    case LT_PARAM:
+        return fmt("parameter %u = %.4f (normalised)", (unsigned)r.a + 0u, r.v[0]);
+    default:
+        return fmt("record type %u", (unsigned)r.type);
+    }
+}
+
+void writeLines(State &st, std::vector<std::string> &lines) {
+    if (lines.empty()) return;
+    if (!st.pathDone) {
+        st.path = computePath();
+        st.pathDone = true;
+    }
+    std::error_code ec;
+    fs::create_directories(st.path.parent_path(), ec);
+    // a log that grew past 2 MB is kept as .1 (one older file) and a new one is started
+    if (fs::exists(st.path, ec) && fs::file_size(st.path, ec) > (2u << 20)) {
+        fs::path old = st.path;
+        old += ".1";
+        fs::remove(old, ec);
+        fs::rename(st.path, old, ec);
+    }
+    std::ofstream f(st.path, std::ios::app | std::ios::binary);
+    if (!f) {
+        st.status = "cannot write " + st.path.string();
+        return;
+    }
+    st.status.clear();
+    for (auto &l : lines) f << l << "\r\n";
+    f.flush();
+}
+
+void drainOnce(State &st) {
+    std::vector<std::string> lines;
+    {
+        std::lock_guard<std::mutex> lk(st.m);
+        if (!st.announced && (!st.rings.empty() || !st.texts.empty())) {
+            st.announced = true;
+            lines.push_back(stamp() + " ---- " + std::string(kPluginTitle) + " build " + kBuild + " (VST3 SDK " + kSdk + ") in " + (st.host.empty() ? "an unknown host" : st.host));
+        }
+        for (auto &r : st.rings) {
+            LogRecord rec;
+            while (r.ring->pop(rec)) lines.push_back(stamp() + " " + tag(r.who) + " " + describe(rec));
+            uint32_t d = r.ring->takeDropped();
+            if (d) lines.push_back(stamp() + " " + tag(r.who) + " (" + std::to_string(d) + " log records were dropped because the log thread was slow)");
+        }
+        while (!st.texts.empty()) {
+            lines.push_back(st.texts.front());
+            st.texts.pop_front();
+        }
+    }
+    writeLines(st, lines);
+}
+
+void threadMain() {
+    State &st = S();
+    for (;;) {
+        drainOnce(st);
+        std::unique_lock<std::mutex> lk(st.m);
+        if (st.stop) break;
+        st.cv.wait_for(lk, std::chrono::milliseconds(100));
+        if (st.stop) break;
+    }
+    drainOnce(st);
+}
+
+} // namespace
+
+void logText(const InstanceTag *who, const std::string &line) {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    st.texts.push_back(stamp() + " " + tag(who) + " " + line);
+    if (st.texts.size() > 500) st.texts.pop_front();
+    st.cv.notify_one();
+}
+
+void logAcquire() {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    if (st.refs++ == 0) {
+        st.stop = false;
+        st.th = std::thread(threadMain);
+        st.started = true;
+    }
+}
+
+void logRelease() {
+    State &st = S();
+    std::thread th;
+    {
+        std::lock_guard<std::mutex> lk(st.m);
+        if (st.refs == 0) return;
+        if (--st.refs == 0) {
+            st.stop = true;
+            st.cv.notify_all();
+            th = std::move(st.th);
+            st.announced = false; // the next start says where it is again
+        }
+    }
+    if (th.joinable()) th.join();
+}
+
+void logRegister(Ring *ring, const InstanceTag *who) {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    st.rings.push_back({ring, who});
+}
+
+void logUnregister(Ring *ring) {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    for (size_t i = 0; i < st.rings.size(); i++) {
+        if (st.rings[i].ring == ring) {
+            st.rings.erase(st.rings.begin() + (long)i);
+            break;
+        }
+    }
+}
+
+std::string logPath() {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    if (!st.pathDone) {
+        st.path = computePath();
+        st.pathDone = true;
+    }
+    return st.path.string();
+}
+
+std::string logStatus() {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    return st.status;
+}
+
+void setHostName(const std::string &name) {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    st.host = name;
+}
+
+std::string hostName() {
+    State &st = S();
+    std::lock_guard<std::mutex> lk(st.m);
+    return st.host;
+}
+
+} // namespace companion

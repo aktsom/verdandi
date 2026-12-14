@@ -1,0 +1,28 @@
+// parameter ids and class ids of Verdandi Companion (stage P0)
+#pragma once
+#include "companion_config.h"
+#include "pluginterfaces/base/funknown.h"
+
+namespace companion {
+
+enum ParamIds : Steinberg::uint32 {
+    kParamGain = 100,   // dB, -60 .. 0
+    kParamTest = 101,   // the test value (0 .. 999): saved in the host's state blob
+    kParamTones = 102,  // 0 = tones off, 1 = on
+    kParamMidiBase = 1000 // hidden: MIDI controller n (0..127), 128 = after touch, 129 = pitch bend, 130 = program change: kParamMidiBase + n
+};
+constexpr int kMidiCtrlCount = 131;
+
+// class ids: one pair (processor, controller) for every variant. made once with a random generator, never change them after a release
+// (a host knows a plug-in by its id).
+#if COMPANION_VARIANT == 1
+static const Steinberg::FUID kProcessorUID(0xD37500AE, 0x92344192, 0x930568B7, 0x6948595C);
+static const Steinberg::FUID kControllerUID(0x2CA4104F, 0x6DAC4A38, 0x923DB699, 0xDF8C6B62);
+#elif COMPANION_VARIANT == 2
+static const Steinberg::FUID kProcessorUID(0xDE615785, 0xD6904068, 0xB40FAA83, 0x0D0C412B);
+static const Steinberg::FUID kControllerUID(0x2E76FE48, 0xEFAC4278, 0x90B9C65E, 0x6B3C186C);
+#else
+#error "add the class ids of the new variant here (random numbers, never reused)"
+#endif
+
+} // namespace companion

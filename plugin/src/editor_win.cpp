@@ -1,0 +1,167 @@
+// the small plug-in window (Windows only): a few lines of text that show what the host tells the plug-in, plus buttons for the test value.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <cstdio>
+#include <string>
+
+#include "public.sdk/source/common/pluginview.h"
+
+#include "controller.h"
+#include "ids.h"
+#include "log.h"
+#include "version.h"
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+namespace companion {
+namespace {
+
+constexpr UINT_PTR kTimerId = 1;
+constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203;
+constexpr int kW = 520, kH = 330;
+
+class CompanionView : public CPluginView {
+  public:
+    explicit CompanionView(CompanionController *c) : ctl_(c) {
+        ctl_->addRef();
+        ViewRect r(0, 0, kW, kH);
+        setRect(r);
+    }
+    ~CompanionView() override { ctl_->release(); }
+
+    tresult PLUGIN_API isPlatformTypeSupported(FIDString type) override { return FIDStringsEqual(type, kPlatformTypeHWND) ? kResultTrue : kResultFalse; }
+    tresult PLUGIN_API canResize() override { return kResultFalse; }
+    tresult PLUGIN_API onSize(ViewRect *r) override {
+        if (r) rect = *r;
+        return kResultOk;
+    }
+
+    void attachedToParent() override {
+        static bool registered = false;
+        if (!registered) {
+            WNDCLASSA wc{};
+            wc.lpfnWndProc = &CompanionView::wndProc;
+            wc.hInstance = GetModuleHandleA(nullptr);
+            wc.lpszClassName = "VerdandiCompanionTestView";
+            wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+            wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+            RegisterClassA(&wc);
+            registered = true;
+        }
+        HWND parent = (HWND)systemWindow;
+        hwnd_ = CreateWindowExA(0, "VerdandiCompanionTestView", "", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, kW, kH, parent, nullptr, GetModuleHandleA(nullptr), this);
+    }
+    void removedFromParent() override {
+        if (hwnd_) {
+            KillTimer(hwnd_, kTimerId);
+            DestroyWindow(hwnd_);
+            if (font_) { DeleteObject(font_); font_ = nullptr; }
+            text_ = nullptr;
+            hwnd_ = nullptr;
+        }
+    }
+
+  private:
+    static LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+        CompanionView *self = (CompanionView *)GetWindowLongPtrA(h, GWLP_USERDATA);
+        if (m == WM_NCCREATE) {
+            self = (CompanionView *)((CREATESTRUCTA *)l)->lpCreateParams;
+            SetWindowLongPtrA(h, GWLP_USERDATA, (LONG_PTR)self);
+        } else if (m == WM_CREATE && self) {
+            self->build(h);
+        } else if (m == WM_TIMER && self) {
+            self->refresh();
+            return 0;
+        } else if (m == WM_COMMAND && self && HIWORD(w) == BN_CLICKED) {
+            self->button(LOWORD(w));
+            return 0;
+        }
+        return DefWindowProcA(h, m, w, l);
+    }
+    void build(HWND h) {
+        font_ = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
+        text_ = CreateWindowExA(0, "STATIC", "starting", WS_CHILD | WS_VISIBLE, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
+        SendMessageA(text_, WM_SETFONT, (WPARAM)font_, TRUE);
+        struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}};
+        for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
+        SetTimer(h, kTimerId, 100, nullptr);
+        refresh();
+    }
+    void button(int id) {
+        int delta = id == kIdMinus ? -1 : id == kIdPlus ? 1 : id == kIdPlus10 ? 10 : 0;
+        if (!delta) return;
+        ParamValue cur = ctl_->getParamNormalized(kParamTest) * kTestValueMax;
+        int v = (int)(cur + 0.5) + delta;
+        if (v < 0) v = 0;
+        if (v > kTestValueMax) v = kTestValueMax;
+        double n = (double)v / kTestValueMax;
+        ctl_->beginEdit(kParamTest);
+        ctl_->setParamNormalized(kParamTest, n);
+        ctl_->performEdit(kParamTest, n);
+        ctl_->endEdit(kParamTest);
+        refresh();
+    }
+    static const char *midiName(uint8_t k) {
+        switch (k) {
+        case kNoteOn: return "note on ";
+        case kNoteOff: return "note off";
+        case kController: return "ctrl    ";
+        case kPolyPressure: return "pressure";
+        }
+        return "?";
+    }
+    void refresh() {
+        if (!hwnd_ && !text_) return;
+        auto si = ctl_->info();
+        char buf[2048];
+        int n = 0;
+        n += std::snprintf(buf + n, sizeof buf - n, "%s  build %s\r\n", kPluginTitle, kBuild);
+        if (!si) {
+            n += std::snprintf(buf + n, sizeof buf - n, "No audio information: the host runs the audio part of this plug-in in another process.\r\nTest value: %d\r\n", (int)(ctl_->getParamNormalized(kParamTest) * kTestValueMax + 0.5));
+        } else {
+            uint32_t mask = si->busActiveMask.load();
+            n += std::snprintf(buf + n, sizeof buf - n, "Instance %u (id %08x)   host: %s\r\n", si->instanceNo.load(), si->instanceId.load(), hostName().c_str());
+            n += std::snprintf(buf + n, sizeof buf - n, "Tempo: %.3f BPM   Time signature: %d/%d\r\n", si->tempo.load(), si->tsNum.load(), si->tsDen.load());
+            uint32_t f = si->ctxFlags.load();
+            n += std::snprintf(buf + n, sizeof buf - n, "Play state: %s%s%s\r\n", (f & ProcessContext::kPlaying) ? "PLAYING" : "stopped", (f & ProcessContext::kRecording) ? " RECORDING" : "", (f & ProcessContext::kCycleActive) ? " LOOP" : "");
+            n += std::snprintf(buf + n, sizeof buf - n, "Beat position: %.4f   Bar start: %.4f   Samples: %lld\r\n", si->ppq.load(), si->barPos.load(), (long long)si->projSamples.load());
+            n += std::snprintf(buf + n, sizeof buf - n, "Sample rate: %.0f Hz   Block: last %d, max %d (seen %d..%d)\r\n", si->sampleRate.load(), si->lastBlock.load(), si->maxBlock.load(), si->minSeen.load(), si->maxSeen.load());
+            int pm = si->processMode.load();
+            n += std::snprintf(buf + n, sizeof buf - n, "Process mode: %s   Speed: %.2fx real time%s\r\n", pm == 2 ? "OFFLINE" : pm == 1 ? "prefetch" : pm == 0 ? "realtime" : "?", si->speed.load(), si->offlineSeen.load() ? "   (OFFLINE or freeze seen)" : "");
+            std::string buses;
+            for (int b = 0; b < kBusCount; b++) buses += (mask >> b & 1) ? "1" : "0";
+            n += std::snprintf(buf + n, sizeof buf - n, "Output buses on (main first): %s   Active: %s   Blocks: %llu\r\n", buses.c_str(), si->active.load() ? "yes" : "no", (unsigned long long)si->blocks.load());
+            n += std::snprintf(buf + n, sizeof buf - n, "Test value: %d   Gain: %.1f dB   Tones: %s   Saved %u times\r\n", si->testValue.load(), si->gainDb.load(), si->tonesOn.load() ? "on" : "off", si->saveCount.load());
+            uint32_t cnt = si->midiCount.load(std::memory_order_acquire);
+            n += std::snprintf(buf + n, sizeof buf - n, "MIDI (last 6 of %u, controllers %u):\r\n", cnt, si->midiCtrlSeen.load());
+            for (uint32_t i = 0; i < 6 && i < cnt; i++) {
+                uint64_t p = si->midi[(cnt - 1 - i) % SharedInfo::kMidiKeep].load(std::memory_order_relaxed);
+                n += std::snprintf(buf + n, sizeof buf - n, "  %s ch %u  %u  %u\r\n", midiName((uint8_t)p), (unsigned)((p >> 8) & 0xff) + 1, (unsigned)((p >> 16) & 0xffff), (unsigned)((p >> 32) & 0xffff));
+            }
+        }
+        n += std::snprintf(buf + n, sizeof buf - n, "Log: %s\r\n", logPath().c_str());
+        if (n != last_ || last_text_ != buf) {
+            SetWindowTextA(text_, buf);
+            last_text_ = buf;
+            last_ = n;
+        }
+    }
+
+    CompanionController *ctl_;
+    HWND hwnd_ = nullptr, text_ = nullptr;
+    HFONT font_ = nullptr;
+    std::string last_text_;
+    int last_ = -1;
+};
+
+} // namespace
+
+IPlugView *createCompanionView(CompanionController *c) { return new CompanionView(c); }
+
+} // namespace companion
+#endif
