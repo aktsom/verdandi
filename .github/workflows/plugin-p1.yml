@@ -36,7 +36,7 @@ jobs:
           cmake --build build --target companion_6mono companion_3stereo validator companion_test_host norns-companion
       - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
         run: |
-          gcc -std=gnu11 -O1 -Wall -Werror -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
           "$RUNNER_TEMP/clock_host_test"

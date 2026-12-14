@@ -35,9 +35,17 @@ static std::string narrow(const std::wstring &w) {
 #endif
 
 std::string findRuntimeDir(std::string &why) {
+#ifdef _WIN32
+    { // the operating system's environment, not the C runtime's copy of it (this DLL has its own runtime, which saw the environment only when it was loaded)
+        wchar_t ev[1200];
+        DWORD n = GetEnvironmentVariableW(L"VERDANDI_COMPANION_DIR", ev, 1200);
+        if (n > 0 && n < 1200) return narrow(ev);
+    }
+#else
     if (const char *e = std::getenv("VERDANDI_COMPANION_DIR")) {
         if (*e) return e;
     }
+#endif
 #ifdef _WIN32
     const wchar_t *pd = _wgetenv(L"ProgramData");
     if (!pd || !*pd) {
