@@ -152,7 +152,10 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     carry_n -= n;
     memmove(carry, carry + 2 * (size_t)n, sizeof(float) * 2 * (size_t)carry_n);
     cipc_comp_push_audio(&C, outL, outR, n);
-    cipc_add(&C.sh->comp_blocks, 1);
+    if (cipc_add(&C.sh->comp_blocks, 1) == 1) { /* the first host block: from here on the plug-in shows RUNNING */
+        cipc_set_text(&C, "Verdandi is running");
+        cipc_store(&C.sh->comp_state, CIPC_ST_RUNNING);
+    }
     cipc_add(&C.sh->comp_frames, n);
 }
 
@@ -261,6 +264,8 @@ static int be_start(char *err, size_t errn) {
 #ifdef _WIN32
     SetThreadPriority(thread, THREAD_PRIORITY_TIME_CRITICAL);
 #endif
+    cipc_set_text(&C, "norns is up, the sound engine is starting");
+    cipc_store(&C.sh->comp_state, CIPC_ST_READY);
     return 0;
 }
 

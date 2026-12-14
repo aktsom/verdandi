@@ -4,6 +4,7 @@
 // Created by ezra on 11/4/18.
 //
 
+#include <cstdlib>
 #include <thread>
 #include <utility>
 
@@ -37,6 +38,9 @@ void OscInterface::init(MixerClient *m, SoftcutClient *sc) {
     quitFlag = false;
     // FIXME: should get port configs from program args or elsewhere
     port = "9999";
+    if (const char *p = getenv("VERDANDI_PORT_CRONE")) { // the plug-in companion's own port (nothing changes when it is not set)
+        if (*p) port = p;
+    }
 
     st = lo_server_thread_new(port.c_str(), handleLoError);
     addServerMethods();

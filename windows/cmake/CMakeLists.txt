@@ -123,4 +123,30 @@ target_include_directories(ws-wrapper PRIVATE ${NNG_INC})
 target_link_libraries(ws-wrapper PRIVATE ${NNG_LIB} ws2_32 mswsock advapi32 bcrypt pthread)
 target_link_options(ws-wrapper PRIVATE -municode -static-libgcc)
 
+# plugin stage P1: norns-companion.exe, the norns of the VST3 plug-in, built from the SAME sources with VERDANDI_COMPANION: no PortAudio / WASAPI / ASIO (the plug-in's host blocks are its sound card), and no
+# grid, Push 2, MIDI hardware or SHARE (guarded in the code; docs: plugin/docs/phase-p1.md). OFF by default: the standalone's build is the same with and without this block.
+option(VERDANDI_BUILD_COMPANION "also build norns-companion.exe (the plug-in's norns)" OFF)
+if(VERDANDI_BUILD_COMPANION)
+  set(COMPANION_SOURCES ${NORNS_SOURCES})
+  list(FILTER COMPANION_SOURCES EXCLUDE REGEX "audio/(audio_backend_pa|audio_asio_probe)\\.c$|audio/wasapi_loopback\\.cc$")
+  list(APPEND COMPANION_SOURCES
+    ${REPO}/matron/src/platform/windows/audio/audio_backend_pump.c
+    ${REPO}/matron/src/platform/windows/companion/companion_engine_win.c
+    ${REPO}/matron/src/clocks/clock_host.cc)
+  add_executable(norns-companion ${COMPANION_SOURCES} ${VERDANDI_UTF8_RC})
+  set_target_properties(norns-companion PROPERTIES OUTPUT_NAME "norns-companion")
+  get_target_property(_defs norns COMPILE_DEFINITIONS)
+  target_compile_definitions(norns-companion PRIVATE ${_defs} VERDANDI_COMPANION=1)
+  get_target_property(_opts norns COMPILE_OPTIONS)
+  target_compile_options(norns-companion PRIVATE ${_opts})
+  get_target_property(_inc norns INCLUDE_DIRECTORIES)
+  target_include_directories(norns-companion PRIVATE ${_inc} ${REPO}/plugin/ipc)
+  target_link_libraries(norns-companion PRIVATE
+    lua-cjson ${MONOME_LIB}
+    PkgConfig::LUA53 PkgConfig::LIBLO PkgConfig::CAIRO PkgConfig::SNDFILE PkgConfig::FREETYPE2 PkgConfig::SDL2 ${NNG_LIB}
+    ws2_32 mswsock iphlpapi advapi32 setupapi cfgmgr32 winmm ole32 shell32 dbghelp psapi pthread m)
+  target_link_options(norns-companion PRIVATE -static-libgcc -static-libstdc++ -Wl,--stack,8388608)
+  install(TARGETS norns-companion RUNTIME DESTINATION .)
+endif()
+
 install(TARGETS norns ws-wrapper RUNTIME DESTINATION .)

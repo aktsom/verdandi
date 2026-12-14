@@ -20,6 +20,7 @@
 #include "platform/windows/audio/exit_win.h"
 #ifdef VERDANDI_COMPANION
 #include "platform/windows/audio/companion_host.h"
+#include "platform/windows/companion/companion_engine_win.h"
 static int verdandi_win_exit_adapter(int code) {
     verdandi_win_exit(code);
     return 0;
@@ -126,6 +127,7 @@ int main(int argc, char **argv) {
     // plugin stage P1: started by the plug-in (norns-companion --companion <shared memory> ...). Never opens a card, a grid, Push 2 or MIDI hardware.
     vcomp_parse_args(argc, argv);
     vcomp_set_exit(verdandi_win_exit_adapter);
+    if (vcomp_is_companion() && vcomp_engine_prepare() != 0) return 3; // its own home, ports and environment (the standalone's launcher does this for Verdandi.exe)
 #endif
 #ifdef NORNS_WINDOWS
     {
@@ -138,6 +140,12 @@ int main(int argc, char **argv) {
         return 0; // VERDANDI_AUDIO_LIST=1: the device list was printed
     }
     atexit(verdandi_audio_shutdown);
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion()) {
+        vcomp_set_state(1); // CIPC_ST_STARTING: the plug-in shows "starting"
+        vcomp_engine_start(); // sclang and scsynth, in a job that ends with this process
+    }
+#endif
 #endif
 
     int exec_name_size = strlen(argv[0]);

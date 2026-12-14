@@ -26,7 +26,10 @@ Crone {
 	*initClass {
 		StartUp.add { // defer until after sclang init
 
-			croneAddr = NetAddr("127.0.0.1", 9999);
+			// the plug-in companion runs beside a standalone Verdandi: its ports come from the environment (VERDANDI_PORT_*), the usual ones when they are not set
+			var envPort = { |name, default| var v = name.getenv; if(v.notNil and: { v.asInteger > 0 }, { v.asInteger }, { default }) };
+			txPort = envPort.value("VERDANDI_PORT_MATRON", txPort);
+			croneAddr = NetAddr("127.0.0.1", envPort.value("VERDANDI_PORT_CRONE", 9999));
 			remoteAddr = NetAddr("127.0.0.1", txPort);
 
 			"SC_JACK_DEFAULT_INPUTS".setenv("");
@@ -55,6 +58,10 @@ Crone {
 			};
 		}, {
 			Server.scsynth;
+			if("VERDANDI_PORT_SCSYNTH".getenv.notNil, {
+				// the companion's own scsynth port (the standalone's scsynth keeps 57110)
+				Server.local = Server.default = Server(\local, NetAddr("127.0.0.1", "VERDANDI_PORT_SCSYNTH".getenv.asInteger), Server.local.options);
+			});
 			server = Server.local;
 			serverPort = server.addr.port;
 			// doesn't work on supernova - "invallid argument" - too big?

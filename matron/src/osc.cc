@@ -38,7 +38,9 @@ void osc_init(void) {
     DNSServiceRegister(&dnssd_ref, 0, 0, "norns", "_osc._udp", NULL, NULL, htons(lo_server_thread_get_port(st)), 0,
                        NULL, NULL, NULL);
 
-    crone_addr = lo_address_new(OSC_CRONE_HOST, OSC_CRONE_PORT);
+    // (sclang's port: 57120, or what the plug-in companion's start-up set in VERDANDI_PORT_SC)
+    const char *sc_port = getenv("VERDANDI_PORT_SC");
+    crone_addr = lo_address_new(OSC_CRONE_HOST, sc_port && *sc_port ? sc_port : OSC_CRONE_PORT);
 }
 
 void osc_deinit(void) {

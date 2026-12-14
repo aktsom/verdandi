@@ -23,8 +23,19 @@ static struct args a = {
     "/dev/fb0", // framebuffer
 };
 
+// plugin stage P1: the companion lives beside a standalone Verdandi (and beside other companions), so its ports are set from the environment (VERDANDI_PORT_*, written by the companion's start-up). Nothing
+// changes when they are not set.
+static void port_from_env(char *dst, const char *name) {
+    const char *v = getenv(name);
+    if (v && *v) snprintf(dst, ARG_BUF_SIZE, "%s", v);
+}
+
 int args_parse(int argc, char **argv) {
     int opt;
+    port_from_env(a.loc_port, "VERDANDI_PORT_MATRON");
+    port_from_env(a.ext_port, "VERDANDI_PORT_SC");
+    port_from_env(a.remote_port, "VERDANDI_PORT_REMOTE");
+    port_from_env(a.crone_port, "VERDANDI_PORT_CRONE");
     while ((opt = getopt(argc, argv, "o:e:l:c:f:h")) != -1) {
         switch (opt) {
         case 'l':
