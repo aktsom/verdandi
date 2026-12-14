@@ -99,4 +99,22 @@ S.say("after ten times keys", S.count("/monome/grid/key"), S.counter)
 S.say("off 2", tostring(_norns.share_real_set(S.by_name("fake256").serial, 0)))
 #sleep 1.5
 S.say("all off", S.devices(), S.by_name("fake128").state, S.by_name("fake256").state, (S.leds(2)))
+-- M72: the script's picture goes dark the moment SHARE is on (no key press), the other program's lights show as it sends them, and the script's picture is back the moment SHARE is off (the script does not redraw)
+S.g:all(0) S.g:led(2, 2, 15) S.g:led(3, 3, 8) S.g:led(4, 4, 4) S.g:refresh()
+#sleep 1
+S.say("m72 script leds", (S.leds(1)))
+S.say("m72 share on", tostring(_norns.share_real_set(S.by_name("fake128").serial, 1)))
+#sleep 0.5
+S.say("m72 dark at once", (S.leds(1)))
+S.clear()
+S.send(12002, "/serialosc/list", "127.0.0.1", 10111)
+#sleep 0.5
+S.ports = S.listed()
+S.send(S.ports["m1000001"], "/sys/port", 10111)
+S.send(S.ports["m1000001"], "/monome/grid/led/set", 9, 5, 1)
+#sleep 0.5
+S.say("m72 other program lights", (S.leds(1)))
+S.say("m72 share off", tostring(_norns.share_real_set(S.by_name("fake128").serial, 0)))
+#sleep 0.5
+S.say("m72 script layout back", (S.leds(1)))
 S.say("done")

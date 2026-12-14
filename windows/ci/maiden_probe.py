@@ -1052,6 +1052,28 @@ if os.environ.get("VERDANDI_PROBE") == "share" or os.environ.get("VERDANDI_PROBE
             L("_norns.share_real_set('%s', 0)" % ser2)
             time.sleep(2)
             result("m71-all-off", L("S.devices()") == "2" and leds(2) == 0 and real("fake256").split("|")[1] == "off", "all off: both grids are with norns, dark")
+            # M72: the script's picture goes dark the moment SHARE is on (no key press), the other program's lights show as it sends them, the script's picture is back the moment SHARE is off (the script does not redraw)
+            L("(function() S.g:all(0) S.g:led(2, 2, 15) S.g:led(3, 3, 8) S.g:led(4, 4, 4) S.g:refresh() return 1 end)()")
+            time.sleep(1.5)
+            n_script = leds(1)
+            r = L("_norns.share_real_set('%s', 1)" % ser1)
+            time.sleep(1.0)
+            n_dark = leds(1)
+            result("m72-dark-at-once", n_script == 3 and r == "1" and n_dark == 0, "the script lit 3 keys; SHARE on, and with no key press the grid is dark (%s lit before, %s after)" % (n_script, n_dark))
+            drain(c, 0.2)
+            c.sendto(osc("/serialosc/list", "127.0.0.1", c.getsockname()[1]), ("127.0.0.1", 12002))
+            lst = [a for p_, a in drain(c, 1.0) if p_ == "/serialosc/device"]
+            port1 = [a[2] for a in lst if a[0] == ser1]
+            if port1:
+                c.sendto(osc("/sys/port", c.getsockname()[1]), ("127.0.0.1", port1[0]))
+                c.sendto(osc("/monome/grid/led/set", 9, 5, 1), ("127.0.0.1", port1[0]))
+            time.sleep(1.5)
+            n_other = leds(1)
+            result("m72-other-lights", bool(port1) and n_other == 1, "the other program lights one key and it shows (%s lit)" % n_other)
+            r = L("_norns.share_real_set('%s', 0)" % ser1)
+            time.sleep(1.5)
+            n_back = leds(1)
+            result("m72-layout-back", r == "0" and n_back == 3, "SHARE off: the script's 3 keys are lit again at once, without a redraw by the script (%s lit)" % n_back)
             c.close()
         except Exception as e:
             result("m71-error", False, "%s" % e)

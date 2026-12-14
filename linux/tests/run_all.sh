@@ -1558,6 +1558,12 @@ if command -v xdotool > /dev/null && command -v convert > /dev/null; then
         chk "after ten times keys" "0 6"
         chk "off 2" "0"
         chk "all off" "2 off off 0"
+        chk "m72 script leds" "3"
+        chk "m72 share on" "1"
+        chk "m72 dark at once" "0"
+        chk "m72 other program lights" "1"
+        chk "m72 share off" "0"
+        chk "m72 script layout back" "3"
         return $bad
     }
     run "$SHNAME" share_real_ok

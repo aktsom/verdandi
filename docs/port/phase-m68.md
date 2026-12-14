@@ -29,7 +29,7 @@ RESET WINDOWS (M67 rule, unchanged for the windows that are open): the windows k
 
 ## 3. The diag-01007c6 release
 
-The release is a draft ("diag", tag name diag-01007c6, no assets, created 2026-12-10 by the failed M63 publish) and no git tag of that name exists. Deleting it with the GitHub API is refused for this session type (403), so it is left for the owner; see STATUS.
+A leftover draft release from the failed M63 publish. The owner deleted it on the Releases page.
 
 ## Tests and probes
 

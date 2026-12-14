@@ -1,3 +1,9 @@
+## M72: SHARE on clears the grid, SHARE off redraws it (owner, by hand)
+- **Windows, 128 (COM6)**: start a script that lights keys (for example a script with a grid page). SYSTEM > PORTS > `SHARE 128 COM6` K3: the grid goes dark at once, with no key press. In the other program (Max for Live or a serialosc client) light a key: it shows as sent. Press `SHARE 128 COM6` again: the script's lights come back at once (a short blink is fine).
+- **Windows, 256 (COM4)**: the same with `SHARE 256 COM4`, then both grids shared at once: each one dark at once, each with its own lights.
+- **Linux laptop, one 128**: the same steps with serialosc stopped. (On Linux the redraw after SHARE off already worked; check that it is at once and that SHARE on is now dark at once too.)
+- Not checked by eye: how long the blink is, and that the dark is real on the grid (the tests read what norns writes to a fake grid).
+
 ## M71: SHARE for every real grid (owner, by hand, Windows with the 128 on COM6 and the 256 on COM4; Linux laptop with one 128)
 - **Windows, one grid**: plug in the 128 and the 256, start Verdandi, SYSTEM > PORTS. GRID section: `SHARE GRID`, `SHARE 128 COM6`, `SHARE 256 COM4`, all `off` (also after a restart: nothing is remembered). Press K3 on `SHARE 128 COM6`: `on`; the 128 goes dark; in DEVICES > GRID its slot reads `<name> (shared)` and it is not in the list to choose from; the 256 still works in its slot.
 - **Windows, other program**: with Max for Live (or any serialosc client; serialosc itself must be off), refresh its device list: the 128 is there with its own name and id, the 256 is not (not shared yet). Press keys: Max gets them; the LEDs you draw in Max show on the grid. Press K3 on `SHARE 256 COM4`: both are shared, each its own device. Turn `SHARE 128 COM6` off: the 128 is back in Verdandi (its old slot), dark at first, and Max loses it; the 256 still goes to Max.
@@ -23,7 +29,6 @@
 - Levels 12 to 15 on the virtual grid and arc are as they were in M66 again (the steps read as steps). The unlit grid key is still light and milky on a dark GRID plate.
 - Make the grid window and the arc window a size you like (drag an edge). Close each with its button on the norns box and open it again: same size. Restart the program: same size. Change the key count (64/128/256) and press ROT: the window changes shape but keeps your scale (a very large one is kept on the screen). RESET WINDOWS: the windows keep their size, only the corners go back; close and open: still your size.
 - **Not tested on real hardware: a real drag of a window edge** (the tests make the size change with the X server's own size event and with a test hook) **and the second-monitor case**: a window with a remembered size on a second monitor that is gone or has another resolution (the size is kept on the screen it opens on); RESET WINDOWS with a window on the second monitor.
-- Not done by Claude: delete the draft release `diag-01007c6` ("diag", no assets) from the GitHub Releases page (the API refuses it for the session).
 
 
 ## M67: the unlit grid key, the top levels, RESET WINDOWS (owner, by hand, Windows and Linux)

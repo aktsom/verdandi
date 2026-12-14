@@ -850,7 +850,7 @@ run_sharereal_probe() {
 chk_sharereal() {
     local bad=0 out="$M0_OUT/sharereal" p
     cat "$out/probe.txt" 2> /dev/null
-    for p in m71-up m71-lib m71-two-real-grids m71-off-at-start m71-serials-differ m71-script-keys-before m71-blocked m71-blocked-row m71-blocked-still-script m71-two-shared m71-removed m71-slot-kept m71-on-row m71-list m71-leds m71-keys-to-other m71-keys-not-to-script m71-given-back m71-leds-cleared m71-keys-after-back m71-unplug m71-replug m71-led-after-replug m71-keys-after-replug m71-ten-times m71-after-ten m71-all-off; do
+    for p in m71-up m71-lib m71-two-real-grids m71-off-at-start m71-serials-differ m71-script-keys-before m71-blocked m71-blocked-row m71-blocked-still-script m71-two-shared m71-removed m71-slot-kept m71-on-row m71-list m71-leds m71-keys-to-other m71-keys-not-to-script m71-given-back m71-leds-cleared m71-keys-after-back m71-unplug m71-replug m71-led-after-replug m71-keys-after-replug m71-ten-times m71-after-ten m71-all-off m72-dark-at-once m72-other-lights m72-layout-back; do
         has "$out/probe.txt" "PROBE $p ok" "the real-grid share check '$p'" || bad=1
     done
     return "$bad"

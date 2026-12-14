@@ -414,6 +414,9 @@ static void share_push(struct dev_monome *md, int force_intensity) {
             monome_led_level_map(md->m, bx, by, block);
         }
     }
+#ifdef NORNS_WINDOWS
+    monome_platform_flush(md->m); // M72: out of the computer now, not at the next write
+#endif
 }
 
 int dev_monome_share_begin(struct dev_monome *md, int slot) {
@@ -432,6 +435,11 @@ int dev_monome_share_begin(struct dev_monome *md, int slot) {
     md->share_slot = slot;
     md->shadow_intensity = -1;
     md->shared = 1;
+    // M72: the script's picture goes out at once (no key press needed); the other program's lights appear as it sends them
+    monome_led_all(md->m, 0);
+#ifdef NORNS_WINDOWS
+    monome_platform_flush(md->m);
+#endif
     pthread_mutex_unlock(&md->io);
     return 1;
 }
@@ -448,10 +456,16 @@ void dev_monome_share_end(struct dev_monome *md) {
         monome_led_all(md->m, 0); // what the other program drew does not stay
         monome_led_intensity(md->m, 15);
         monome_set_rotation(md->m, (monome_rotate_t)md->saved_rotation);
-        memset(md->data, 0, sizeof(md->data));
+        // M72: the script's layout (still in data) is drawn again at once, not at the script's next redraw
         for (int q = 0; q < 4; q++) {
             md->dirty[q] = true;
         }
+        if (!g_frozen) {
+            refresh_raw(md);
+        }
+#ifdef NORNS_WINDOWS
+        monome_platform_flush(md->m);
+#endif
     }
     pthread_mutex_unlock(&md->io);
     free(p);

@@ -1,3 +1,9 @@
+---
+## M72: clear on SHARE on, redraw on SHARE off (no gate; the owner's request was precise)
+- **The script's layout is kept while a grid is shared** (it stays in the device's buffer; the script cannot draw on a shared grid because the device is gone from Lua), so SHARE off can redraw it at once. The old code zeroed it and waited for the script's next redraw.
+- **Windows flushes the port after these writes** (`monome_platform_flush`, the call that already existed for closing a port). One flush per batch of the other program's LEDs. Reversible: three lines.
+- One code path for Windows and Linux (`VGRID_SHARE`); the flush is the only `NORNS_WINDOWS` line.
+
 ## M71: SHARE for every real grid (no gate; the owner's requests were precise)
 - **A shared grid stays open in Verdandi** (one handle to the serial port, so nothing else can take it) and is only taken away from scripts: Lua gets the normal remove event and, at SHARE off, the add event. The alternative (close the device and reopen it at SHARE off) would let another program grab the port in between and would lose the slot logic that already works for plug-in and removal.
 - **Raw, unrotated**: rotation is set to 0 while shared and restored after, as serialosc passes a grid on; the picture is a 16 x 16 shadow written block by block, so any size (64, 128, 256) works.
@@ -26,7 +32,6 @@
 - **RESET WINDOWS** removes `x` and `y` and keeps the size in the file (the file goes only when no size is saved). The windows that are open keep their current size as in M67. This is the owner's wording ("clears the positions only").
 - **Clamp**: the screen the window opens on (the one with the saved or automatic corner); the whole window, title bar included, inside its usable area, the shape kept; never under a third of the units (the window's minimum).
 - **The M67 top levels are removed, not set to zero**: no constants for them are left because nothing else needs them (`GRID_UNLIT_TINT` is the unlit key's; `VF_CORE_FROM` and `VF_CORE_MAX` are M66's own).
-- **The release `diag-01007c6`**: deleting it needs the GitHub API, which is refused for this session type. Left for the owner (a draft, no assets, no tag; Releases page > Drafts). Not worked around.
 
 
 ## M67: RESET WINDOWS and "the size" (answered by the owner; no gate left)
