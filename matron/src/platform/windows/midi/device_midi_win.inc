@@ -30,6 +30,11 @@ int dev_midi_node_present(const char *path) {
     return path != NULL && vmidi_monitor_present(path);
 }
 
+#ifdef VERDANDI_COMPANION
+#include "../audio/companion_host.h"
+static void vcomp_midi_to_port(const uint8_t *bytes, int len, void *user) { vmidi_port_push((vmidi_port *)user, bytes, (size_t)len); }
+#endif
+
 int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
     struct dev_midi *midi = (struct dev_midi *)self;
     struct dev_common *base = (struct dev_common *)self;
@@ -55,6 +60,16 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
     }
     char note[200] = "";
     vmidi_port *p;
+#ifdef VERDANDI_COMPANION
+    if (f.extra && strncmp(base->path, "host:", 5) == 0) {
+        // plugin stage P1: the host's MIDI. the pump pushes the bytes of every event into this port (same path as the OSC input: clock bytes do not come, notes and controllers do)
+        p = vmidi_port_new_push(&WIN_HOOKS, (const volatile uint8_t *)&midi->clock_enabled);
+        if (p == NULL) return -1;
+        vmidi_port_ref(p);
+        vcomp_set_midi_callback(vcomp_midi_to_port, p);
+        midi->win_osc = false;
+    } else
+#endif
     if (f.extra) {
         p = vmidi_port_new_push(&WIN_HOOKS, (const volatile uint8_t *)&midi->clock_enabled);
         if (p == NULL || vmidi_osc_start(p, vmidi_win_osc_port(), note, sizeof note) != 0) {
@@ -102,6 +117,9 @@ void dev_midi_deinit(void *self) {
     if (midi->win_osc) {
         vmidi_osc_stop();
     }
+#ifdef VERDANDI_COMPANION
+    if (midi->win_port != NULL && strncmp(((struct dev_common *)self)->path, "host:", 5) == 0) vcomp_set_midi_callback(NULL, NULL);
+#endif
     if (midi->win_port != NULL) {
         vmidi_win_port_closed(midi->win_port);
         vmidi_port_close((vmidi_port *)midi->win_port);

@@ -2,6 +2,7 @@
 #include "midi_win.h"
 
 #include <pthread.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,9 @@
 #include "midi_monitor.h"
 #include "midi_winmm.h"
 #include "osc_in.h"
+#ifdef VERDANDI_COMPANION
+#include "../audio/companion_host.h"
+#endif
 
 static int OSC_PORT = 9201;
 
@@ -94,7 +98,27 @@ static void poke_all(void) {
     vgrid_win_poke();
 }
 
+#ifdef VERDANDI_COMPANION
+// plugin stage P1: norns-companion opens no MIDI hardware. The only device is "Verdandi host": the notes and controllers of the DAW's track, which the pump hands over (device_midi_win.inc).
+static int none_list(int, char[][64], int) { return 0; }
+static void *none_open_in(int, vmidi_rx_fn, void *, char *err, size_t errn, int *busy) { snprintf(err, errn, "no MIDI hardware in the plug-in companion"); *busy = 0; return NULL; }
+static void none_close(void *) {}
+static void *none_open_out(int, char *err, size_t errn, int *busy) { snprintf(err, errn, "no MIDI hardware in the plug-in companion"); *busy = 0; return NULL; }
+static int none_send(void *, const uint8_t *, size_t) { return -1; }
+static double none_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3; }
+static const vmidi_backend COMPANION_BACKEND = {"plug-in companion", none_list, none_open_in, none_close, none_open_out, none_send, none_close, none_now};
+#endif
+
 void vmidi_win_monitor_init(void) {
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion()) {
+        static vmidi_sink csink = {sink_add, sink_remove, sink_listed};
+        vmidi_monitor_init(&COMPANION_BACKEND, &csink, NULL);
+        vmidi_monitor_set_extra("host:plugin", "Verdandi host");
+        fprintf(stderr, "midi: plug-in companion: no MIDI hardware is opened; the device 'Verdandi host' carries the host's notes and controllers\n");
+        return;
+    }
+#endif
     bool found;
     std::string ig = conf_value("midi_ignore", &found);
     const char *env = getenv("VERDANDI_MIDI_IGNORE");
@@ -117,6 +141,12 @@ void vmidi_win_monitor_init(void) {
 }
 
 void vmidi_win_monitor_deinit(void) {
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion()) {
+        vmidi_monitor_stop();
+        return;
+    }
+#endif
     LOG_RUN = false;
     vmidi_monitor_stop();
     vmidi_winmm_watch_stop();
@@ -127,6 +157,12 @@ void vmidi_win_monitor_deinit(void) {
 
 // nothing is added before the scan (as on the other platforms): the scan starts the thread that looks again
 void vmidi_win_monitor_start(void) {
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion()) {
+        vmidi_monitor_start();
+        return;
+    }
+#endif
     if (STARTED) return;
     STARTED = true;
     LOG_RUN = true;

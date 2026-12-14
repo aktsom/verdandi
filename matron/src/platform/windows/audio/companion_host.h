@@ -53,6 +53,12 @@ void vcomp_get_host_state(vcomp_host_state *out);
 typedef void (*vcomp_midi_fn)(const uint8_t *bytes, int len, void *user);
 void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user);
 
+/* called by the pump for every host block, before the audio runs (the clock source uses it) */
+typedef void (*vcomp_block_fn)(const vcomp_host_state *hs, void *user);
+void vcomp_set_block_callback(vcomp_block_fn fn, void *user);
+/* what the pump calls when the plug-in stops it or is gone (the companion's own exit) */
+void vcomp_set_exit(int (*fn)(int));
+
 /* the pump runs in the card's place: the callback is the one crone runs (vaud_callback) */
 struct vaud_backend_s;
 

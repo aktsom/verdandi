@@ -12,8 +12,23 @@
 #include <windows.h>
 #endif
 
+#ifdef VERDANDI_COMPANION
+/* plugin stage P1: norns-companion has no sound card. The "card" is the pump backend (audio_backend_pump.c): the plug-in's host blocks. PortAudio, WASAPI and ASIO are not linked at all. */
+#include "companion_host.h"
+extern const vaud_backend vaud_backend_pump;
+#define VAUD_BACKEND vaud_backend_pump
+static void vaud_backend_pa_describe(char *out, size_t n) { vaud_backend_pump.describe(out, n); }
+void vaud_backend_pa_asio_status(char *note, size_t n, int *flavour, int *registered, int *usable) {
+    snprintf(note, n, "%s", "no ASIO in the plug-in companion");
+    *flavour = 0;
+    *registered = 0;
+    *usable = 0;
+}
+#else
 extern const vaud_backend vaud_backend_portaudio;
 extern void vaud_backend_pa_describe(char *out, size_t n);
+#define VAUD_BACKEND vaud_backend_portaudio
+#endif
 
 static vaud_config CFG;
 
@@ -23,22 +38,33 @@ int verdandi_audio_boot(void) {
     fprintf(stderr, "audio: %s\n", desc);
     const char *home = getenv("HOME");
     vaud_config_load(&CFG, home);
+#ifdef VERDANDI_COMPANION
+    /* the host's rate, the pump as the only device, no input, the engine block as usual: whatever audio.conf says about cards does not apply here */
+    CFG.output[0] = 0;
+    snprintf(CFG.output, sizeof CFG.output, "pump:host");
+    CFG.input[0] = 0;
+    CFG.rate = vcomp_rate();
+    CFG.buffer = 0;
+    CFG.exclusive = 0;
+    CFG.force_null = 0;
+    vaud_config_check(&CFG);
+#endif
     const char *list = getenv("VERDANDI_AUDIO_LIST");
     if (list && list[0] == '1') {
         char text[16384];
-        int n = vaud_list_text(&vaud_backend_portaudio, text, sizeof text);
+        int n = vaud_list_text(&VAUD_BACKEND, text, sizeof text);
         printf("%d devices\n%s", n, text);
         fflush(stdout);
         return 1;
     }
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(VERDANDI_COMPANION)
     /* the process that runs the sound card's callback gets a priority class above the normal one (its callback thread is also registered with MMCSS as "Pro Audio" by the backend) */
     if (SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS)) {
         fprintf(stderr, "audio: norns.exe runs at the above-normal priority class\n");
     }
 #endif
     vaud_state st;
-    vaud_start(&vaud_backend_portaudio, &CFG, getenv("VERDANDI_BRIDGE"), &st);
+    vaud_start(&VAUD_BACKEND, &CFG, getenv("VERDANDI_BRIDGE"), &st);
     /* audio.conf.failed: the AUDIO page says "failed: back to default" while it exists (the same file the macOS launcher leaves) */
     if (home && *home) {
         char failed[1100], conf[1100];
@@ -66,7 +92,7 @@ int verdandi_audio_boot(void) {
 
 void verdandi_audio_shutdown(void) { vaud_stop(); }
 
-int verdandi_audio_devices_text(char *out, size_t n) { return vaud_list_text(&vaud_backend_portaudio, out, n); }
+int verdandi_audio_devices_text(char *out, size_t n) { return vaud_list_text(&VAUD_BACKEND, out, n); }
 
 int verdandi_audio_input(int mic_on, int sys_on) { return vaud_input_set(mic_on, sys_on); }
 

@@ -4168,6 +4168,12 @@ int _share_set(lua_State *l) {
     int kind = (int)luaL_checkinteger(l, 1);
     // (a number is on when it is not 0: lua_toboolean would take 0 for true. found by the CI probe of windows-m1 47941130403)
     int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
+#ifdef VERDANDI_COMPANION
+    if (on) { // plugin stage P1: the companion never starts the SHARE service (UDP 12002 belongs to the standalone)
+        lua_pushinteger(l, -1);
+        return 1;
+    }
+#endif
     if (kind < 0 || kind >= OSC_FRONT_KINDS) {
         lua_pushinteger(l, 0);
         return 1;
@@ -4199,6 +4205,12 @@ int _share_status(lua_State *l) {
 int _share_real_set(lua_State *l) {
     const char *serial = luaL_checkstring(l, 1);
     int on = lua_type(l, 2) == LUA_TNUMBER ? lua_tointeger(l, 2) != 0 : lua_toboolean(l, 2);
+#ifdef VERDANDI_COMPANION
+    if (on) { // plugin stage P1: no SHARE in the companion
+        lua_pushinteger(l, -1);
+        return 1;
+    }
+#endif
     osc_front_win_init();
     lua_pushinteger(l, dev_list_share_real(serial, on));
     return 1;

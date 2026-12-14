@@ -20,8 +20,24 @@
 static clock_source_t clock_source;
 static bool clock_source_initialized = false;
 
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/audio/companion_host.h"
+static void host_block(const vcomp_host_state *hs, void *user) {
+    (void)user;
+    clock_host_feed(hs->tempo, hs->ppq, hs->flags);
+}
+#endif
+
 void clock_init() {
     clock_set_source(CLOCK_SOURCE_INTERNAL);
+#ifdef VERDANDI_COMPANION
+    // plugin stage P1: the companion follows the host's tempo and transport from the first block on (a script can still choose another source)
+    if (vcomp_is_companion()) {
+        clock_host_init();
+        vcomp_set_block_callback(host_block, NULL);
+        clock_set_source(CLOCK_SOURCE_HOST);
+    }
+#endif
 }
 
 void clock_reference_init(clock_reference_t *reference) {

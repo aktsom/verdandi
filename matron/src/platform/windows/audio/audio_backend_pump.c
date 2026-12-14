@@ -79,6 +79,13 @@ void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user) {
     __atomic_store_n(&midi_fn, fn, __ATOMIC_RELEASE);
 }
 
+static vcomp_block_fn block_fn;
+static void *block_user;
+void vcomp_set_block_callback(vcomp_block_fn fn, void *user) {
+    block_user = user;
+    __atomic_store_n(&block_fn, fn, __ATOMIC_RELEASE);
+}
+
 void vcomp_set_state(int state) {
     if (mapped) cipc_store(&C.sh->comp_state, (uint64_t)state);
 }
@@ -125,6 +132,8 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     hs.block_no = d->block_no;
     hs.blocks = cipc_load(&C.sh->comp_blocks) + 1;
     hs_write(&hs);
+    vcomp_block_fn bf = __atomic_load_n(&block_fn, __ATOMIC_ACQUIRE);
+    if (bf) bf(&hs, block_user);
     C.sh->obs_tempo = d->tempo;
     C.sh->obs_ppq = d->ppq;
     cipc_store(&C.sh->obs_flags, d->flags);
@@ -191,7 +200,7 @@ static void *pump_main(void *p) {
 }
 #endif
 
-/* the function the pump calls when the plug-in says stop (or is gone): the companion's main sets it to its own exit (verdandi_win_exit on Windows) */
+/* the companion's main sets it to its own exit (verdandi_win_exit on Windows) */
 void vcomp_set_exit(int (*fn)(int)) { exit_fn = fn; }
 
 /* ---- the backend ---- */

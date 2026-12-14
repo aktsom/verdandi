@@ -18,6 +18,13 @@
 #ifdef NORNS_WINDOWS
 #include "platform/windows/audio/audio_win.h"
 #include "platform/windows/audio/exit_win.h"
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/audio/companion_host.h"
+static int verdandi_win_exit_adapter(int code) {
+    verdandi_win_exit(code);
+    return 0;
+}
+#endif
 #endif
 #include "matron_main.h"
 #include "platform/common/desktop_platform.h"
@@ -115,6 +122,11 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+#ifdef VERDANDI_COMPANION
+    // plugin stage P1: started by the plug-in (norns-companion --companion <shared memory> ...). Never opens a card, a grid, Push 2 or MIDI hardware.
+    vcomp_parse_args(argc, argv);
+    vcomp_set_exit(verdandi_win_exit_adapter);
+#endif
 #ifdef NORNS_WINDOWS
     {
         // the first line of norns.log: which build runs (the launcher read BUILD.txt)

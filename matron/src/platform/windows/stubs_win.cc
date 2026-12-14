@@ -89,12 +89,18 @@ void guid_to_string(uint16_t *guid, char *guidstr) {
 }
 
 /* ---- device_midi.cc and the device monitor: the MIDI devices are platform/windows/midi (WinMM); the computer keyboard is the HID device of the window ---- */
+#ifdef VERDANDI_COMPANION
+#include "audio/companion_host.h"
+#define COMPANION_NO_GRID (vcomp_is_companion()) /* plugin stage P1: the companion opens no grid, no Push 2, no MIDI hardware */
+#else
+#define COMPANION_NO_GRID 0
+#endif
 void dev_monitor_init(void) {
     vmidi_win_monitor_init();
-    vgrid_win_monitor_init();
+    if (!COMPANION_NO_GRID) vgrid_win_monitor_init();
 }
 void dev_monitor_deinit(void) {
-    vgrid_win_monitor_deinit();
+    if (!COMPANION_NO_GRID) vgrid_win_monitor_deinit();
     vmidi_win_monitor_deinit();
 }
 int dev_monitor_scan(void) {
@@ -102,7 +108,7 @@ int dev_monitor_scan(void) {
     dev_list_add(DEV_TYPE_HID, LINUX_SDL_KEYBOARD_PATH, strdup("keyboard"), NULL);
     // the MIDI devices: the first scan and the thread that looks again
     vmidi_win_monitor_start();
-    vgrid_win_monitor_start();
+    if (!COMPANION_NO_GRID) vgrid_win_monitor_start();
     return 0;
 }
 
