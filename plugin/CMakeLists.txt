@@ -16,7 +16,7 @@ if(NOT VST3_SDK_ROOT OR NOT EXISTS "${VST3_SDK_ROOT}/CMakeLists.txt")
   message(FATAL_ERROR "set -DVST3_SDK_ROOT=<vst3sdk checkout> (see plugin/ci/fetch-sdk.sh)")
 endif()
 
-project(VerdandiCompanionTest VERSION 0.1.0 LANGUAGES C CXX)
+project(VerdandiCompanionTest VERSION 0.2.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 

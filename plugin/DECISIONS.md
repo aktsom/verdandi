@@ -16,3 +16,42 @@ default is changed (`COMPANION_AUX_DEFAULT_ACTIVE`, one line).
 ## Open for the next stage (owner to decide after the Ableton tests)
 - How the plug-in will find and start Verdandi in companion mode (installed path, one instance at a time).
 - How audio crosses between the two programs (shared memory ring versus UDP/loopback, latency and what Live's Freeze does with it).
+
+# Stage P1
+
+## D-P1-1 The runtime lives in a folder of its own, found through runtime.txt
+`install.cmd` copies the runtime (norns-companion.exe, SuperCollider, lua, sc, DLLs: a COPY of the standalone's files without launcher, maiden and norns.exe) to
+`%ProgramData%\Verdandi Companion Test\runtime` and writes `runtime.txt` next to it. The plug-in reads that file (or the environment variable `VERDANDI_COMPANION_DIR`).
+Reason: the standalone's launcher ends stale `norns.exe`, `sclang.exe` and `scsynth.exe` of its OWN program folder only (read in `windows/launcher/verdandi.c`, `kill_stale_programs`), so a runtime
+in another folder is never touched by it, and the standalone may run at the same time. Cost: about 100 MB more on disk and in the zip. Reversible: one path.
+
+## D-P1-2 Latency: the plug-in primes its audio FIFO and reports it
+The FIFO between Verdandi and the plug-in starts with P = clamp(2 x the host's largest block, 512, 2048) frames of silence; `getLatencySamples()` says P. Ableton then compensates, so the sound
+lines up with other tracks (the host-block-to-engine delay of Verdandi itself, one or two engine blocks of 256 frames, is shown in the window and NOT added: open question Q2 below).
+A shorter prime means fewer samples of delay and more risk of dropouts on a busy PC; the number is one constant (`kPrimeMin/kPrimeMax` in `link.cpp`).
+
+## D-P1-3 Test tones are OFF by default
+The P0 tones are a switch in the window and a parameter ("Test tones"), off by default, so that a loaded plug-in is silent unless Verdandi sounds. State version 2 stores it; version 1 states load with tones off.
+
+## D-P1-4 MIDI that comes while Verdandi starts is dropped and counted
+Starting takes up to a minute (SuperCollider boots). Notes during that time are not queued (a flood of old notes would play when it is ready); the window shows the count.
+
+## D-P1-5 Ports per instance
+`VERDANDI_PORT_BASE = 20000 + 16 x instance`: matron B, sclang B+1, crone B+2, user OSC B+3, scsynth B+4, MIDI B+5. The standalone's fixed ports (10111, 9999, 57120, 57110, 8888) are
+the defaults and do not change when the environment variables `VERDANDI_PORT_*` are not set (they are set only by norns-companion.exe).
+
+## D-P1-6 The companion has no launcher
+A new start-up in `matron/src/platform/windows/companion/companion_engine_win.c` does what the launcher does for the standalone (home, sclang configuration, environment, sclang in a job object).
+The launcher has a one-per-session mutex and a "bring the running copy forward" routine that would end a companion start; it is not changed. Not done in P1: the plug-in-pack healing, the
+extension seeding, maiden, ws-wrapper. The companion's home is `%USERPROFILE%\Verdandi\companion\instance-N\home`; `dust\code`, `dust\audio` and `extensions` are junctions to the standalone's (so scripts and engines are shared), `dust\data` is its own.
+
+## D-P1-7 norns-companion.exe still links WinMM
+The MIDI layer of the shared sources uses WinMM. The companion never opens a MIDI port (the monitor is given an empty backend and one device, "Verdandi host"), grids and the SHARE service are not started
+(guarded with `VERDANDI_COMPANION`). PortAudio, ASIO and the WASAPI loopback are not linked at all (the build script checks the imports and the strings).
+
+## Open questions for the owner (P1)
+- Q1: Is the delay of one prime (about 40 ms at 48 kHz for a 512 block) acceptable, or should the plug-in prefer a smaller prime and risk dropouts on this PC?
+- Q2: Should the engine's own delay (Verdandi's blocks, shown in the window) be added to the reported latency so that playing a note and hearing it line up exactly in a recording?
+- Q3: Should notes during the start-up minute be played when ready instead of dropped?
+- Q4: The companion shows its own norns window (as the standalone does). Is a separate window per instance what you want, or should it be hidden until the plug-in's "Show" button?
+- Q5: One shared dust (junctions) or a separate dust per instance?

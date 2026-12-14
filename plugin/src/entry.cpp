@@ -17,9 +17,9 @@ using namespace Steinberg::Vst;
 BEGIN_FACTORY_DEF("Verdandi project", "", "")
 
 DEF_CLASS2(INLINE_UID_FROM_FUID(companion::kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass, COMPANION_PLUGIN_NAME, 0, PlugType::kInstrumentSynth,
-           "0.1.0", kVstVersionString, companion::CompanionProcessor::createInstance)
+           "0.2.0", kVstVersionString, companion::CompanionProcessor::createInstance)
 
 DEF_CLASS2(INLINE_UID_FROM_FUID(companion::kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass, COMPANION_PLUGIN_NAME " Controller", 0, "",
-           "0.1.0", kVstVersionString, companion::CompanionController::createInstance)
+           "0.2.0", kVstVersionString, companion::CompanionController::createInstance)
 
 END_FACTORY

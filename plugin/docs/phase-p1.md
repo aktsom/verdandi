@@ -125,8 +125,7 @@ load. That is the place for the script state later (design only).
 - **R2 sclang/scsynth on other ports** has never been run here. The SC code has `Crone.txPort` and `croneAddr` fixed in the class (`Crone.sc:14,29`) and
   scsynth's port comes from `Server.local`. I make them read the environment with today's values as defaults. If SuperCollider's own `-u` for the
   language port or the server port does not behave as expected on Windows, the CI smoke test shows it; I will not claim it works before that run is green.
-- **R3 The standalone's launcher** (`verdandi.c`) kills "stale programs" at start by name (read: `kill_stale_programs`, called each round). If it matches by image name it would end the companion's `sclang.exe`/`scsynth.exe`. I
-  have to read it and, if so, name the companion's programs differently (`norns-companion.exe`, and sclang/scsynth copies `sclang-companion.exe` / `scsynth-companion.exe`, which costs disk space) — **a decision for the owner if it turns out to be needed**; it is recorded in DECISIONS.md.
+- **R3 The standalone's launcher: resolved by reading it.** `kill_stale_programs` ends only `norns.exe`, `sclang.exe`, `scsynth.exe`, `ws-wrapper.exe`, `maiden.exe` whose image path starts with the standalone's OWN program folder. The companion's runtime is in another folder, so it is never touched, and no renamed copies of sclang/scsynth are needed. The launcher also keeps a one-per-session mutex, so the companion does not use the launcher at all (D-P1-6).
 - **R4 Security software and Windows Firewall**: the companion listens on loopback UDP (not reachable from outside). Expected: no prompt (the standalone does the same).
 - **R5 Live's plug-in window and keyboard**: the companion keeps its own norns window (not embedded), so the keyboard goes to it directly (as the feasibility note recommends). The plug-in window has "Show Verdandi" to raise it.
 - **Q1** Where does the companion's window come from for a plug-in that was loaded on a project with several instances? Each has its own window titled "Verdandi (instance n)". OK for P1.
@@ -137,3 +136,13 @@ load. That is the place for the script state later (design only).
 
 ## 12. Third-party code
 No new dependency in the plug-in. norns-companion.exe uses what norns.exe uses, minus PortAudio.
+
+
+## What was built (differences from the plan above)
+- The plug-in starts `norns-companion.exe` directly. It is the norns of the standalone built with `VERDANDI_COMPANION` (CMake option `VERDANDI_BUILD_COMPANION`, OFF by default): matron + crone + softcut in one process; it starts sclang (and so scsynth) itself in a job object that ends with it. There is no launcher, no maiden, no ws-wrapper in the runtime.
+- The "pump" is a `vaud_backend` (`audio_backend_pump.c`): crone's callback runs in engine blocks of 256 frames; a host block of any size is cut from them. State changes: STARTING (companion started), READY (pump running, SuperCollider still booting), RUNNING (first host block served), FAILED, STOPPED.
+- Clock: `clock_host.cc` keeps a reference (beat, tempo) like the MIDI source; it re-sets it only when the host's beat differs by more than 4 ms from the extrapolation, on a tempo change, on a locate/loop (`CIPC_F_JUMP`, with a re-schedule of the sync events) and on start (beat 0: start; any other: continue). Stop sends a stop event; the clock runs on at the last tempo.
+- MIDI: the host's note, controller, pressure, program and pitch bend events are pushed as raw bytes into a push port named "Verdandi host" (the device of the OSC input path); clock bytes are not sent (the host clock is its own source).
+- Ports: `--port-base` sets `VERDANDI_PORT_*` in the companion's environment; matron (args.cc, osc.cc), crone (OscInterface.cpp) and sc/core/Crone.sc read them and keep the old values when they are absent.
+- Window (Win32 text window of the plug-in): companion state and reason, offline warning, latency, engine delay, underruns, dropped blocks, restarts, MIDI counters and what Verdandi sees (tempo, beat, jumps), a button for the test tones.
+- Verification layers and what each proves are in STATUS.md. The sound content of Verdandi inside Live is only verifiable by ear in Ableton.
