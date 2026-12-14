@@ -1,0 +1,62 @@
+/*
+ * companion_host.h (plugin stage P1): what the plug-in hands to a norns that runs as the companion (norns-companion.exe, build flag VERDANDI_COMPANION).
+ * The plug-in's host blocks arrive through named shared memory (plugin/ipc/companion_ipc.h) in the pump thread of audio_backend_pump.c, which runs crone's callback once per host block
+ * (it takes the place of the sound card's callback; norns never opens a card in this build). Everything the host also says (tempo, beat position, play state, MIDI) is kept here for the
+ * clock source (clock_host.cc) and the MIDI hand-over (midi_win.cc). Nothing in this file is compiled into the standalone build.
+ */
+#ifndef VERDANDI_COMPANION_HOST_H
+#define VERDANDI_COMPANION_HOST_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define VCOMP_F_PLAYING 1u
+#define VCOMP_F_LOOPING 2u
+#define VCOMP_F_JUMP 4u /* the host moved the play position (locate, loop) since the last block */
+#define VCOMP_F_TEMPO 8u
+#define VCOMP_F_POS 16u
+#define VCOMP_F_RECORDING 32u
+
+typedef struct {
+    double tempo;          /* BPM, 0 = not known */
+    double ppq;            /* quarter notes at the START of the last block */
+    uint32_t flags;        /* VCOMP_F_* */
+    uint64_t host_time_us; /* the plug-in's clock when the block started (the same clock as cipc_now_us) */
+    uint32_t frames;       /* the size of that block */
+    uint32_t rate;
+    uint64_t blocks;       /* host blocks seen since the start */
+    uint64_t block_no;     /* the plug-in's own counter of the last block (gaps = blocks the plug-in dropped) */
+} vcomp_host_state;
+
+/* the companion's settings from its command line (--companion <shm> --rate .. --max-block .. --instance .. --id .. --plugin-pid ..). returns 0 = ok */
+int vcomp_parse_args(int argc, char **argv);
+int vcomp_is_companion(void);
+const char *vcomp_shm_name(void);
+unsigned vcomp_rate(void);
+unsigned vcomp_instance(void);
+unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
+
+/* status the supervisor in the plug-in shows */
+void vcomp_set_state(int state);               /* CIPC_ST_* */
+void vcomp_set_text(const char *text);
+void vcomp_set_engine_frames(unsigned frames);
+
+/* the latest host facts (thread safe: a seqlock inside) */
+void vcomp_get_host_state(vcomp_host_state *out);
+
+/* MIDI from the host: the pump calls this (in its own thread) for every event of a block before it runs the audio. status byte + two data bytes (a controller, a note, pitch bend 14 bit in d1,d2,
+ * program change, channel pressure); `len` is 1..3 */
+typedef void (*vcomp_midi_fn)(const uint8_t *bytes, int len, void *user);
+void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user);
+
+/* the pump runs in the card's place: the callback is the one crone runs (vaud_callback) */
+struct vaud_backend_s;
+
+#ifdef __cplusplus
+}
+#endif
+#endif

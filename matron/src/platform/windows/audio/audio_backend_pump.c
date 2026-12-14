@@ -1,0 +1,283 @@
+/*
+ * audio_backend_pump.c (plugin stage P1): the "sound card" of norns-companion.exe. It is a vaud_backend (audio_device.h) with no card behind it: a pump thread waits for the plug-in's host blocks
+ * in named shared memory (plugin/ipc/companion_ipc.h) and runs crone's callback in the card's place, so crone, the bridge, scsynth and softcut run exactly as in the standalone, at the host's clock.
+ * It never touches PortAudio, WASAPI, ASIO or any MIDI hardware. Compiled only with the companion (VERDANDI_COMPANION), and by the Linux test next to linux/tests/audio_chain_test.c.
+ *
+ * Threading: ONE pump thread. It is the only writer of the audio FIFO, of the observed host state and of the companion's block counters, and the only caller of the crone callback. It reads the
+ * plug-in's descriptors and MIDI (single consumer). Everything it shares with other threads (host state for the clock, the MIDI callback) goes through a seqlock or an atomic pointer.
+ * Blocks: crone runs in fixed blocks of the engine period (cfg->period, default 256). A host block of any size is made from them (leftover frames wait for the next host block): a delay of up
+ * to one engine block, reported to the window as the engine delay, not added to the plug-in's latency.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "audio_device.h"
+#include "companion_host.h"
+#include "companion_ipc.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+#define CHUNK_MAX 4096
+
+static cipc_t C;
+static int is_companion, mapped;
+static char shm_name[200];
+static unsigned c_rate = 48000, c_max_block = 1024, c_instance, c_port_base;
+static uint32_t c_id;
+
+/* ---- the command line ---- */
+int vcomp_parse_args(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--companion") && i + 1 < argc) {
+            snprintf(shm_name, sizeof shm_name, "%s", argv[++i]);
+            is_companion = 1;
+        } else if (!strcmp(a, "--rate") && i + 1 < argc) c_rate = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(a, "--max-block") && i + 1 < argc) c_max_block = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(a, "--instance") && i + 1 < argc) c_instance = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(a, "--id") && i + 1 < argc) c_id = (uint32_t)strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(a, "--port-base") && i + 1 < argc) c_port_base = (unsigned)strtoul(argv[++i], NULL, 10);
+    }
+    if (!is_companion) return 0;
+    if (c_rate < 8000 || c_rate > 384000) c_rate = 48000;
+    return 0;
+}
+int vcomp_is_companion(void) { return is_companion; }
+const char *vcomp_shm_name(void) { return shm_name; }
+unsigned vcomp_rate(void) { return c_rate; }
+unsigned vcomp_instance(void) { return c_instance; }
+unsigned vcomp_port_base(void) { return c_port_base; }
+
+/* ---- host state: written by the pump, read by the clock (a seqlock) ---- */
+static volatile uint32_t hs_seq;
+static vcomp_host_state HS;
+
+static void hs_write(const vcomp_host_state *s) {
+    __atomic_store_n(&hs_seq, hs_seq + 1, __ATOMIC_RELEASE);
+    HS = *s;
+    __atomic_store_n(&hs_seq, hs_seq + 1, __ATOMIC_RELEASE);
+}
+void vcomp_get_host_state(vcomp_host_state *out) {
+    for (int i = 0; i < 100; i++) {
+        uint32_t a = __atomic_load_n(&hs_seq, __ATOMIC_ACQUIRE);
+        if (a & 1u) continue;
+        *out = HS;
+        if (__atomic_load_n(&hs_seq, __ATOMIC_ACQUIRE) == a) return;
+    }
+    *out = HS;
+}
+
+static vcomp_midi_fn midi_fn;
+static void *midi_user;
+void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user) {
+    midi_user = user;
+    __atomic_store_n(&midi_fn, fn, __ATOMIC_RELEASE);
+}
+
+void vcomp_set_state(int state) {
+    if (mapped) cipc_store(&C.sh->comp_state, (uint64_t)state);
+}
+void vcomp_set_text(const char *text) {
+    if (mapped) cipc_set_text(&C, text);
+}
+void vcomp_set_engine_frames(unsigned frames) {
+    if (mapped) cipc_store(&C.sh->comp_engine_frames, frames);
+}
+
+/* ---- the pump ---- */
+static vaud_callback cb;
+static void *cb_user;
+static unsigned period;
+static volatile int running, stop_pump;
+static int (*exit_fn)(int);
+#ifdef _WIN32
+static HANDLE thread;
+#else
+static pthread_t thread;
+#endif
+
+static float carry[2 * (CHUNK_MAX + 8192)]; /* interleaved: what crone made but the host has not asked for yet */
+static unsigned carry_n;
+
+static void run_block(const cipc_desc *d, const cipc_midi *ev) {
+    static float outL[CIPC_MAX_BLOCK], outR[CIPC_MAX_BLOCK], tmp[2 * CHUNK_MAX];
+    unsigned n = d->frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d->frames;
+    vcomp_midi_fn mf = __atomic_load_n(&midi_fn, __ATOMIC_ACQUIRE);
+    for (uint32_t i = 0; i < d->midi_count; i++) {
+        uint8_t b[3] = {ev[i].status, ev[i].d1, ev[i].d2};
+        int len = (b[0] >= 0xC0 && b[0] < 0xE0) ? 2 : 3; /* program change and channel pressure have one data byte */
+        cipc_add(&C.sh->comp_midi_in, 1);
+        cipc_store(&C.sh->obs_last_midi, (uint64_t)b[0] | ((uint64_t)b[1] << 8) | ((uint64_t)b[2] << 16));
+        if (mf) mf(b, len, midi_user);
+    }
+    vcomp_host_state hs;
+    hs.tempo = d->tempo;
+    hs.ppq = d->ppq;
+    hs.flags = d->flags;
+    hs.host_time_us = d->host_time_us;
+    hs.frames = n;
+    hs.rate = c_rate;
+    hs.block_no = d->block_no;
+    hs.blocks = cipc_load(&C.sh->comp_blocks) + 1;
+    hs_write(&hs);
+    C.sh->obs_tempo = d->tempo;
+    C.sh->obs_ppq = d->ppq;
+    cipc_store(&C.sh->obs_flags, d->flags);
+    if (d->flags & CIPC_F_JUMP) cipc_add(&C.sh->obs_jumps, 1);
+    while (carry_n < n) { /* run crone in whole engine blocks */
+        unsigned k = period;
+        memset(tmp, 0, sizeof(float) * 2 * k);
+        if (cb) cb(NULL, tmp, k, cb_user);
+        memcpy(carry + 2 * (size_t)carry_n, tmp, sizeof(float) * 2 * k);
+        carry_n += k;
+    }
+    for (unsigned i = 0; i < n; i++) {
+        outL[i] = carry[2 * i];
+        outR[i] = carry[2 * i + 1];
+    }
+    carry_n -= n;
+    memmove(carry, carry + 2 * (size_t)n, sizeof(float) * 2 * (size_t)carry_n);
+    cipc_comp_push_audio(&C, outL, outR, n);
+    cipc_add(&C.sh->comp_blocks, 1);
+    cipc_add(&C.sh->comp_frames, n);
+}
+
+static void pump_loop(void) {
+    static cipc_midi ev[256];
+    cipc_desc d;
+    memset(&d, 0, sizeof d);
+    uint64_t hb_seen = cipc_load(&C.sh->plug_heartbeat);
+    uint64_t hb_at = cipc_now_us();
+    while (!stop_pump) {
+        int r = cipc_comp_next(&C, 20, &d, ev, 256);
+        uint64_t now = cipc_now_us();
+        cipc_add(&C.sh->comp_heartbeat, 1);
+        uint64_t hb = cipc_load(&C.sh->plug_heartbeat);
+        if (hb != hb_seen) {
+            hb_seen = hb;
+            hb_at = now;
+        } else if (now - hb_at > 6000000ull) { /* the plug-in's supervisor is silent: the DAW is gone */
+            cipc_set_text(&C, "the plug-in is gone: Verdandi ends");
+            cipc_store(&C.sh->comp_state, CIPC_ST_STOPPED);
+            break;
+        }
+        if (r < 0) {
+            cipc_store(&C.sh->comp_state, CIPC_ST_STOPPED);
+            break;
+        }
+        if (r == 0) continue;
+        run_block(&d, ev);
+    }
+    running = 0;
+    if (exit_fn) exit_fn(0);
+}
+
+#ifdef _WIN32
+static DWORD WINAPI pump_main(LPVOID p) {
+    (void)p;
+    pump_loop();
+    return 0;
+}
+#else
+static void *pump_main(void *p) {
+    (void)p;
+    pump_loop();
+    return NULL;
+}
+#endif
+
+/* the function the pump calls when the plug-in says stop (or is gone): the companion's main sets it to its own exit (verdandi_win_exit on Windows) */
+void vcomp_set_exit(int (*fn)(int)) { exit_fn = fn; }
+
+/* ---- the backend ---- */
+static int be_list(vaud_device *out, int max) {
+    if (max < 1) return 0;
+    memset(&out[0], 0, sizeof out[0]);
+    snprintf(out[0].uid, sizeof out[0].uid, "pump:host");
+    snprintf(out[0].name, sizeof out[0].name, "Verdandi plug-in");
+    snprintf(out[0].api, sizeof out[0].api, "PLUGIN");
+    out[0].is_default = 1;
+    out[0].out_channels = 2;
+    out[0].in_channels = 0;
+    out[0].default_rate = c_rate;
+    return 1;
+}
+
+static vaud_error be_open(const vaud_open_req *req, vaud_callback c, void *user, vaud_opened *res, char *err, size_t errn) {
+    if (!mapped) {
+        if (cipc_guest_open(&C, shm_name, 5000) != 0) {
+            snprintf(err, errn, "cannot open the plug-in's shared memory %s", shm_name);
+            return VAUD_NOT_FOUND;
+        }
+        mapped = 1;
+    }
+    cb = c;
+    cb_user = user;
+    period = req->frames ? req->frames : 256;
+    if (period > CHUNK_MAX) period = CHUNK_MAX;
+    memset(res, 0, sizeof *res);
+    snprintf(res->device_name, sizeof res->device_name, "Verdandi plug-in (host blocks)");
+    snprintf(res->host_api, sizeof res->host_api, "plug-in pump");
+    res->rate = c_rate;
+    res->frames = period;
+    res->host_frames = 0;
+    res->device_rate = c_rate;
+    vcomp_set_engine_frames(2 * period);
+    return VAUD_OK;
+}
+
+static int be_start(char *err, size_t errn) {
+    if (!mapped) {
+        snprintf(err, errn, "not open");
+        return 1;
+    }
+    if (running) return 0;
+    stop_pump = 0;
+    running = 1;
+#ifdef _WIN32
+    thread = CreateThread(NULL, 0, pump_main, NULL, 0, NULL);
+    if (!thread) {
+#else
+    if (pthread_create(&thread, NULL, pump_main, NULL) != 0) {
+#endif
+        running = 0;
+        snprintf(err, errn, "cannot start the pump thread");
+        return 1;
+    }
+#ifdef _WIN32
+    SetThreadPriority(thread, THREAD_PRIORITY_TIME_CRITICAL);
+#endif
+    return 0;
+}
+
+static void be_close(void) {
+    if (!running) return;
+    stop_pump = 1;
+#ifdef _WIN32
+    if (thread) {
+        WaitForSingleObject(thread, 2000);
+        CloseHandle(thread);
+        thread = NULL;
+    }
+#else
+    pthread_join(thread, NULL);
+#endif
+    running = 0;
+}
+
+static int be_open_sys(unsigned rate, unsigned frames, char *name, size_t namen, char *err, size_t errn) {
+    (void)rate; (void)frames; (void)name; (void)namen;
+    snprintf(err, errn, "no system sound in the plug-in");
+    return 1;
+}
+static void be_close_sys(void) {}
+static void be_describe(char *out, size_t n) { snprintf(out, n, "plug-in pump (norns-companion): no sound card, no ASIO, no WASAPI; host blocks through shared memory %s", shm_name); }
+
+const vaud_backend vaud_backend_pump = {
+    "pump", be_list, be_open, be_start, be_close, be_open_sys, be_close_sys, be_describe, 0, NULL, NULL, NULL,
+};
