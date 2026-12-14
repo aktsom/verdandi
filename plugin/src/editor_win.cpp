@@ -23,8 +23,8 @@ namespace companion {
 namespace {
 
 constexpr UINT_PTR kTimerId = 1;
-constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203;
-constexpr int kW = 520, kH = 330;
+constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203, kIdTones = 204;
+constexpr int kW = 720, kH = 420;
 
 class CompanionView : public CPluginView {
   public:
@@ -88,12 +88,21 @@ class CompanionView : public CPluginView {
         font_ = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
         text_ = CreateWindowExA(0, "STATIC", "starting", WS_CHILD | WS_VISIBLE, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
         SendMessageA(text_, WM_SETFONT, (WPARAM)font_, TRUE);
-        struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}};
+        struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}, {"Test tones on/off", kIdTones, 434}};
         for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
         SetTimer(h, kTimerId, 100, nullptr);
         refresh();
     }
     void button(int id) {
+        if (id == kIdTones) { // the P0 test tones, a fallback switch (off by default)
+            double nv = ctl_->getParamNormalized(kParamTones) > 0.5 ? 0.0 : 1.0;
+            ctl_->beginEdit(kParamTones);
+            ctl_->setParamNormalized(kParamTones, nv);
+            ctl_->performEdit(kParamTones, nv);
+            ctl_->endEdit(kParamTones);
+            refresh();
+            return;
+        }
         int delta = id == kIdMinus ? -1 : id == kIdPlus ? 1 : id == kIdPlus10 ? 10 : 0;
         if (!delta) return;
         ParamValue cur = ctl_->getParamNormalized(kParamTest) * kTestValueMax;
@@ -134,6 +143,16 @@ class CompanionView : public CPluginView {
             n += std::snprintf(buf + n, sizeof buf - n, "Sample rate: %.0f Hz   Block: last %d, max %d (seen %d..%d)\r\n", si->sampleRate.load(), si->lastBlock.load(), si->maxBlock.load(), si->minSeen.load(), si->maxSeen.load());
             int pm = si->processMode.load();
             n += std::snprintf(buf + n, sizeof buf - n, "Process mode: %s   Speed: %.2fx real time%s\r\n", pm == 2 ? "OFFLINE" : pm == 1 ? "prefetch" : pm == 0 ? "realtime" : "?", si->speed.load(), si->offlineSeen.load() ? "   (OFFLINE or freeze seen)" : "");
+            {
+                char lt[160];
+                si->getLinkText(lt, sizeof lt);
+                int ls = si->linkState.load();
+                const char *st = ls == kLinkRunning ? "RUNNING" : ls == kLinkStarting ? "STARTING" : ls == kLinkFailed ? "FAILED" : ls == kLinkStopped ? "stopped" : "off";
+                n += std::snprintf(buf + n, sizeof buf - n, "Verdandi: %s   %s\r\n", st, lt);
+                if (si->offlineSilence.load()) n += std::snprintf(buf + n, sizeof buf - n, "OFFLINE (Freeze or bounce): real-time only, so the output is silent. Record the output to an audio track, then freeze that.\r\n");
+                n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), engine delay %u frames (not added)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), si->engineFrames.load(), (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
+                n += std::snprintf(buf + n, sizeof buf - n, "Companion: blocks %llu   MIDI in %llu   MIDI dropped at start %llu   lost %llu   Verdandi sees tempo %.3f ppq %.4f jumps %llu\r\n", (unsigned long long)si->linkCompBlocks.load(), (unsigned long long)si->linkCompMidi.load(), (unsigned long long)si->midiPreDropped.load(), (unsigned long long)si->linkMidiLost.load(), si->compTempo.load(), si->compPpq.load(), (unsigned long long)si->compJumps.load());
+            }
             std::string buses;
             for (int b = 0; b < kBusCount; b++) buses += (mask >> b & 1) ? "1" : "0";
             n += std::snprintf(buf + n, sizeof buf - n, "Output buses on (main first): %s   Active: %s   Blocks: %llu\r\n", buses.c_str(), si->active.load() ? "yes" : "no", (unsigned long long)si->blocks.load());
