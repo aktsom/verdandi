@@ -1,3 +1,6 @@
+#ifndef _USE_MATH_DEFINES
+#define _USE_MATH_DEFINES
+#endif
 // A small VST3 test host: loads a built module like a DAW would (no Ableton needed) and checks outputs, tones, state, two instances,
 // transport/MIDI logging, offline detection, load time, and (Linux only) that process() allocates nothing.
 //   companion_test_host <module.vst3> <aux buses> <channels per aux bus> <log file>
@@ -298,6 +301,7 @@ static void shutdown(Inst &I) {
     if (I.ctrl) I.ctrl->terminate();
     I.comp->terminate();
     I.ctrl = nullptr;
+    I.proc = nullptr; // every reference must go before the module is unloaded
     I.comp = nullptr;
 }
 

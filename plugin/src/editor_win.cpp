@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <string>
 
+#include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/common/pluginview.h"
 
 #include "controller.h"
