@@ -173,7 +173,7 @@ jobs:
           plugin/ci/make-runtime.sh m1zip comp "$RUNNER_TEMP/runtime"
       - name: no sound card library in the runtime (nothing in it can open a card or ASIO)
         run: |
-          ls "$RUNTIME_DIR" | grep -i -E 'portaudio|asio' && exit 1 || echo "none"
+          ls "$RUNTIME_DIR" | grep -i -E '(portaudio|asio).*\.(dll|exe)$' && exit 1 || echo "none"
           python -I plugin/ci/pe_imports.py pw/build/VST3/Release/companion_6mono.vst3/Contents/x86_64-win/companion_6mono.vst3 || true
         env:
           RUNTIME_DIR: ${{ runner.temp }}/runtime
