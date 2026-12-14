@@ -1,7 +1,7 @@
 # The real companion behind the plug-in (plugin stage P1), headless, in real time, on the CI runner. A standalone Verdandi (from the zip of windows-m1) runs at the same time, with its own home.
 # What it proves: norns-companion.exe starts at activation, SuperCollider boots next to a running standalone (own ports), the plug-in sees "running", blocks flow for the whole time, the stop ends all of
 # the companion's programs and leaves the standalone alone. What it does NOT prove: sound content (Verdandi plays nothing until a script makes sound) and anything in Ableton.
-param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$Host, [Parameter(Mandatory = $true)][string]$Zip, [int]$Seconds = 150)
+param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [Parameter(Mandatory = $true)][string]$Zip, [int]$Seconds = 150)
 $ErrorActionPreference = 'Stop'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
 $runtime = Join-Path $Pkg 'runtime'
@@ -26,7 +26,7 @@ Start-Sleep -Seconds 40
 $env:VERDANDI_COMPANION_DIR = $runtime
 $env:VERDANDI_COMPANION_HEADLESS = '1'
 $log = Join-Path $env:RUNNER_TEMP 'full.log'
-& $Host $mod 6 1 $log $runtime full $Seconds
+& $TestHost $mod 6 1 $log $runtime full $Seconds
 $rc = $LASTEXITCODE
 Start-Sleep -Seconds 3
 

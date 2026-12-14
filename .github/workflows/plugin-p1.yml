@@ -202,7 +202,7 @@ jobs:
       - name: the real companion behind the plug-in, headless, 150 s in real time, while a second norns of the standalone runs
         timeout-minutes: 20
         shell: pwsh
-        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -Host "$PWD\pw\build\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
+        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\pw\build\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
       - name: logs of the full run (for the record)
         if: always()
         run: |
