@@ -13,6 +13,7 @@ typedef enum {
     CLOCK_SOURCE_MIDI = 1,
     CLOCK_SOURCE_LINK = 2,
     CLOCK_SOURCE_CROW = 3,
+    CLOCK_SOURCE_HOST = 4, // plugin stage P1: only the companion (VERDANDI_COMPANION) uses it
 } clock_source_t;
 
 typedef struct {

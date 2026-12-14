@@ -7,6 +7,9 @@
 
 #include "clock.h"
 #include "clocks/clock_crow.h"
+#ifdef VERDANDI_COMPANION
+#include "clocks/clock_host.h"
+#endif
 #include "clocks/clock_internal.h"
 #include "clocks/clock_link.h"
 #include "clocks/clock_midi.h"
@@ -46,6 +49,11 @@ double clock_get_beats() {
     case CLOCK_SOURCE_CROW:
         beat = clock_crow_get_beat();
         break;
+#ifdef VERDANDI_COMPANION
+    case CLOCK_SOURCE_HOST:
+        beat = clock_host_get_beat();
+        break;
+#endif
     default:
         beat = 0;
         break;
@@ -81,6 +89,11 @@ double clock_get_tempo() {
     case CLOCK_SOURCE_CROW:
         tempo = clock_crow_get_tempo();
         break;
+#ifdef VERDANDI_COMPANION
+    case CLOCK_SOURCE_HOST:
+        tempo = clock_host_get_tempo();
+        break;
+#endif
     default:
         tempo = 0;
         break;
