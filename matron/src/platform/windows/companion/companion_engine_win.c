@@ -133,6 +133,14 @@ int vcomp_engine_prepare(void) {
     join(g_logs, MAX_PATH * 2, root, L"logs");
     make_dirs(g_home);
     make_dirs(g_logs);
+    { /* norns's own messages (stderr, stdout) go to the log of this instance: the plug-in starts this program without a console */
+        wchar_t lp[MAX_PATH * 2];
+        join(lp, MAX_PATH * 2, g_logs, L"norns.log");
+        _wfreopen(lp, L"wb", stderr);
+        join(lp, MAX_PATH * 2, g_logs, L"norns-out.log");
+        _wfreopen(lp, L"wb", stdout);
+        setvbuf(stderr, NULL, _IONBF, 0);
+    }
     join(inst, MAX_PATH * 2, g_home, L"dust");
     make_dirs(inst);
     join(standalone_dust, MAX_PATH * 2, standalone_home, L"dust");

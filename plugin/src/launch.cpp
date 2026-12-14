@@ -117,7 +117,7 @@ bool launchProgram(const std::string &exe, const std::vector<std::string> &args,
     std::vector<wchar_t> mut(cmd.begin(), cmd.end());
     mut.push_back(0);
     // CREATE_SUSPENDED: the child is in the job before it runs one instruction (so it can never outlive the DAW)
-    if (!CreateProcessW(wexe.c_str(), mut.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP, nullptr, dir.c_str(), &si, &pi)) {
+    if (!CreateProcessW(wexe.c_str(), mut.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW, nullptr, dir.c_str(), &si, &pi)) {
         err = "Windows could not start it (error " + std::to_string(GetLastError()) + "); an antivirus program may have blocked it";
         return false;
     }

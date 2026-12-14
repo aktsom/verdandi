@@ -1,0 +1,242 @@
+# Verdandi Companion, stages P0 and P1 (folder plugin/): the VST3 plug-in with Verdandi inside. A separate project: this workflow runs only for the branch `plugin`
+# (or by hand). It calls the standalone workflow windows-m1 for the build of SuperCollider, the Lua/sc files and the DLLs (nothing is published by that workflow on this branch: its release job runs on linux-port only),
+# and publishes only to its own release, plugin-test-latest.
+name: plugin-p1
+
+on:
+  push:
+    branches: [plugin]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugin-p1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # the same sources on Linux: the Steinberg validator, the test host, and the proof that process() allocates nothing
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: no plug-in source starts a program
+        run: plugin/ci/lint-nospawn.sh
+      - name: packages for the SDK's hosting samples (the validator is one of them)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libgtk-3-dev libgtkmm-3.0-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-x11-dev libfontconfig1-dev
+      - name: fetch the pinned VST3 SDK
+        run: plugin/ci/fetch-sdk.sh "$RUNNER_TEMP/vst3sdk"
+      - name: build
+        run: |
+          cmake -S plugin -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DCOMPANION_BUILD="${GITHUB_SHA:0:7}"
+          cmake --build build --target companion_6mono companion_3stereo validator companion_test_host norns-companion
+      - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
+        run: |
+          gcc -std=gnu11 -O1 -Wall -Werror -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
+          "$RUNNER_TEMP/pump_test"
+          g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
+          "$RUNNER_TEMP/clock_host_test"
+      - name: Steinberg validator
+        run: |
+          set -o pipefail
+          for v in companion_6mono companion_3stereo; do
+            build/bin/Release/validator "build/VST3/Release/$v.vst3" | tail -4 | tee "$RUNNER_TEMP/val-$v.txt"
+            grep -q ' 0 tests failed' "$RUNNER_TEMP/val-$v.txt"
+          done
+      - name: test host with the stand-in companion (audio path, start at activation, failures, crash and restart, offline, tones, state, two instances, no allocation in process())
+        run: |
+          build/bin/Release/companion_test_host build/VST3/Release/companion_6mono.vst3 6 1 "$RUNNER_TEMP/l6.log" "$PWD/build/stub"
+          build/bin/Release/companion_test_host build/VST3/Release/companion_3stereo.vst3 3 2 "$RUNNER_TEMP/l3.log" "$PWD/build/stub"
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: fetch the pinned VST3 SDK
+        run: plugin/ci/fetch-sdk.sh "$RUNNER_TEMP/vst3sdk"
+      - name: tools used
+        run: |
+          cmake --version | head -1
+          python --version
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756
+        with:
+          arch: x64
+      - name: compiler used
+        run: cl 2>&1 | head -2
+      - name: build (Release, static C runtime)
+        run: |
+          SHORT="${GITHUB_SHA:0:7}"
+          cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_ROOT="$(cygpath -m "$RUNNER_TEMP/vst3sdk")" -DCOMPANION_BUILD="$SHORT"
+          cmake --build build --config Release --target companion_6mono companion_3stereo validator companion_test_host norns-companion
+      - name: the plug-ins need no extra runtime (imports of the DLLs)
+        run: |
+          find build/VST3/Release -name '*.vst3' -type f
+          python -I plugin/ci/pe_imports.py $(find build/VST3/Release -name '*.vst3' -type f)
+      - name: test host with the stand-in companion on the plug-ins as built (audio path, failures, crash and restart, offline, tones, state)
+        run: |
+          B=build/VST3/Release
+          build/bin/Release/companion_test_host.exe "$B/companion_6mono.vst3" 6 1 "$(cygpath -w "$RUNNER_TEMP/l6.log")" "$(cygpath -w "$PWD/build/stub")"
+          build/bin/Release/companion_test_host.exe "$B/companion_3stereo.vst3" 3 2 "$(cygpath -w "$RUNNER_TEMP/l3.log")" "$(cygpath -w "$PWD/build/stub")"
+      - name: logs of the test host (for the record)
+        if: always()
+        run: head -c 6000 "$RUNNER_TEMP/l6.log" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: plugin-windows-build
+          path: |
+            build/VST3/Release
+            build/bin/Release/validator.exe
+            build/bin/Release/companion_test_host.exe
+          if-no-files-found: error
+
+  # the standalone's own workflow, called as it is: SuperCollider with the null audio driver, the Lua and sc files, the DLLs, the zip. Its release job only runs for linux-port, so nothing is published by it here.
+  # Its result on this commit is also the check that the standalone build and its tests are green with the plug-in project's changes in the shared sources.
+  standalone:
+    # (the called workflow has a job that can write releases; it only runs for linux-port. The permission is needed here only for the call to be valid)
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-m1.yml
+    with:
+      runner: windows-2022
+
+  # norns-companion.exe: the same sources as norns.exe with VERDANDI_COMPANION (windows/cmake: VERDANDI_BUILD_COMPANION)
+  companion:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git base-devel
+      - name: Pinned UCRT64 packages (windows/ci/msys2-packages.lock)
+        timeout-minutes: 20
+        run: windows/ci/msys2-pin.sh install norns
+      - name: Dependencies (packages, Lua 5.3, libmonome)
+        timeout-minutes: 30
+        env:
+          DEPS_STEPS: 'packages lua libmonome'
+          MSYS2_PINNED: '1'
+        run: windows/ci/msys2-deps.sh
+      - name: Build norns-companion.exe (no PortAudio, no ASIO)
+        timeout-minutes: 30
+        run: plugin/ci/build-companion.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: p1-companion-bin
+          path: p1-companion
+          if-no-files-found: error
+
+  # the runtime folder, the one zip, the install test, and the real companion behind the plug-in (headless, in real time) while a standalone norns runs at the same time
+  assemble:
+    needs: [windows, standalone, companion]
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: plugin-windows-build
+          path: pw
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: m1-zip
+          path: m1zip
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: p1-companion-bin
+          path: comp
+      - name: the runtime folder (the standalone's files, the companion's norns)
+        run: |
+          find m1zip comp -maxdepth 1 -type f | head -30
+          plugin/ci/make-runtime.sh m1zip comp "$RUNNER_TEMP/runtime"
+      - name: no sound card library in the runtime (nothing in it can open a card or ASIO)
+        run: |
+          ls "$RUNTIME_DIR" | grep -i -E 'portaudio|asio' && exit 1 || echo "none"
+          python -I plugin/ci/pe_imports.py pw/build/VST3/Release/companion_6mono.vst3/Contents/x86_64-win/companion_6mono.vst3 || true
+        env:
+          RUNTIME_DIR: ${{ runner.temp }}/runtime
+      - name: package
+        run: |
+          mkdir -p build/VST3 && cp -r pw/build/VST3/Release build/VST3/Release
+          RUNTIME_DIR="$RUNNER_TEMP/runtime" plugin/ci/package.sh build Release "${GITHUB_SHA:0:7}" "$RUNNER_TEMP/out"
+      - name: unpack the zip (what the owner gets) and use that
+        run: |
+          ZIP="$RUNNER_TEMP/out/Verdandi-Companion-Test-${GITHUB_SHA:0:7}.zip"
+          mkdir -p "$RUNNER_TEMP/unz"
+          python -I -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$ZIP" "$RUNNER_TEMP/unz"
+          ls -l "$ZIP"; find "$RUNNER_TEMP/unz" -maxdepth 3 | sed "s|$RUNNER_TEMP/unz/||" | head -60
+      - name: Steinberg validator on the packaged plug-ins
+        run: |
+          set -o pipefail
+          P="$RUNNER_TEMP/unz/Verdandi-Companion-Test"
+          for n in "Verdandi Companion Test 6 mono" "Verdandi Companion Test 3 stereo"; do
+            pw/build/bin/Release/validator.exe "$P/$n.vst3" > "$RUNNER_TEMP/val.txt" 2>&1 || true
+            tail -4 "$RUNNER_TEMP/val.txt"
+            grep -q ' 0 tests failed' "$RUNNER_TEMP/val.txt"
+          done
+      - name: install.cmd and uninstall.cmd (system folder and own folder, with the runtime)
+        shell: pwsh
+        run: plugin/ci/test-install.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test"
+      - name: the real companion behind the plug-in, headless, 150 s in real time, while a second norns of the standalone runs
+        timeout-minutes: 20
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -Host "$PWD\pw\build\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
+      - name: logs of the full run (for the record)
+        if: always()
+        run: |
+          for f in "$USERPROFILE"/Verdandi/companion/instance-*/logs/*.log "$USERPROFILE"/Verdandi/logs/companion-test.log; do
+            [ -f "$f" ] && { echo "=== $f"; head -c 5000 "$f"; }
+          done || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: verdandi-companion-test
+          path: |
+            ${{ runner.temp }}/out/Verdandi-Companion-Test-*.zip
+            ${{ runner.temp }}/out/Verdandi-Companion-Test-*.zip.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: [linux, assemble]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/plugin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: verdandi-companion-test
+          path: zip
+      - name: publish to plugin-test-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_DIR: zip
+        run: |
+          export BASE_SHA="$(git rev-parse 'safe-before-plugin^{commit}')"
+          plugin/ci/publish-release.sh
