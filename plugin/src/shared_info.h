@@ -12,6 +12,8 @@ inline uint64_t packMidi(uint8_t kind, uint8_t ch, uint16_t d1, uint16_t d2, uin
     return (uint64_t)kind | ((uint64_t)ch << 8) | ((uint64_t)d1 << 16) | ((uint64_t)d2 << 32) | ((uint64_t)off << 48);
 }
 
+enum LinkState : int32_t { kLinkOff = 0, kLinkStarting = 1, kLinkRunning = 2, kLinkFailed = 3, kLinkStopped = 4 };
+
 struct SharedInfo {
     static constexpr int kMidiKeep = 12;
     std::atomic<uint32_t> instanceNo{0}; // 1, 2, ... in this process, in the order the instances were made
@@ -34,8 +36,40 @@ struct SharedInfo {
     std::atomic<uint64_t> midi[kMidiKeep];
     std::atomic<uint32_t> midiCount{0};
     std::atomic<uint32_t> midiCtrlSeen{0}; // number of controller messages
+    // ---- the companion (P1): written by the supervisor thread and the audio thread, read by the window
+    std::atomic<int32_t> linkState{0};        // LinkState
+    std::atomic<uint32_t> linkTextSeq{0};     // odd while linkText is being written
+    char linkText[160] = {0};                 // why / what, in plain words
+    std::atomic<uint32_t> latencyFrames{0};   // what the plug-in tells the host (the FIFO prime)
+    std::atomic<uint32_t> engineFrames{0};    // what the engine adds (from the companion)
+    std::atomic<uint64_t> midiPreDropped{0}; // MIDI that came while Verdandi was not running (starting, offline)
+    std::atomic<uint64_t> linkUnderruns{0}, linkDropped{0}, linkCompBlocks{0}, linkCompMidi{0}, linkMidiLost{0}, linkRestarts{0};
+    std::atomic<uint32_t> linkSeconds{0};     // seconds since the start (while starting) or the time it took
+    std::atomic<uint64_t> linkCompPid{0};
+    std::atomic<double> compTempo{0}, compPpq{0};
+    std::atomic<uint64_t> compFlags{0}, compLastMidi{0}, compJumps{0};
+    std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so
+    std::atomic<bool> tonesWanted{false};     // the fallback switch
     SharedInfo() {
         for (auto &m : midi) m.store(0);
+    }
+    void setLinkText(const char *t) {
+        uint32_t q = linkTextSeq.load(std::memory_order_relaxed);
+        linkTextSeq.store(q + 1, std::memory_order_release);
+        size_t i = 0;
+        for (; t[i] && i < sizeof linkText - 1; i++) linkText[i] = t[i];
+        linkText[i] = 0;
+        linkTextSeq.store(q + 2, std::memory_order_release);
+    }
+    void getLinkText(char *out, size_t n) const { // a few tries are enough: the writer is quick
+        for (int k = 0; k < 20; k++) {
+            uint32_t a = linkTextSeq.load(std::memory_order_acquire);
+            if (a & 1) continue;
+            size_t i = 0;
+            for (; i + 1 < n && linkText[i]; i++) out[i] = linkText[i];
+            out[i] = 0;
+            if (linkTextSeq.load(std::memory_order_acquire) == a) return;
+        }
     }
     void pushMidi(uint64_t packed) {
         uint32_t n = midiCount.load(std::memory_order_relaxed);

@@ -1,0 +1,146 @@
+// A stand-in for norns-companion.exe (stage P1 tests): speaks the real protocol (ipc/companion_ipc.h), so the plug-in's supervisor, shared memory, audio path,
+// MIDI, clock hand-over, crash handling and shutdown can be tested without norns. It renders a known sine and records what it received.
+//   norns-companion --companion <shm name> --instance <n> --id <hex> --rate <r> --max-block <n> --port-base <p> --plugin-pid <pid>
+// test switches (environment): STUB_START_MS (delay before ready, default 200), STUB_NEVER_READY=1, STUB_FAIL_TEXT=<text> (state failed), STUB_CRASH_AFTER=<blocks> (exit 3),
+// STUB_CRASH_ONCE_FILE=<file> (crash on the first run only: the file is made), STUB_HANG_AFTER=<blocks> (stops answering), STUB_SINE_HZ (default 440)
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "companion_ipc.h"
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+static const char *envs(const char *k, const char *d) {
+    const char *v = std::getenv(k);
+    return v && *v ? v : d;
+}
+
+int main(int argc, char **argv) {
+    std::string shm;
+    unsigned rate = 48000;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        if (a == "--companion" && i + 1 < argc) shm = argv[++i];
+        else if (a == "--rate" && i + 1 < argc) rate = (unsigned)std::atoi(argv[++i]);
+        else if (i + 1 < argc && a.rfind("--", 0) == 0) i++; // the other options are read by the real program
+    }
+    if (shm.empty()) {
+        std::fprintf(stderr, "no --companion <name>\n");
+        return 2;
+    }
+    cipc_t c;
+    if (cipc_guest_open(&c, shm.c_str(), 5000) != 0) {
+        std::fprintf(stderr, "cannot open the shared memory %s\n", shm.c_str());
+        return 2;
+    }
+    cipc_shared *s = c.sh;
+    rate = s->rate ? s->rate : rate;
+    cipc_store(&s->comp_pid, 12345);
+    cipc_store(&s->comp_state, CIPC_ST_STARTING);
+    cipc_set_text(&c, "stub: starting");
+    long startMs = std::atol(envs("STUB_START_MS", "200"));
+    unsigned long long crashAfter = (unsigned long long)std::atoll(envs("STUB_CRASH_AFTER", "0"));
+    unsigned long long hangAfter = (unsigned long long)std::atoll(envs("STUB_HANG_AFTER", "0"));
+    const char *onceFile = std::getenv("STUB_CRASH_ONCE_FILE");
+    bool crashThisRun = false;
+    if (onceFile && *onceFile) {
+        FILE *f = std::fopen(onceFile, "rb");
+        if (f) std::fclose(f);
+        else {
+            f = std::fopen(onceFile, "wb");
+            if (f) std::fclose(f);
+            crashThisRun = true;
+            if (!crashAfter) crashAfter = 20;
+        }
+    }
+    double hz = std::atof(envs("STUB_SINE_HZ", "440"));
+    // start-up
+    auto t0 = std::chrono::steady_clock::now();
+    while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < (double)startMs) {
+        cipc_add(&s->comp_heartbeat, 1);
+        if (cipc_load(&s->plug_stop)) return 0;
+        cipc_sleep_ms(20);
+    }
+    if (const char *ft = std::getenv("STUB_FAIL_TEXT")) {
+        cipc_set_text(&c, ft);
+        cipc_store(&s->comp_state, CIPC_ST_FAILED);
+        cipc_sleep_ms(500);
+        return 4;
+    }
+    if (std::getenv("STUB_NEVER_READY")) {
+        for (;;) {
+            cipc_add(&s->comp_heartbeat, 1);
+            if (cipc_load(&s->plug_stop)) return 0;
+            cipc_sleep_ms(50);
+        }
+    }
+    cipc_store(&s->comp_engine_frames, 256);
+    cipc_set_text(&c, "stub: ready");
+    cipc_store(&s->comp_state, CIPC_ST_READY);
+
+    static float L[CIPC_MAX_BLOCK], R[CIPC_MAX_BLOCK];
+    static cipc_midi ev[256];
+    double phase = 0;
+    uint64_t lastHb = cipc_load(&s->plug_heartbeat);
+    auto lastHbAt = std::chrono::steady_clock::now();
+    uint64_t lastBeatTick = 0;
+    double expectPpq = -1;
+    unsigned long long blocks = 0;
+    for (;;) {
+        cipc_desc d;
+        int r = cipc_comp_next(&c, 50, &d, ev, 256);
+        auto now = std::chrono::steady_clock::now();
+        if (hangAfter && blocks >= hangAfter) { // stops answering: no heartbeat, no audio
+            cipc_sleep_ms(50);
+            if (cipc_load(&s->plug_stop)) return 0;
+            continue;
+        }
+        if (now - lastHbAt > std::chrono::milliseconds(100)) {
+            cipc_add(&s->comp_heartbeat, 1);
+            lastBeatTick++;
+        }
+        uint64_t hb = cipc_load(&s->plug_heartbeat);
+        if (hb != lastHb) {
+            lastHb = hb;
+            lastHbAt = now;
+        } else if (now - lastHbAt > std::chrono::seconds(4)) {
+            return 0; // the plug-in (the DAW) is gone: end, as the real program does
+        }
+        if (r < 0) {
+            cipc_store(&s->comp_state, CIPC_ST_STOPPED);
+            return 0;
+        }
+        if (r == 0) continue;
+        cipc_store(&s->comp_state, CIPC_ST_RUNNING);
+        unsigned n = d.frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d.frames;
+        const double inc = 2.0 * M_PI * hz / rate;
+        for (unsigned i = 0; i < n; i++) {
+            L[i] = (float)(0.5 * std::sin(phase));
+            R[i] = (float)(0.25 * std::sin(phase * 2.0));
+            phase += inc;
+        }
+        if (phase > 2 * M_PI) phase = std::fmod(phase, 2 * M_PI);
+        cipc_comp_push_audio(&c, L, R, n);
+        s->obs_tempo = d.tempo;
+        s->obs_ppq = d.ppq;
+        cipc_store(&s->obs_flags, d.flags);
+        if ((d.flags & CIPC_F_JUMP)) cipc_add(&s->obs_jumps, 1);
+        (void)expectPpq;
+        for (uint32_t i = 0; i < d.midi_count; i++) {
+            cipc_store(&s->obs_last_midi, (uint64_t)ev[i].status | ((uint64_t)ev[i].d1 << 8) | ((uint64_t)ev[i].d2 << 16));
+            cipc_add(&s->comp_midi_in, 1);
+        }
+        cipc_add(&s->comp_blocks, 1);
+        blocks++;
+        if (crashAfter && blocks >= crashAfter) {
+            cipc_set_text(&c, crashThisRun ? "stub: crashing on purpose (first run)" : "stub: crashing on purpose");
+            return 3;
+        }
+    }
+}

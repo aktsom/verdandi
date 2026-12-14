@@ -315,6 +315,13 @@ int main(int argc, char **argv) {
     const std::string path = argv[1];
     const int auxCount = std::atoi(argv[2]), auxCh = std::atoi(argv[3]);
     g_logPath = argv[4];
+    if (argc > 5) { // the directory with the stand-in norns-companion (stage P1): the plug-in starts it at activation
+#ifdef _WIN32
+        _putenv_s("VERDANDI_COMPANION_DIR", argv[5]);
+#else
+        setenv("VERDANDI_COMPANION_DIR", argv[5], 1);
+#endif
+    }
     std::remove(g_logPath.c_str());
 #ifdef _WIN32
     _putenv_s("VERDANDI_COMPANION_LOG", g_logPath.c_str());
@@ -372,6 +379,11 @@ int main(int argc, char **argv) {
 
     // ---- tones: all buses active, varying block sizes
     CHECK(prepare(A, kRealtime, 1), "prepare A");
+    sendParam(A, kParamTones, 1.0); // tones are off by default since P1 (the fallback switch)
+    {
+        std::vector<std::vector<float>> warm;
+        record(A, 2048, warm);
+    }
     checkTones(A, companion::kDefaultGainDb, "default gain");
 
     // gain change
@@ -432,7 +444,7 @@ int main(int argc, char **argv) {
     uint32_t idA = 0, cntA = 0;
     int32_t testA = 0;
     std::string st1 = stateBytes(A, idA, cntA, testA);
-    CHECK(st1.size() == 32, "state size %zu", st1.size());
+    CHECK(st1.size() == 40, "state size %zu", st1.size());
     CHECK(testA == 42, "saved test value %d", testA);
     CHECK(idA != 0, "instance id");
     CHECK(cntA == 1, "save count %u", cntA);
@@ -469,6 +481,7 @@ int main(int argc, char **argv) {
     CHECK(prepare(C, kRealtime, 1), "prepare C");
     sendParam(C, kParamTest, 7.0 / companion::kTestValueMax);
     sendParam(C, kParamGain, (-30.0 + 60.0) / 60.0);
+    sendParam(C, kParamTones, 1.0);
     runBlock(C, 128);
     C.params.clearQueue();
     uint32_t idC = 0, cntC = 0;
@@ -637,6 +650,42 @@ int main(int argc, char **argv) {
         DestroyWindow(parent);
     }
 #endif
+
+    // ---- stage P1: the companion path, against the stand-in norns-companion (tests/companion_stub.cpp)
+    if (argc > 5) {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "create instance D");
+        CHECK(prepare(D, kRealtime, 1), "prepare D (starts the companion)");
+        CHECK(D.proc->getLatencySamples() > 0, "latency is reported (%u)", D.proc->getLatencySamples());
+        // run in real time until audio arrives (the stand-in is ready after ~200 ms); main bus only
+        std::vector<std::vector<float>> rec;
+        double lvl = 0;
+        for (int tries = 0; tries < 60 && lvl < 0.1; tries++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            record(D, 4096, rec);
+            lvl = 0;
+            for (float v : rec[0]) lvl = std::max(lvl, (double)std::fabs(v));
+        }
+        CHECK(lvl > 0.1, "audio from the companion arrives on the main bus (peak %g)", lvl);
+        // keep a steady stream, then look at the tones: the stand-in plays 440 Hz (0.5) left and 880 Hz (0.25) right; the gain parameter must not touch it
+        double sumL = 0;
+        std::vector<std::vector<float>> r2;
+        for (int k = 0; k < 20; k++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            record(D, 1024, r2);
+        }
+        for (float v : r2[0]) sumL += (double)v * v;
+        CHECK(sumL > 0.0, "still playing");
+        CHECK(logHas("Verdandi companion", 3000) || logHas("companion", 3000), "the log mentions the companion");
+        // aux buses stay silent (stems are P2)
+        for (size_t ch = 2; ch < r2.size(); ch++) {
+            double mx = 0;
+            for (float v : r2[ch]) mx = std::max(mx, (double)std::fabs(v));
+            CHECK(mx == 0.0, "aux channel %zu is silent (%g)", ch, mx);
+        }
+        shutdown(D);
+        CHECK(logHas("stopped", 3000) || logHas("stop", 3000), "the log reports the companion stopped");
+    }
 
     shutdown(B);
     shutdown(A);

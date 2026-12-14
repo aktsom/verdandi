@@ -1,0 +1,320 @@
+/*
+ * companion_ipc.h (plug-in project, stage P1): the shared memory between the Verdandi Companion plug-in (in the DAW) and norns-companion.exe.
+ * One header, plain C (also compiles as C++), no dependencies; included by the plug-in (plugin/src) and by norns-companion (matron/src/platform/windows/companion).
+ * Same style as matron/src/platform/windows/audio/verdandi_bridge.h: a named mapping and named events on Windows (Local\), a POSIX shared memory with short sleeps elsewhere (the tests on Linux).
+ *
+ *   plug-in (host's audio thread)                                  norns-companion.exe (its pump thread)
+ *   per host block: a descriptor (frames, tempo, position,  --->   waits for a descriptor, applies the clock and the MIDI of the block,
+ *   play state, MIDI events), then an event                         runs the engine, writes the stereo result into the audio FIFO
+ *   per host block: takes the same number of frames out of   <---   (the FIFO was primed with P frames of silence by the plug-in: that is the latency)
+ *   the FIFO (never waits: a missing frame is silence)
+ *
+ * The plug-in's audio thread never waits, locks or allocates. The companion may wait (it is another program with its own thread).
+ */
+#ifndef VERDANDI_COMPANION_IPC_H
+#define VERDANDI_COMPANION_IPC_H
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CIPC_MAGIC 0x31435056u /* "VPC1" */
+#define CIPC_VERSION 1u
+#define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
+#define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
+#define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
+#define CIPC_MAX_BLOCK 8192u
+#define CIPC_TEXT 160
+
+/* the companion's state, as it tells it */
+enum { CIPC_ST_NONE = 0, CIPC_ST_STARTING = 1, CIPC_ST_READY = 2, CIPC_ST_RUNNING = 3, CIPC_ST_FAILED = 4, CIPC_ST_STOPPED = 5 };
+
+/* descriptor flags */
+enum { CIPC_F_PLAYING = 1, CIPC_F_LOOPING = 2, CIPC_F_JUMP = 4, CIPC_F_TEMPO = 8, CIPC_F_POS = 16, CIPC_F_RECORDING = 32 };
+
+typedef struct {
+    uint32_t frames;       /* the host block */
+    uint32_t flags;        /* CIPC_F_* */
+    double tempo;          /* quarter notes per minute (0 = not given) */
+    double ppq;            /* position of the first frame of the block, in quarter notes (valid with CIPC_F_POS) */
+    double bar_ppq;        /* position of the start of the bar */
+    int64_t proj_samples;  /* project time in samples */
+    uint64_t host_time_us; /* vb_now_us() style monotonic clock (QueryPerformanceCounter, microseconds) when the plug-in's process() was called */
+    int32_t ts_num, ts_den;
+    uint32_t midi_first;   /* index (counted, not wrapped) of the first MIDI event of this block in the MIDI ring */
+    uint32_t midi_count;
+    uint64_t block_no;
+} cipc_desc;
+
+typedef struct {
+    uint8_t status, d1, d2, pad; /* MIDI bytes: 0x90 | channel ... (channel 0 based) */
+    uint16_t offset;             /* frame offset in the block */
+    uint16_t pad2;
+    uint64_t block_no;
+} cipc_midi;
+
+typedef struct {
+    uint32_t magic, version, size, reserved;
+    uint32_t instance_no, instance_id, rate, max_block;
+    uint64_t plugin_pid;
+    /* ---- written by the companion */
+    volatile uint64_t comp_pid;
+    volatile uint64_t comp_state;        /* CIPC_ST_* */
+    volatile uint64_t comp_heartbeat;    /* +1 every 100 ms or so, whatever it does */
+    volatile uint64_t comp_blocks;       /* descriptors handled */
+    volatile uint64_t comp_frames;       /* frames produced */
+    volatile uint64_t comp_engine_frames;/* the delay the engine adds (re-blocking + the bridge to scsynth), frames */
+    volatile uint64_t comp_fifo_overruns;
+    volatile uint64_t comp_midi_in;      /* MIDI events handed to norns */
+    volatile uint64_t comp_midi_dropped;
+    /* what the companion saw last (for the window, the log and the tests) */
+    volatile double obs_tempo, obs_ppq;
+    volatile uint64_t obs_flags;
+    volatile uint64_t obs_last_midi;     /* status | d1 << 8 | d2 << 16 */
+    volatile uint64_t obs_jumps;
+    char comp_text[CIPC_TEXT];           /* the last words of the companion: why it failed, what it does */
+    /* ---- written by the plug-in */
+    volatile uint64_t plug_heartbeat;    /* +1 per process() call */
+    volatile uint64_t plug_stop;         /* 1: end now */
+    volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
+    volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
+    volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
+    volatile uint64_t desc_w, desc_r;    /* descriptors, counted */
+    volatile uint64_t midi_w, midi_r;    /* MIDI events, counted */
+    volatile uint64_t fifo_w, fifo_r;    /* frames, counted */
+    cipc_desc desc[CIPC_DESC];
+    cipc_midi midi[CIPC_MIDI];
+    float fifo[2][CIPC_FIFO];
+} cipc_shared;
+
+typedef struct {
+    cipc_shared *sh;
+    int host; /* the plug-in creates, the companion opens */
+#ifdef _WIN32
+    HANDLE map, event;
+#else
+    char name[96];
+#endif
+} cipc_t;
+
+/* ---- counters with the barriers a one writer / one reader ring needs ---- */
+#ifdef _WIN32
+static inline uint64_t cipc_load(volatile uint64_t *p) { return (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)p, 0, 0); }
+static inline void cipc_store(volatile uint64_t *p, uint64_t v) { InterlockedExchange64((volatile LONG64 *)p, (LONG64)v); }
+static inline uint64_t cipc_add(volatile uint64_t *p, uint64_t v) { return (uint64_t)InterlockedExchangeAdd64((volatile LONG64 *)p, (LONG64)v) + v; }
+#else
+static inline uint64_t cipc_load(volatile uint64_t *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static inline void cipc_store(volatile uint64_t *p, uint64_t v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+static inline uint64_t cipc_add(volatile uint64_t *p, uint64_t v) { return __atomic_add_fetch(p, v, __ATOMIC_ACQ_REL); }
+#endif
+
+static inline uint64_t cipc_now_us(void) {
+#ifdef _WIN32
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (uint64_t)((double)c.QuadPart * 1e6 / (double)f.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000ull + (uint64_t)ts.tv_nsec / 1000ull;
+#endif
+}
+
+/* ---- the operating system part ---- */
+#ifdef _WIN32
+static inline int cipc_os_open(cipc_t *b, const char *name, int create) {
+    char map[160], ev[160];
+    snprintf(map, sizeof map, "Local\\%s", name);
+    snprintf(ev, sizeof ev, "Local\\%s.ev", name);
+    if (create) {
+        b->map = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, (DWORD)sizeof(cipc_shared), map);
+        b->event = CreateEventA(NULL, FALSE, FALSE, ev);
+    } else {
+        b->map = OpenFileMappingA(FILE_MAP_ALL_ACCESS, FALSE, map);
+        b->event = OpenEventA(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, ev);
+    }
+    if (!b->map || !b->event) return -1;
+    b->sh = (cipc_shared *)MapViewOfFile(b->map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(cipc_shared));
+    return b->sh ? 0 : -1;
+}
+static inline void cipc_os_close(cipc_t *b) {
+    if (b->sh) UnmapViewOfFile(b->sh);
+    if (b->map) CloseHandle(b->map);
+    if (b->event) CloseHandle(b->event);
+    b->sh = NULL, b->map = b->event = NULL;
+}
+static inline void cipc_signal(cipc_t *b) { if (b->event) SetEvent(b->event); }
+static inline void cipc_wait(cipc_t *b, unsigned ms) { WaitForSingleObject(b->event, ms); }
+static inline void cipc_sleep_ms(unsigned ms) { Sleep(ms); }
+#else
+static inline int cipc_os_open(cipc_t *b, const char *name, int create) {
+    snprintf(b->name, sizeof b->name, "/%s", name);
+    int fd = shm_open(b->name, create ? (O_RDWR | O_CREAT | O_TRUNC) : O_RDWR, 0600);
+    if (fd < 0) return -1;
+    if (create && ftruncate(fd, (off_t)sizeof(cipc_shared)) != 0) {
+        close(fd);
+        return -1;
+    }
+    void *m = mmap(NULL, sizeof(cipc_shared), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (m == MAP_FAILED) return -1;
+    b->sh = (cipc_shared *)m;
+    return 0;
+}
+static inline void cipc_os_close(cipc_t *b) {
+    if (b->sh) munmap((void *)b->sh, sizeof(cipc_shared));
+    if (b->host && b->name[0]) shm_unlink(b->name);
+    b->sh = NULL;
+}
+static inline void cipc_signal(cipc_t *b) { (void)b; }
+static inline void cipc_wait(cipc_t *b, unsigned ms) {
+    (void)b;
+    struct timespec ts = {0, (ms > 1 ? 1 : ms) * 500000L};
+    nanosleep(&ts, NULL);
+}
+static inline void cipc_sleep_ms(unsigned ms) {
+    struct timespec ts = {(time_t)(ms / 1000), (long)(ms % 1000) * 1000000L};
+    nanosleep(&ts, NULL);
+}
+#endif
+
+/* ---- the plug-in side ---- */
+/* creates the memory (zeroed), writes the header, primes the FIFO with `prime` frames of silence. -1: the name is in use or cannot be made (not allocation free: not for the audio thread) */
+static inline int cipc_host_create(cipc_t *b, const char *name, uint32_t instance_no, uint32_t instance_id, uint32_t rate, uint32_t max_block, uint32_t prime) {
+    memset(b, 0, sizeof *b);
+    b->host = 1;
+    if (cipc_os_open(b, name, 1) != 0) return -1;
+    memset((void *)b->sh, 0, sizeof(cipc_shared));
+    cipc_shared *s = b->sh;
+    s->version = CIPC_VERSION;
+    s->size = (uint32_t)sizeof(cipc_shared);
+    s->instance_no = instance_no;
+    s->instance_id = instance_id;
+    s->rate = rate;
+    s->max_block = max_block;
+    if (prime > CIPC_FIFO / 2) prime = CIPC_FIFO / 2;
+    s->fifo_w = prime; /* the zeros are already there */
+    s->magic = CIPC_MAGIC; /* last: the companion accepts the memory only with the magic */
+    return 0;
+}
+
+/* audio thread: queue one host block. returns 0 = queued, -1 = the companion is behind (the block is dropped and counted) */
+static inline int cipc_plugin_push_block(cipc_t *b, const cipc_desc *d, const cipc_midi *ev, uint32_t nev) {
+    cipc_shared *s = b->sh;
+    uint64_t w = cipc_load(&s->desc_w), r = cipc_load(&s->desc_r);
+    uint64_t mw = cipc_load(&s->midi_w), mr = cipc_load(&s->midi_r);
+    if (w - r >= CIPC_DESC || mw - mr + nev > CIPC_MIDI) {
+        cipc_add(&s->plug_dropped_blocks, 1);
+        return -1;
+    }
+    for (uint32_t i = 0; i < nev; i++) s->midi[(mw + i) % CIPC_MIDI] = ev[i];
+    cipc_desc *slot = &s->desc[w % CIPC_DESC];
+    *slot = *d;
+    slot->midi_first = (uint32_t)mw;
+    slot->midi_count = nev;
+    cipc_store(&s->midi_w, mw + nev);
+    cipc_store(&s->desc_w, w + 1);
+    cipc_signal(b);
+    return 0;
+}
+
+/* audio thread: `frames` frames into l / r. returns the frames that were really there (the rest of l / r is zeroed). never waits */
+static inline uint32_t cipc_plugin_pop_audio(cipc_t *b, float *l, float *r, uint32_t frames) {
+    cipc_shared *s = b->sh;
+    uint64_t rd = cipc_load(&s->fifo_r), wr = cipc_load(&s->fifo_w);
+    uint64_t have = wr - rd;
+    uint32_t n = have < frames ? (uint32_t)have : frames;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t k = (uint32_t)((rd + i) % CIPC_FIFO);
+        l[i] = s->fifo[0][k];
+        r[i] = s->fifo[1][k];
+    }
+    for (uint32_t i = n; i < frames; i++) l[i] = r[i] = 0.f;
+    cipc_store(&s->fifo_r, rd + n);
+    return n;
+}
+static inline uint32_t cipc_plugin_fifo_level(cipc_t *b) { return (uint32_t)(cipc_load(&b->sh->fifo_w) - cipc_load(&b->sh->fifo_r)); }
+
+/* ---- the companion side ---- */
+/* opens an existing memory; waits up to timeout_ms for the plug-in to make it. 0 = ok */
+static inline int cipc_guest_open(cipc_t *b, const char *name, unsigned timeout_ms) {
+    memset(b, 0, sizeof *b);
+    unsigned waited = 0;
+    for (;;) {
+        if (cipc_os_open(b, name, 0) == 0 && b->sh->magic == CIPC_MAGIC && b->sh->version == CIPC_VERSION && b->sh->size == sizeof(cipc_shared)) return 0;
+        cipc_os_close(b);
+        if (waited >= timeout_ms) return -1;
+        cipc_sleep_ms(50);
+        waited += 50;
+    }
+}
+
+/* waits for the next descriptor (up to timeout_ms). 1 = got it (copied to *d; the MIDI events of it are in ev[0..d->midi_count), at most max_ev), 0 = nothing, -1 = the plug-in asked to stop */
+static inline int cipc_comp_next(cipc_t *b, unsigned timeout_ms, cipc_desc *d, cipc_midi *ev, uint32_t max_ev) {
+    cipc_shared *s = b->sh;
+    for (int pass = 0; pass < 2; pass++) {
+        if (cipc_load(&s->plug_stop)) return -1;
+        uint64_t r = cipc_load(&s->desc_r), w = cipc_load(&s->desc_w);
+        if (r < w) {
+            *d = s->desc[r % CIPC_DESC];
+            uint32_t n = d->midi_count < max_ev ? d->midi_count : max_ev;
+            for (uint32_t i = 0; i < n; i++) ev[i] = s->midi[(d->midi_first + i) % CIPC_MIDI];
+            cipc_store(&s->midi_r, (uint64_t)d->midi_first + d->midi_count);
+            cipc_store(&s->desc_r, r + 1);
+            d->midi_count = n;
+            return 1;
+        }
+        if (pass == 0 && timeout_ms) cipc_wait(b, timeout_ms);
+    }
+    return 0;
+}
+
+/* writes frames to the FIFO. false when it is full (counted as an overrun) */
+static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r, uint32_t frames) {
+    cipc_shared *s = b->sh;
+    uint64_t wr = cipc_load(&s->fifo_w), rd = cipc_load(&s->fifo_r);
+    if (wr - rd + frames > CIPC_FIFO) {
+        cipc_add(&s->comp_fifo_overruns, 1);
+        return 0;
+    }
+    for (uint32_t i = 0; i < frames; i++) {
+        uint32_t k = (uint32_t)((wr + i) % CIPC_FIFO);
+        s->fifo[0][k] = l[i];
+        s->fifo[1][k] = r[i];
+    }
+    cipc_store(&s->fifo_w, wr + frames);
+    cipc_add(&b->sh->comp_frames, frames);
+    return 1;
+}
+
+static inline void cipc_set_text(cipc_t *b, const char *text) {
+    if (!b->sh) return;
+    snprintf(b->sh->comp_text, CIPC_TEXT, "%s", text);
+}
+
+static inline void cipc_close(cipc_t *b) {
+    if (b->sh && b->host) cipc_store(&b->sh->plug_stop, 1);
+    if (b->host) cipc_signal(b);
+    cipc_os_close(b);
+}
+
+#ifdef __cplusplus
+}
+#endif
+#endif

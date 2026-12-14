@@ -5,6 +5,7 @@
 #include "public.sdk/source/vst/vstaudioeffect.h"
 
 #include "companion_config.h"
+#include "link.h"
 #include "log.h"
 #include "shared_info.h"
 
@@ -25,7 +26,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     Steinberg::tresult PLUGIN_API canProcessSampleSize(Steinberg::int32 symbolicSampleSize) SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API setBusArrangements(Steinberg::Vst::SpeakerArrangement *inputs, Steinberg::int32 numIns, Steinberg::Vst::SpeakerArrangement *outputs, Steinberg::int32 numOuts) SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData &data) SMTG_OVERRIDE;
-    Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE { return 0; }
+    Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE { return info_ ? info_->latencyFrames.load() : 0; }
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream *state) SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream *state) SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API connect(Steinberg::Vst::IConnectionPoint *other) SMTG_OVERRIDE;
@@ -34,9 +35,12 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     void sendToken();
     void push(const LogRecord &r) { ring_.push(r); }
     void renderTones(Steinberg::Vst::ProcessData &data);
+    void renderMain(Steinberg::Vst::ProcessData &data, const cipc_desc &desc, bool offline);
+    void queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset);
 
     std::shared_ptr<SharedInfo> info_;
     InstanceTag tag_;
+    std::unique_ptr<CompanionLink> link_;
     Ring ring_;
     int64_t token_ = 0;
     bool registered_ = false, acquired_ = false, terminated_ = false;
@@ -57,6 +61,14 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
     std::chrono::steady_clock::time_point winStart_;
     bool speedWarned_ = false;
+
+    // the companion (P1), audio thread state (fixed size)
+    uint32_t seenEpoch_ = 0;
+    bool priming_ = true, wasOffline_ = false, offlineSaid_ = false, wasRunning_ = false;
+    uint64_t blockNo_ = 0;
+    cipc_midi mbuf_[256];
+    uint32_t nMidi_ = 0;
+    int32_t setupMaxBlock_ = 512;
 };
 
 } // namespace companion

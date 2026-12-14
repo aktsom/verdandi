@@ -24,7 +24,7 @@ tresult PLUGIN_API CompanionController::initialize(FUnknown *context) {
     auto *test = new RangeParameter(USTRING("Test value"), kParamTest, nullptr, 0, kTestValueMax, 0, kTestValueMax, ParameterInfo::kCanAutomate);
     test->setPrecision(0);
     parameters.addParameter(test);
-    parameters.addParameter(new RangeParameter(USTRING("Tones"), kParamTones, nullptr, 0, 1, 1, 1, ParameterInfo::kCanAutomate));
+    parameters.addParameter(new RangeParameter(USTRING("Test tones"), kParamTones, nullptr, 0, 1, 0, 1, ParameterInfo::kCanAutomate));
     for (int n = 0; n < kMidiCtrlCount; n++) {
         char title[40];
         std::snprintf(title, sizeof title, "MIDI controller %d", n);
@@ -48,7 +48,7 @@ tresult PLUGIN_API CompanionController::setComponentState(IBStream *state) {
     if (!s.readInt32u(magic) || magic != 0x31544356 || !s.readInt32(version) || !s.readInt32(test) || !s.readDouble(gain) || !s.readInt32(tones)) return kResultFalse;
     setParamNormalized(kParamTest, (double)test / kTestValueMax);
     setParamNormalized(kParamGain, (gain - kMinGainDb) / (kMaxGainDb - kMinGainDb));
-    setParamNormalized(kParamTones, tones ? 1.0 : 0.0);
+    setParamNormalized(kParamTones, (version >= 2 && tones) ? 1.0 : 0.0);
     return kResultOk;
 }
 

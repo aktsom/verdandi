@@ -26,7 +26,7 @@ add_subdirectory(${VST3_SDK_ROOT} ${CMAKE_BINARY_DIR}/vst3sdk)
 smtg_enable_vst3_sdk()
 
 set(COMPANION_SOURCES
-  src/processor.cpp src/controller.cpp src/log.cpp src/entry.cpp src/editor_win.cpp)
+  src/processor.cpp src/controller.cpp src/log.cpp src/entry.cpp src/editor_win.cpp src/link.cpp src/launch.cpp)
 
 # the variants table: name | target | aux buses | channels per aux bus | class id set (ids.h)
 # a third layout = one more line here and one more block in src/ids.h
@@ -55,6 +55,17 @@ foreach(v IN LISTS COMPANION_VARIANTS)
   endif()
   list(APPEND COMPANION_TARGETS ${vtarget})
 endforeach()
+
+# a stand-in for norns-companion (same protocol, plays a known sine, reports what it received): the tests of the plug-in's supervisor and audio path run against it
+add_executable(norns-companion tests/companion_stub.cpp)
+target_include_directories(norns-companion PRIVATE ipc)
+if(UNIX AND NOT APPLE)
+  target_link_libraries(norns-companion PRIVATE pthread)
+endif()
+set_target_properties(norns-companion PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/stub")
+if(WIN32)
+  target_compile_definitions(norns-companion PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 
 # the test host: loads a built module like a DAW would, without Ableton
 add_executable(companion_test_host tests/test_host.cpp ${VST3_SDK_ROOT}/public.sdk/source/common/memorystream.cpp)

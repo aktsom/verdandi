@@ -28,7 +28,9 @@ namespace {
 std::atomic<uint32_t> gInstanceCounter{0};
 
 constexpr uint32_t kStateMagic = 0x31544356; // "VCT1"
-constexpr int32 kStateVersion = 1;
+constexpr int32 kStateVersion = 2;       // 2 (P1): version 1 plus chunk records (tag, length, bytes); version 1 still loads
+constexpr uint32_t kChunkScript = 0x53445256; // "VRDS": Verdandi's own state (script path, params, psets): empty in P1, the place for it later
+constexpr uint32_t kMaxChunk = 1u << 24;
 
 uint32_t randomId() {
     // not a security matter: a name for the instance in the log. time and a counter are enough
@@ -72,6 +74,8 @@ CompanionProcessor::CompanionProcessor() {
     tag_.id.store(randomId());
     info_->instanceNo.store(no);
     info_->instanceId.store(tag_.id.load());
+    info_->tonesOn.store(false);
+    link_.reset(new CompanionLink(info_.get(), &tag_));
 }
 
 CompanionProcessor::~CompanionProcessor() {
@@ -112,6 +116,7 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 tresult PLUGIN_API CompanionProcessor::terminate() {
     if (terminated_) return kResultOk;
     terminated_ = true;
+    if (link_) link_->stop();
     if (acquired_) {
         acquired_ = false;
         info_->active.store(false);
@@ -151,12 +156,22 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         r.a = 1;
         push(r);
         sendToken();
+        // the companion starts here, when audio is activated: never while the host scans
+        seenEpoch_ = 0;
+        priming_ = true;
+        wasOffline_ = false;
+        offlineSaid_ = false;
+        wasRunning_ = false;
+        nMidi_ = 0;
+        blockNo_ = 0;
+        link_->start((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
     } else {
         LogRecord r;
         r.type = LT_ACTIVE;
         r.a = 0;
         push(r);
         info_->active.store(false);
+        link_->stop();
         if (acquired_) {
             // the record above is written by the log thread before it stops (it drains once more when it ends)
             acquired_ = false;
@@ -179,6 +194,7 @@ tresult PLUGIN_API CompanionProcessor::activateBus(MediaType type, BusDirection 
 
 tresult PLUGIN_API CompanionProcessor::setupProcessing(ProcessSetup &setup) {
     sampleRate_ = setup.sampleRate;
+    setupMaxBlock_ = setup.maxSamplesPerBlock;
     for (int c = 0; c < kTotalChannels; c++) {
         inc_[c] = 2.0 * M_PI * channelHz(c) / (setup.sampleRate > 0 ? setup.sampleRate : 48000.0);
     }
@@ -237,6 +253,9 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
     s.writeInt32(info_->tonesOn.load() ? 1 : 0);
     s.writeInt32u(info_->instanceId.load());
     s.writeInt32u(n);
+    // chunks (version 2): the state of Verdandi itself will live here (P1 writes an empty one: the place is reserved, nothing is stored yet)
+    s.writeInt32u(kChunkScript);
+    s.writeInt32u(0);
     char b[160];
     std::snprintf(b, sizeof b, "state SAVED by the host (save number %u): test value %d, gain %.1f dB, tones %s", n, (int)info_->testValue.load(), info_->gainDb.load(), info_->tonesOn.load() ? "on" : "off");
     logText(&tag_, b);
@@ -250,13 +269,26 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     int32 version = 0, test = 0, tones = 1;
     double gain = kDefaultGainDb;
     uint32 id = 0, count = 0;
-    if (!s.readInt32u(magic) || magic != kStateMagic || !s.readInt32(version) || version != kStateVersion) {
+    if (!s.readInt32u(magic) || magic != kStateMagic || !s.readInt32(version) || version < 1 || version > kStateVersion) {
         logText(&tag_, "state RESTORE failed: not a state of this plug-in (ignored)");
         return kResultFalse;
     }
     if (!s.readInt32(test) || !s.readDouble(gain) || !s.readInt32(tones) || !s.readInt32u(id) || !s.readInt32u(count)) {
         logText(&tag_, "state RESTORE failed: the state is cut short (ignored)");
         return kResultFalse;
+    }
+    // chunks of a version 2 state: read what is known, skip the rest (a state written by a newer build must not fail)
+    if (version >= 2) {
+        uint32 tag = 0, len = 0;
+        while (s.readInt32u(tag) && s.readInt32u(len)) {
+            if (len > kMaxChunk) break;
+            if (tag == kChunkScript) {
+                // (nothing to restore yet)
+            }
+            if (len && !s.skip((TSize)len)) break;
+        }
+    } else {
+        tones = 0; // a P0 project: its test tones were switched on for the test, Verdandi must not be hidden by them
     }
     if (test < 0) test = 0;
     if (test > kTestValueMax) test = kTestValueMax;
@@ -287,9 +319,14 @@ void CompanionProcessor::renderTones(ProcessData &data) {
     const float a0 = g0 * o0, a1 = g1 * o1;
     const float step = n > 0 ? (a1 - a0) / (float)n : 0.f;
     int ch0 = 0;
+    const bool silent = a0 == 0.f && a1 == 0.f;
     for (int32 b = 0; b < data.numOutputs && b < kBusCount; b++) {
         AudioBusBuffers &out = data.outputs[b];
         const int busCh = b == 0 ? kMainChannels : kAuxChannels;
+        if (b == 0 && silent) { // tones off: the main output is Verdandi's (renderMain)
+            ch0 += busCh;
+            continue;
+        }
         if (out.numChannels > 0 && out.channelBuffers32) {
             for (int32 c = 0; c < out.numChannels && c < busCh; c++) {
                 float *buf = out.channelBuffers32[c];
@@ -298,6 +335,10 @@ void CompanionProcessor::renderTones(ProcessData &data) {
                 double ph = phase_[ch];
                 const double inc = inc_[ch];
                 float amp = a0;
+                if (silent) {
+                    for (int32 i = 0; i < n; i++) buf[i] = 0.f;
+                    continue;
+                }
                 for (int32 i = 0; i < n; i++) {
                     buf[i] = amp * (float)std::sin(ph);
                     ph += inc;
@@ -314,8 +355,80 @@ void CompanionProcessor::renderTones(ProcessData &data) {
     curTones_ = o1;
 }
 
+void CompanionProcessor::queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset) {
+    if (nMidi_ >= 256) return;
+    cipc_midi &m = mbuf_[nMidi_++];
+    m.status = status;
+    m.d1 = d1 & 0x7f;
+    m.d2 = d2 & 0x7f;
+    m.pad = 0;
+    m.offset = (uint16_t)(offset < 0 ? 0 : (offset > 0xffff ? 0xffff : offset));
+    m.pad2 = 0;
+    m.block_no = blockNo_;
+}
+
+// Verdandi's stereo sound on the main output. The audio thread never waits: it hands the block to the companion and takes what is ready (see companion_ipc.h)
+void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bool offline) {
+    if (data.numOutputs < 1) return;
+    AudioBusBuffers &mb = data.outputs[0];
+    if (mb.numChannels < 2 || !mb.channelBuffers32) return;
+    float *L = mb.channelBuffers32[0], *R = mb.channelBuffers32[1];
+    const uint32_t n = desc.frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : desc.frames;
+    CompanionLink &lk = *link_;
+    bool sound = false;
+    if (offline) {
+        info_->offlineSilence.store(true, std::memory_order_relaxed);
+        if (lk.active()) cipc_store(&lk.ipc()->sh->plug_offline, 1);
+        wasOffline_ = true;
+        if (nMidi_) info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed);
+        if (!offlineSaid_) {
+            offlineSaid_ = true;
+            LogRecord r;
+            r.type = LT_OFFLINE;
+            r.a = 2; // "real-time only"
+            push(r);
+        }
+    } else if (lk.active()) {
+        cipc_t *ipc = lk.ipc();
+        if (wasOffline_) {
+            wasOffline_ = false;
+            offlineSaid_ = false;
+            info_->offlineSilence.store(false, std::memory_order_relaxed);
+            cipc_store(&ipc->sh->plug_offline, 0);
+            cipc_store(&ipc->sh->fifo_r, cipc_load(&ipc->sh->fifo_w)); // what was left from before is old
+            priming_ = true;
+        }
+        uint32_t ep = lk.epoch();
+        if (ep != seenEpoch_) { // the companion (re)started: begin again
+            seenEpoch_ = ep;
+            cipc_store(&ipc->sh->fifo_r, cipc_load(&ipc->sh->fifo_w));
+            priming_ = true;
+        }
+        if (lk.running()) {
+            cipc_plugin_push_block(ipc, &desc, mbuf_, nMidi_);
+            if (priming_ && cipc_plugin_fifo_level(ipc) >= lk.prime()) priming_ = false;
+            if (!priming_) {
+                uint32_t got = cipc_plugin_pop_audio(ipc, L, R, n);
+                if (got < n) {
+                    cipc_add(&ipc->sh->plug_underruns, 1);
+                    priming_ = true;
+                }
+                sound = true;
+            }
+        } else if (nMidi_) {
+            info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed); // Verdandi is not up yet: this MIDI is lost (counted, shown)
+        }
+    }
+    if (!sound) {
+        for (uint32_t i = 0; i < n; i++) L[i] = R[i] = 0.f;
+    }
+    mb.silenceFlags = sound ? 0 : 3;
+}
+
 tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     SharedInfo &I = *info_;
+    nMidi_ = 0;
+    blockNo_++;
 
     // 1. parameters (the test value, the gain, the tones switch) and MIDI controllers (they arrive as parameter changes)
     if (data.inputParameterChanges) {
@@ -335,6 +448,10 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     uint16_t d2 = (uint16_t)(v * 16383.0 + 0.5);
                     I.pushMidi(packMidi(kController, 0, ctrl, d2, (uint16_t)(off > 0xffff ? 0xffff : off)));
                     I.midiCtrlSeen.fetch_add(1, std::memory_order_relaxed);
+                    if (ctrl < 128) queueMidi(0xB0, (uint8_t)ctrl, (uint8_t)(v * 127.0 + 0.5), off);
+                    else if (ctrl == 128) queueMidi(0xD0, (uint8_t)(v * 127.0 + 0.5), 0, off);                 // channel pressure
+                    else if (ctrl == 129) { int b14 = (int)(v * 16383.0 + 0.5); queueMidi(0xE0, (uint8_t)(b14 & 0x7f), (uint8_t)(b14 >> 7), off); } // pitch bend
+                    else if (ctrl == 130) queueMidi(0xC0, (uint8_t)(v * 127.0 + 0.5), 0, off);                 // program change
                     LogRecord r;
                     r.type = LT_MIDI;
                     r.a = kController;
@@ -377,6 +494,12 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                 continue;
             }
             uint16_t off = (uint16_t)(ev.sampleOffset > 0xffff ? 0xffff : (ev.sampleOffset < 0 ? 0 : ev.sampleOffset));
+            {
+                uint8_t chn = ch & 0x0f, v7 = (uint8_t)((d2 * 127 + 8191) / 16383);
+                if (kind == kNoteOn) queueMidi(0x90 | chn, (uint8_t)d1, v7 ? v7 : 1, off);
+                else if (kind == kNoteOff) queueMidi(0x80 | chn, (uint8_t)d1, v7, off);
+                else queueMidi(0xA0 | chn, (uint8_t)d1, v7, off);
+            }
             I.pushMidi(packMidi(kind, ch, d1, d2, off));
             LogRecord r;
             r.type = LT_MIDI;
@@ -475,7 +598,23 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     lastPpq_ = ppq;
     prevN_ = n;
 
-    // 4. the tones
+    // 4. Verdandi (the companion's sound on the main output), then the test tones when they are switched on
+    {
+        cipc_desc desc;
+        memset(&desc, 0, sizeof desc);
+        desc.frames = (uint32_t)n;
+        desc.flags = (playing ? CIPC_F_PLAYING : 0) | ((flags & ProcessContext::kCycleActive) ? CIPC_F_LOOPING : 0) | ((flags & ProcessContext::kRecording) ? CIPC_F_RECORDING : 0) |
+                     ((flags & ProcessContext::kTempoValid) ? CIPC_F_TEMPO : 0) | ((flags & ProcessContext::kProjectTimeMusicValid) ? CIPC_F_POS : 0) | (jump ? CIPC_F_JUMP : 0);
+        desc.tempo = tempo;
+        desc.ppq = ppq;
+        desc.bar_ppq = bar;
+        desc.proj_samples = proj;
+        desc.host_time_us = cipc_now_us();
+        desc.ts_num = tsn;
+        desc.ts_den = tsd;
+        desc.block_no = blockNo_;
+        renderMain(data, desc, data.processMode == kOffline);
+    }
     renderTones(data);
 
     // 5. speed (audio time per wall clock time) and the heartbeat of the log
