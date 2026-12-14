@@ -20,6 +20,11 @@ pack() { # <target> <name>
 }
 pack companion_6mono "Verdandi Companion Test 6 mono"
 pack companion_3stereo "Verdandi Companion Test 3 stereo"
+# stage P1: the runtime of the companion (norns-companion.exe, SuperCollider, lua, sc ...), made by make-runtime.sh; RUNTIME_DIR is optional (a zip without it still installs, and says so)
+if [ -n "${RUNTIME_DIR:-}" ] && [ -d "$RUNTIME_DIR" ]; then
+    mkdir -p "$STAGE/runtime"
+    cp -r "$RUNTIME_DIR/." "$STAGE/runtime/"
+fi
 cp "$PLUGIN/install/install.cmd" "$PLUGIN/install/uninstall.cmd" "$STAGE/"
 sed "s/@COMMIT@/$SHORT/g" "$PLUGIN/install/README-zip.txt" > "$STAGE/README.txt"
 sed -i 's/\r$//; s/$/\r/' "$STAGE/README.txt"

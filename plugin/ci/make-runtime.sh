@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Makes the runtime folder of the companion (plugin stage P1) from the standalone's zip (the one windows-m1 builds on this very commit) and the companion's own build.
+# usage: make-runtime.sh <folder with the standalone zip (m1-zip)> <folder with norns-companion.exe and its DLLs> <out folder>
+# The runtime is a COPY: it is installed in a folder of its own, never in the standalone's, and it holds no launcher, no maiden and no standalone norns.exe, so nothing in it can be taken for the standalone
+# (the standalone's launcher only ever ends programs that run from its own folder).
+set -eu
+ZIPDIR="${1:?folder with the standalone zip}"; COMP="${2:?companion folder}"; OUT="${3:?out folder}"
+PY="$(command -v python3 || command -v python)"
+ZIP="$(ls "$ZIPDIR"/*.zip | grep -v -i asio | head -1)"
+echo "standalone zip: $ZIP"
+rm -rf "$OUT"; mkdir -p "$OUT"
+"$PY" -I -c "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$ZIP" "$OUT.x"
+APP="$(find "$OUT.x" -maxdepth 2 -name norns.exe -printf '%h\n' | head -1)"
+[ -n "$APP" ] || { echo "no norns.exe in the standalone zip"; exit 1; }
+cp -r "$APP/." "$OUT/"
+rm -rf "$OUT.x"
+# out: what the standalone's start-up needs and the companion does not
+rm -f "$OUT/Verdandi.exe" "$OUT/norns.exe" "$OUT/ws-wrapper.exe"
+rm -rf "$OUT/maiden"
+# in: the companion's norns and its DLLs (the same DLLs as the standalone's: copied only when missing)
+cp "$COMP/norns-companion.exe" "$OUT/"
+for d in "$COMP"/*.dll; do [ -f "$d" ] && [ ! -f "$OUT/$(basename "$d")" ] && cp "$d" "$OUT/"; done
+# the standalone's PortAudio DLLs (sound card access) are not needed by the companion: left out so that nothing in this folder can open a card
+rm -f "$OUT"/libportaudio*.dll
+{ echo "Verdandi companion runtime (plugin stage P1)"; echo "commit ${GITHUB_SHA:-unknown}"; } > "$OUT/BUILD.txt"
+du -sh "$OUT" | tee -a "$OUT/BUILD.txt"
+ls "$OUT" | head -40

@@ -26,6 +26,7 @@ set "FAILED=0"
 for /f "usebackq tokens=* delims=" %%L in ("%REC%\installed.txt") do call :one "%%L"
 if "%FAILED%"=="1" goto :partial
 del /q "%REC%\installed.txt"
+if exist "%REC%\runtime.txt" del /q "%REC%\runtime.txt"
 rmdir "%REC%" 2>nul
 echo Uninstalled.
 goto :end
@@ -38,6 +39,7 @@ exit /b %FAILED%
 :one
 set "P=%~1"
 if /i "%P:~0,4%"=="DIR|" goto :dir
+if /i "%P:~0,8%"=="RUNTIME|" goto :runtime
 for %%N in ("%P%") do set "NAME=%%~nxN"
 rem only ever a folder that we named ourselves
 if /i "%NAME%"=="Verdandi Companion Test 6 mono.vst3" goto :ours
@@ -51,6 +53,17 @@ rmdir /s /q "%P%"
 if exist "%P%" set "FAILED=1"
 if exist "%P%" echo COULD NOT remove %P%
 if not exist "%P%" echo removed %P%
+exit /b 0
+:runtime
+rem the runtime folder that install.cmd copied: only the folder named runtime inside our own ProgramData folder
+set "R=%P:~8%"
+if /i not "%R%"=="%REC%\runtime" echo skipped ^(not ours^): %R%
+if /i not "%R%"=="%REC%\runtime" exit /b 0
+if not exist "%R%" exit /b 0
+rmdir /s /q "%R%"
+if exist "%R%" set "FAILED=1"
+if exist "%R%" echo COULD NOT remove %R%
+if not exist "%R%" echo removed %R%
 exit /b 0
 :dir
 rem a folder that install.cmd created itself, removed only when it is empty

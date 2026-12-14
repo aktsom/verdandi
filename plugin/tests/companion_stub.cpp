@@ -89,6 +89,7 @@ int main(int argc, char **argv) {
     double phase = 0;
     uint64_t lastHb = cipc_load(&s->plug_heartbeat);
     auto lastHbAt = std::chrono::steady_clock::now();
+    auto lastBeat = lastHbAt;
     uint64_t lastBeatTick = 0;
     double expectPpq = -1;
     unsigned long long blocks = 0;
@@ -101,8 +102,9 @@ int main(int argc, char **argv) {
             if (cipc_load(&s->plug_stop)) return 0;
             continue;
         }
-        if (now - lastHbAt > std::chrono::milliseconds(100)) {
+        if (now - lastBeat > std::chrono::milliseconds(100)) {
             cipc_add(&s->comp_heartbeat, 1);
+            lastBeat = now;
             lastBeatTick++;
         }
         uint64_t hb = cipc_load(&s->plug_heartbeat);

@@ -48,12 +48,24 @@ if not exist "%REC%\installed.txt" type nul > "%REC%\installed.txt"
 
 call :copyone "%SRC1%" "Verdandi Companion Test 6 mono.vst3" || goto :fail
 call :copyone "%SRC2%" "Verdandi Companion Test 3 stereo.vst3" || goto :fail
+rem stage P1: the runtime (norns, SuperCollider ...) goes into a folder of its own below ProgramData, never into the folder of the standalone Verdandi; runtime.txt tells the plug-in where it is
+if exist "%HERE%runtime\norns-companion.exe" (
+  echo Installing the Verdandi runtime into: %REC%\runtime  ^(this takes a minute^)
+  if exist "%REC%\runtime" rmdir /s /q "%REC%\runtime"
+  xcopy "%HERE%runtime" "%REC%\runtime\" /e /i /y /q >nul
+  if errorlevel 1 goto :fail
+  >"%REC%\runtime.txt" echo %REC%\runtime
+  >>"%REC%\installed.txt" echo RUNTIME^|%REC%\runtime
+) else (
+  echo NOTE: this zip has no runtime folder: the plug-ins will start but say that Verdandi is not installed.
+)
 if "%MADE_DIR%"=="1" >>"%REC%\installed.txt" echo DIR^|%DEST%
 
 echo.
 echo Done. Installed:
 echo     %DEST%\Verdandi Companion Test 6 mono.vst3
 echo     %DEST%\Verdandi Companion Test 3 stereo.vst3
+if exist "%REC%\runtime.txt" echo     %REC%\runtime  ^(the Verdandi runtime^)
 echo List of what was installed: %REC%\installed.txt
 if "%SYSTEM%"=="1" echo Next: start Ableton Live and rescan plug-ins ^(Preferences - Plug-ins - Rescan^), or just restart Live.
 if "%SYSTEM%"=="0" echo Next: in Ableton Live open Preferences - Plug-ins, switch on "Use VST3 Plug-In Custom Folder" and choose that folder, then Rescan.

@@ -8,7 +8,7 @@
 set -eu
 GH="${GH:-gh}"
 SHA="${GITHUB_SHA:?}"; REPO="${GITHUB_REPOSITORY:?}"; ZIP_DIR="${ZIP_DIR:?}"; BASE_SHA="${BASE_SHA:?}"
-KEEP="${KEEP:-5}"
+KEEP="${KEEP:-3}"
 SHORT="$(printf '%s' "$SHA" | cut -c1-7)"
 NAME="Verdandi-Companion-Test-$SHORT.zip"
 [ -f "$ZIP_DIR/$NAME" ] || { echo "the zip $NAME is not in $ZIP_DIR"; exit 1; }
@@ -20,7 +20,7 @@ cp "$ZIP_DIR/$NAME" "$WORK/Verdandi-Companion-Test-latest.zip"
 printf '%s  Verdandi-Companion-Test-latest.zip\n' "$(cut -d' ' -f1 "$ZIP_DIR/$NAME.sha256")" > "$WORK/Verdandi-Companion-Test-latest.zip.sha256"
 printf 'commit %s\nrun %s\n' "$SHA" "$RUN_URL" > "$WORK/BUILD.txt"
 cat > "$WORK/notes.md" <<EON
-**Verdandi Companion Test, stage P0** (a tone-only VST3 test plug-in for Ableton Live on Windows). Build of commit \`$SHORT\` ([run]($RUN_URL)).
+**Verdandi Companion Test, stage P1** (a VST3 instrument for Ableton Live on Windows: Verdandi runs inside it; the six mono / three stereo extra outputs stay silent until stage P2). Build of commit \`$SHORT\` ([run]($RUN_URL)).
 
 Download \`$NAME\` (the same file as \`Verdandi-Companion-Test-latest.zip\`), unzip it, run \`install.cmd\`. README.txt is inside the zip. This is a separate project from the Verdandi standalone: it has its own release and does not touch \`windows-latest\` or the Linux package.
 The commit of the build is in the file name and in BUILD.txt (the tag of this release stays on the commit the plug-in project started from).
@@ -30,9 +30,9 @@ if "$GH" release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
     "$GH" release upload "$TAG" "${ASSETS[@]}" --repo "$REPO" --clobber
     "$GH" api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null 2>&1 \
         && echo "tag moved to $SHORT" || echo "tag stays where it is (GitHub did not allow moving it); the files are this build"
-    "$GH" release edit "$TAG" --repo "$REPO" --title "Verdandi Companion Test (P0): newest build $SHORT" --notes-file "$WORK/notes.md" --prerelease
+    "$GH" release edit "$TAG" --repo "$REPO" --title "Verdandi Companion Test (P1): newest build $SHORT" --notes-file "$WORK/notes.md" --prerelease
 else
-    "$GH" release create "$TAG" "${ASSETS[@]}" --repo "$REPO" --target "$BASE_SHA" --title "Verdandi Companion Test (P0): newest build $SHORT" --notes-file "$WORK/notes.md" --prerelease
+    "$GH" release create "$TAG" "${ASSETS[@]}" --repo "$REPO" --target "$BASE_SHA" --title "Verdandi Companion Test (P1): newest build $SHORT" --notes-file "$WORK/notes.md" --prerelease
     "$GH" api -X PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null 2>&1 \
         && echo "tag moved to $SHORT" || echo "tag stays on the base commit (GitHub did not allow moving it); the files are this build"
 fi

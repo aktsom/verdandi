@@ -172,7 +172,8 @@ int vcomp_engine_prepare(void) {
     SetEnvironmentVariableW(L"NORNS_DISPLAY_NAME", L"Verdandi plug-in");
     SetEnvironmentVariableW(L"SDL_NO_SIGNAL_HANDLERS", L"1");
     SetEnvironmentVariableW(L"VERDANDI_NULL_AUDIO", L"1"); /* scsynth never opens a sound device: its driver takes the bridge */
-    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_WINDOW", NULL, 0) == 0) SetEnvironmentVariableW(L"SDL_VIDEODRIVER", L"dummy"); /* no norns window inside a DAW's track: the screen is not shown (a later stage) */
+    /* the norns window is the companion's own window (as the standalone's): that is where a script is chosen and played. VERDANDI_COMPANION_HEADLESS=1 (the CI) shows none */
+    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_HEADLESS", NULL, 0) > 0) SetEnvironmentVariableW(L"SDL_VIDEODRIVER", L"dummy");
     wchar_t oldpath[32000], path[32768];
     GetEnvironmentVariableW(L"PATH", oldpath, 32000);
     _snwprintf(path, 32767, L"%ls;%ls\\supercollider;%ls\\tools\\mingit\\cmd;%ls", g_app, g_app, g_app, oldpath);

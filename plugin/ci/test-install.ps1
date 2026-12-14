@@ -33,6 +33,14 @@ foreach ($n in @($n6, $n3)) {
 }
 if (-not (Test-Path (Join-Path $rec 'installed.txt'))) { Fail 'no installed.txt' }
 Get-Content (Join-Path $rec 'installed.txt')
+$hasRuntime = Test-Path (Join-Path $Pkg 'runtime\norns-companion.exe')
+if ($hasRuntime) {
+    $rt = Join-Path $rec 'runtime'
+    if (-not (Test-Path (Join-Path $rt 'norns-companion.exe'))) { Fail 'runtime not installed' }
+    $txt = (Get-Content (Join-Path $rec 'runtime.txt') -Raw).Trim()
+    if ($txt -ne $rt) { Fail "runtime.txt says '$txt', want '$rt'" }
+    Write-Host "runtime installed: $rt"
+}
 Write-Host '--- install again (must replace, not duplicate)'
 Run 'install.cmd' $null
 $lines = @(Get-Content (Join-Path $rec 'installed.txt') | Where-Object { $_ -like '*.vst3' })
@@ -40,7 +48,7 @@ Write-Host "record has $($lines.Count) vst3 lines"
 Write-Host '--- uninstall'
 Run 'uninstall.cmd' $null
 foreach ($n in @($n6, $n3)) { if (Test-Path (Join-Path $sys $n)) { Fail "still there: $n" } }
-if (Test-Path $rec) { Fail 'record folder still there' }
+if (Test-Path $rec) { Fail 'record folder still there (runtime not removed?)' }
 if (-not (Test-Path (Join-Path $other 'keep.txt'))) { Fail 'unrelated plug-in folder was touched' }
 if (-not (Test-Path $otherFile)) { Fail 'unrelated file was touched' }
 

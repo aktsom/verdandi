@@ -306,6 +306,129 @@ static void shutdown(Inst &I) {
     I.comp = nullptr;
 }
 
+
+static void setEnvVar(const char *k, const char *v) {
+#ifdef _WIN32
+    _putenv_s(k, v ? v : "");
+#else
+    if (v) setenv(k, v, 1); else unsetenv(k);
+#endif
+}
+
+// runs real-time blocks for up to `sec` seconds; returns the peak of the main bus seen in the last second of the run (0 = silent)
+static double runFor(Inst &I, double sec, bool stopOnSound) {
+    auto t0 = std::chrono::steady_clock::now();
+    double peak = 0;
+    long long done = 0;
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < sec) {
+        I.ctx.projectTimeSamples = done;
+        runBlock(I, 512);
+        done += 512;
+        double p = 0;
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < 512; i++) p = std::max(p, (double)std::fabs(I.bufs[c][i]));
+        peak = std::max(peak, p);
+        if (stopOnSound && p > 0.1) break;
+        std::this_thread::sleep_for(std::chrono::microseconds((int)(1e6 * 512 / kSR)));
+    }
+    return peak;
+}
+
+static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const std::string &goodDir) {
+    // 1. a runtime folder that does not exist: the plug-in keeps running, the output is silent, the reason is in the log
+    {
+        setEnvVar("VERDANDI_COMPANION_DIR", "/nonexistent/verdandi-runtime");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        double pk = runFor(D, 1.5, false);
+        CHECK(pk == 0.0, "no runtime: silent output (%g)", pk);
+        CHECK(logHas("FAILED", 2000) || logHas("not found", 2000) || logHas("cannot", 2000) || logHas("does not", 2000), "no runtime: the reason is in the log");
+        shutdown(D);
+    }
+    setEnvVar("VERDANDI_COMPANION_DIR", goodDir.c_str());
+    // 2. the companion says it failed
+    {
+        setEnvVar("STUB_FAIL_TEXT", "stub boom: the engine could not start");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        double pk = runFor(D, 2.0, false);
+        CHECK(pk == 0.0, "failed companion: silent output (%g)", pk);
+        CHECK(logHas("stub boom: the engine could not start", 2000), "failed companion: its message is in the log");
+        shutdown(D);
+        setEnvVar("STUB_FAIL_TEXT", nullptr);
+    }
+    // 3. a crash: restarted once, plays again
+    {
+        std::string once = g_logPath + ".crashonce";
+        std::remove(once.c_str());
+        setEnvVar("STUB_CRASH_ONCE_FILE", once.c_str());
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        double pk = runFor(D, 8.0, false);
+        CHECK(logHas("starting it once more", 2000), "crash: restarted once (log)");
+        D.bufs[0].assign(D.bufs[0].size(), 0.f);
+        double pk2 = runFor(D, 4.0, true);
+        CHECK(pk > 0.1 || pk2 > 0.1, "crash: sound before or after the restart (%g, %g)", pk, pk2);
+        CHECK(pk2 > 0.1, "crash: plays again after the restart (%g)", pk2);
+        shutdown(D);
+        setEnvVar("STUB_CRASH_ONCE_FILE", nullptr);
+        std::remove(once.c_str());
+    }
+    // 4. offline (freeze, bounce): no Verdandi, silence, the warning in the log
+    {
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kOffline, 1);
+        double pk = runFor(D, 1.0, false);
+        CHECK(pk == 0.0, "offline: silent output (%g)", pk);
+        CHECK(logHas("real-time only", 2000), "offline: the warning says real-time only");
+        shutdown(D);
+    }
+}
+
+// stage P1, "full" mode: the REAL companion (norns-companion.exe with sclang and scsynth from the runtime folder) behind the plug-in, driven like a DAW in real time for a while.
+// usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> full <seconds> . It checks the start at activation, the ready message, that blocks flow, the stop, and writes what it saw.
+static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, int seconds) {
+    Inst D;
+    CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
+    if (!D.comp) return 1;
+    CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
+    std::printf("latency reported: %u frames\n", D.proc->getLatencySamples());
+    D.ctx = ProcessContext{};
+    D.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
+    D.ctx.tempo = 100.0;
+    D.ctx.timeSigNumerator = 4;
+    D.ctx.timeSigDenominator = 4;
+    D.ctx.sampleRate = kSR;
+    auto t0 = std::chrono::steady_clock::now();
+    const int n = 512;
+    long long done = 0;
+    bool running = false;
+    double runningAt = -1, peak = 0;
+    while (true) {
+        double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (el >= seconds) break;
+        D.ctx.projectTimeSamples = done;
+        D.ctx.projectTimeMusic = (double)done / kSR * 100.0 / 60.0;
+        runBlock(D, n);
+        for (float v : D.bufs[0]) peak = std::max(peak, (double)std::fabs(v));
+        done += n;
+        if (!running && logHas("Verdandi is running", 0)) {
+            running = true;
+            runningAt = el;
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds((int)(1e6 * n / kSR)));
+    }
+    CHECK(running, "the companion reached RUNNING within %d s", seconds);
+    std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound)\n", runningAt, peak);
+    shutdown(D);
+    CHECK(logHas("companion", 1000), "the log has companion lines");
+    return g_fail ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         std::printf("usage: %s module.vst3 auxCount auxChannels logfile\n", argv[0]);
@@ -357,6 +480,11 @@ int main(int argc, char **argv) {
     CHECK(readLog().empty(), "the log was written during load (it must stay quiet while scanning)");
 
     HostApplication host;
+    if (argc > 7 && std::string(argv[6]) == "full") {
+        int rc = runFull(mod, host, audio, std::atoi(argv[7]));
+        std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+        return rc;
+    }
 
     // ---- buses
     Inst A;
@@ -685,6 +813,7 @@ int main(int argc, char **argv) {
         }
         shutdown(D);
         CHECK(logHas("stopped", 3000) || logHas("stop", 3000), "the log reports the companion stopped");
+        scenarios(mod, host, audio, argv[5]);
     }
 
     shutdown(B);
