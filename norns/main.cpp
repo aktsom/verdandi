@@ -128,6 +128,7 @@ int main(int argc, char **argv) {
     vcomp_parse_args(argc, argv);
     vcomp_set_exit(verdandi_win_exit_adapter);
     if (vcomp_is_companion() && vcomp_engine_prepare() != 0) return 3; // its own home, ports and environment (the standalone's launcher does this for Verdandi.exe)
+    if (vcomp_is_companion()) argc = 1; // the companion's own options are read; matron's option parser (getopt) must not see them
 #endif
 #ifdef NORNS_WINDOWS
     {
