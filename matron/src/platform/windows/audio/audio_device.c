@@ -1230,7 +1230,8 @@ static void *watch_run(void *arg) {
         struct timespec ts = {0, 250 * 1000000L};
         nanosleep(&ts, NULL);
         drain_events();
-        if (S.mode == VAUD_MODE_DEVICE) {
+        /* the plug-in's pump (companion) is driven by the host's blocks: a host that is stopped, paused or slow is no stalled card, and closing the pump ends the program (no watchdog for it) */
+        if (S.mode == VAUD_MODE_DEVICE && !(BE && BE->name && strcmp(BE->name, "pump") == 0)) {
             unsigned long long now = atomic_load(&cb_count);
             if (now == last) {
                 if (++still >= 8) { /* two seconds without a callback */
