@@ -87,7 +87,10 @@ void vcomp_set_block_callback(vcomp_block_fn fn, void *user) {
 }
 
 void vcomp_set_state(int state) {
-    if (mapped) cipc_store(&C.sh->comp_state, (uint64_t)state);
+    if (!mapped) return;
+    /* "starting" never takes back "ready" or "running": the audio start (READY) can come before main asks for STARTING, and the plug-in sends blocks only from READY on */
+    if (state == CIPC_ST_STARTING && cipc_load(&C.sh->comp_state) >= CIPC_ST_READY && cipc_load(&C.sh->comp_state) != CIPC_ST_FAILED && cipc_load(&C.sh->comp_state) != CIPC_ST_STOPPED) return;
+    cipc_store(&C.sh->comp_state, (uint64_t)state);
 }
 void vcomp_set_text(const char *text) {
     if (mapped) cipc_set_text(&C, text);
