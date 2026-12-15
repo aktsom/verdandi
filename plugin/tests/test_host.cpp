@@ -423,6 +423,10 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
         std::this_thread::sleep_for(std::chrono::microseconds((int)(1e6 * n / kSR)));
     }
     CHECK(running, "the companion reached RUNNING within %d s", seconds);
+    // it must have stayed up for the whole run: no exit, no restart, no "stopped" line (a restart that heals itself would hide a companion that cannot hold on)
+    CHECK(!logHas("the companion program ended", 0), "the companion did not end by itself during the run");
+    CHECK(!logHas("stopped unexpectedly", 0), "the companion was not restarted during the run");
+    CHECK(!logHas("Verdandi stopped", 0), "Verdandi did not stop during the run");
     std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound)\n", runningAt, peak);
     shutdown(D);
     CHECK(logHas("companion", 1000), "the log has companion lines");
