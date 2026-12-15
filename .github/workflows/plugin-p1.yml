@@ -171,15 +171,21 @@ jobs:
         run: |
           find m1zip comp -maxdepth 1 -type f | head -30
           plugin/ci/make-runtime.sh m1zip comp "$RUNNER_TEMP/runtime"
+      - name: where the plug-in build landed
+        run: |
+          # the artifact keeps the common folder of its paths; find it instead of guessing
+          find pw -maxdepth 4 | head -30
+          PW=pw; [ -d pw/build ] && PW=pw/build
+          echo "PW=$PW" >> "$GITHUB_ENV"
       - name: no sound card library in the runtime (nothing in it can open a card or ASIO)
         run: |
           ls "$RUNTIME_DIR" | grep -i -E '(portaudio|asio).*\.(dll|exe)$' && exit 1 || echo "none"
-          python -I plugin/ci/pe_imports.py pw/build/VST3/Release/companion_6mono.vst3/Contents/x86_64-win/companion_6mono.vst3 || true
+          python -I plugin/ci/pe_imports.py $PW/VST3/Release/companion_6mono.vst3/Contents/x86_64-win/companion_6mono.vst3 || true
         env:
           RUNTIME_DIR: ${{ runner.temp }}/runtime
       - name: package
         run: |
-          mkdir -p build/VST3 && cp -r pw/build/VST3/Release build/VST3/Release
+          mkdir -p build/VST3 && cp -r "$PW/VST3/Release" build/VST3/Release
           RUNTIME_DIR="$RUNNER_TEMP/runtime" plugin/ci/package.sh build Release "${GITHUB_SHA:0:7}" "$RUNNER_TEMP/out"
       - name: unpack the zip (what the owner gets) and use that
         run: |
@@ -192,7 +198,7 @@ jobs:
           set -o pipefail
           P="$RUNNER_TEMP/unz/Verdandi-Companion-Test"
           for n in "Verdandi Companion Test 6 mono" "Verdandi Companion Test 3 stereo"; do
-            pw/build/bin/Release/validator.exe "$P/$n.vst3" > "$RUNNER_TEMP/val.txt" 2>&1 || true
+            $PW/bin/Release/validator.exe "$P/$n.vst3" > "$RUNNER_TEMP/val.txt" 2>&1 || true
             tail -4 "$RUNNER_TEMP/val.txt"
             grep -q ' 0 tests failed' "$RUNNER_TEMP/val.txt"
           done
@@ -202,7 +208,7 @@ jobs:
       - name: the real companion behind the plug-in, headless, 150 s in real time, while a second norns of the standalone runs
         timeout-minutes: 20
         shell: pwsh
-        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\pw\build\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
+        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
       - name: logs of the full run (for the record)
         if: always()
         run: |
