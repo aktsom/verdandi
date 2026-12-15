@@ -518,6 +518,7 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
             noteOffAt = -1;
         }
         runBlock(D, n);
+        D.events.clear(); // (a note stays in the list until the host clears it: without this it would be sent again with every block)
         for (float v : D.bufs[0]) {
             peak = std::max(peak, (double)std::fabs(v));
             if (notes > 0) soundPeak = std::max(soundPeak, (double)std::fabs(v));

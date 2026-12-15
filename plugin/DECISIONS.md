@@ -49,9 +49,30 @@ extension seeding, maiden, ws-wrapper. The companion's home is `%USERPROFILE%\Ve
 The MIDI layer of the shared sources uses WinMM. The companion never opens a MIDI port (the monitor is given an empty backend and one device, "Verdandi host"), grids and the SHARE service are not started
 (guarded with `VERDANDI_COMPANION`). PortAudio, ASIO and the WASAPI loopback are not linked at all (the build script checks the imports and the strings).
 
+## D-P1-8 "Running" means norns AND its sound engine (fix round 1)
+The plug-in used to say RUNNING when the audio pump was ready, long before SuperCollider. The shared memory (protocol version 2) now carries an engine state (starting / up / failed) and its words. The window shows
+"norns up, sound engine STARTING" and "norns up, SOUND ENGINE FAILED: <reason>"; RUNNING only when the engine answered. The audio keeps flowing in the first two states (the engine needs the blocks to start).
+
+## D-P1-9 The companion is kept for 30 s after the host deactivates the plug-in
+Ableton activates, deactivates and activates again while loading a set; the plug-in started and stopped the whole of Verdandi each time (three starts in 7 s, two ended by force). Now deactivation only silences the
+output; the same companion is used again when the host activates with the same rate and block size within `kKeepSeconds` (`companion_config.h`), otherwise it is ended. Removing the plug-in ends it at once.
+Trade-off: after "device off" in the host, Verdandi stays up for 30 s. Reversible: set `kKeepSeconds` to 0.
+
+## D-P1-10 Junctions without cmd.exe; sclang through a pipe
+The companion made six junctions with `cmd /c mklink /J` (six process starts on the first start of an instance). They are made with the Windows API now (`cmd.exe` stays as a fallback). sclang's output goes through a pipe
+the companion reads (it is written to sclang.log at once and searched for the stages), instead of a file handle nobody looked at.
+
+## D-P1-11 The plug-in's CI no longer waits for the standalone's start-up check
+The full chain runs when the standalone's zip exists (job `wait-zip`), about an hour after the push instead of two and a half. The release is still published only when the standalone workflow is green (`publish` needs it).
+
+## D-P1-12 Firewall
+sclang, scsynth and norns open UDP ports on all addresses (SuperCollider and liblo offer no loopback-only option through the program that starts them), so Windows asks once per program. All traffic is on 127.0.0.1. Stated in README.txt;
+"do not allow" is expected to work but was not tested.
+
 ## Open questions for the owner (P1)
 - Q1: Is the delay of one prime (about 40 ms at 48 kHz for a 512 block) acceptable, or should the plug-in prefer a smaller prime and risk dropouts on this PC?
 - Q2: Should the engine's own delay (Verdandi's blocks, shown in the window) be added to the reported latency so that playing a note and hearing it line up exactly in a recording?
 - Q3: Should notes during the start-up minute be played when ready instead of dropped?
 - Q4: The companion shows its own norns window (as the standalone does). Is a separate window per instance what you want, or should it be hidden until the plug-in's "Show" button?
 - Q5: One shared dust (junctions) or a separate dust per instance?
+- Q6 (fix round 1): The companion is kept 30 s after the host deactivates the plug-in (D-P1-9). Shorter, longer, or never kept?

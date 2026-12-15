@@ -22,5 +22,13 @@ Seen in the CI log, not yet explained: a warning that the "card" delivers about 
 
 Not testable here: everything in Ableton Live; a real norns-companion.exe on Windows beyond the CI smoke run (headless, 150 s, no sound content check).
 
+## P1 fix round 1 (after the owner's first Ableton test of 8f9a05b: the sound engine did not start)
+Diagnosis and reasons: `docs/phase-p1-fix1.md`. Built in: engine state in the shared memory and in the window ("norns up, sound engine starting / failed" with the reason), sclang's output captured through a pipe with stage lines, snapshots at 20/45/90 s
+(`engine-diagnosis.txt`) and the reason in plain words (`engine-reason.txt`, shown on the norns screen), time stamps in `norns.log`, `<home>\logs` junction, the companion kept for 30 s over host activate/deactivate cycles, early stop while starting, junctions without cmd.exe,
+no "card rate" warning for the pump, `README.txt` text about the Windows Firewall.
+CI (run 49657592214, `assemble` green): the companion ran next to a standalone in its REAL home with populated folders; the engine came up after 3.0 s, scsynth.exe of the companion's folder ran, sclang.log had the "Norns startup" block, a test script (PolyPerc) received MIDI notes through the plug-in and the main output had sound, the junctions were made.
+NOT found: the cause on the owner's computer. The CI engine starts fine even with a populated home, so the empty `sclang.log` there is still unexplained (a blocked or very slow sclang before its first line is the best fit, not proven). The next log from the owner will contain the snapshot that tells (CPU, disk, threads, ports, last lines).
+Not testable here: Ableton, the firewall question of a first start, an antivirus scanning a fresh install.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
