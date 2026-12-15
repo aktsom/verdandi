@@ -29,5 +29,21 @@ In the full-chain run of 74282ea (which was green) the engine did come up: sclan
 - plug-in: states for the engine, a grace period instead of stop/start at every deactivation, the companion is told to stop even while it starts, window text, README text about the firewall.
 - CI: the standalone runs in its real home so the companion sees real folders; the full chain fails unless the plug-in reached "running" (which now needs the engine up), `scsynth.exe` runs below the companion's sclang, and a test script makes sound from a MIDI note that arrives through the plug-in; the assemble job no longer waits two hours for the standalone's start-up check (it waits for the standalone's zip only); the release is still published only after the standalone workflow is green.
 
-## 8. The 43395 Hz warning
-(see the end of this note, filled in when the code was read)
+## 8. The 43395 Hz warning (explained, sure)
+The line comes from `audio_device.c` (`rate_watch`): it counts the frames of the card's callbacks against the PC's clock over 3-second windows and warns when two windows in a row are more than 5 % away from the engine's rate. In the plug-in the "card" is the pump, and its callbacks are the host's blocks. In the CI the host was `companion_test_host`, which slept 10.67 ms per 512-frame block between blocks: on Windows a sleep is rounded up to the timer tick (15.6 ms unless raised), so the test host delivered blocks about 10 % slower than real time. The warning was therefore right about the test host and says nothing about Ableton, whose audio thread is paced by the audio device. The same effect shows in the CI log as the "UNDERRUN ... last card callback 0.1 ms after the one before" lines (the test host then caught up in bursts).
+What changed: (1) the test host now keeps absolute deadlines and raises the timer resolution (`timeBeginPeriod(1)`); (2) the rate watch no longer warns for the pump (the host's blocks are the clock by definition; a host that is paused or renders in steps is not "a card with a wrong clock"), it still measures and shows the rate. The Windows standalone's behaviour is unchanged.
+
+## 9. Where the start-up time goes (what I know and what I measure next)
+Known from the owner's log and the code: window 6-7 s (plug-in creation, the three starts); norns window 15-20 s; crone's ports 10 s after the bridge; start-up finished at +31.5 s. In the CI the whole start takes about 4 s. Contributions I can name:
+- **The three starts** (sure): each start repeated the cold part. The companion is now kept across the host's deactivate/activate cycle (30 s, `kKeepSeconds` in `companion_config.h`) and reused when the rate and block size are the same.
+- **Six `cmd.exe /c mklink /J` processes** (sure they exist, size unknown): up to six process starts on the first start of an instance (each also scanned by the virus scanner). Now junctions are made directly with the Windows API, no process.
+- **The first start after an install** (likely): a freshly copied 80 MB program folder is scanned when used the first time.
+- **sclang and scsynth** start after the audio boot and need about 3 s in the CI; on a slow machine this is the part that is not understood (see section 2).
+The companion lines in `norns.log` now start with the seconds since the start (`companion: [+12.3 s] ...`) and name each step (home ready, sclang started, first line, class library compiled, norns start-up block, scsynth started, engine up), so the next log shows where the time goes. What can still be cut if the numbers say so: start sclang before the audio boot (it needs only the ports), start the companion at the first `setProcessing(true)` instead of `setActive(true)`, or keep one companion per DAW session across instances (not done: it conflicts with "one per instance").
+
+## 10. What the CI checks now (and what it still cannot)
+- the companion runs while the standalone runs in its real home; the companion's home links to real folders;
+- the plug-in says "running" only when the engine answered; the full chain fails unless `SuperCollider answered`, `the sound engine is up`, `scsynth.exe started`, a non-empty `sclang.log` with the "Norns startup" block, no `engine-reason.txt`, the junctions `norns` and `logs` exist;
+- a test script plays PolyPerc on every MIDI note-on; the test host sends notes through the plug-in and fails unless the main output has sound after the first note;
+- host cycles (activate, deactivate, activate) start the companion once (Linux tests with the stand-in; the real one is started once in the full chain);
+- still not testable on a runner: Ableton itself, the firewall question of a first start, an antivirus scanning a freshly installed folder, the owner's own scripts and extensions.
