@@ -53,10 +53,20 @@ static int make_dirs(const wchar_t *path) {
 
 static int exists(const wchar_t *p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
 
+/* the environment for the programs we start AND for this process's own getenv(): the C runtime keeps a copy that SetEnvironmentVariable does not update (crone reads its port with getenv) */
+static void venvA(const char *name, const char *v) {
+    SetEnvironmentVariableA(name, v);
+    _putenv_s(name, v ? v : "");
+}
+static void venvW(const wchar_t *name, const wchar_t *v) {
+    SetEnvironmentVariableW(name, v);
+    _wputenv_s(name, v ? v : L"");
+}
+
 static void set_env_port(const char *name, unsigned port) {
     char v[16];
     snprintf(v, sizeof v, "%u", port);
-    SetEnvironmentVariableA(name, v);
+    venvA(name, v);
 }
 
 static void fwd(const wchar_t *in, wchar_t *out, size_t n) {
@@ -75,7 +85,7 @@ static void write_sclang_conf(const wchar_t *dir) {
     fwd(g_home, home, MAX_PATH * 2);
     FILE *f = _wfopen(path, L"wb");
     if (!f) {
-        say("cannot write %ls", "sclang_conf.yaml");
+        say("cannot write %s", "sclang_conf.yaml");
         return;
     }
     char a[MAX_PATH * 4], h[MAX_PATH * 4];
@@ -174,24 +184,24 @@ int vcomp_engine_prepare(void) {
 
     wchar_t home_f[MAX_PATH * 2];
     fwd(g_home, home_f, MAX_PATH * 2);
-    SetEnvironmentVariableW(L"HOME", home_f);
-    SetEnvironmentVariableW(L"NORNS_HOME", home_f);
-    SetEnvironmentVariableW(L"NORNS_PLATFORM", L"windows");
-    SetEnvironmentVariableW(L"NORNS_DISPLAY_NAME", L"Verdandi plug-in");
-    SetEnvironmentVariableW(L"SDL_NO_SIGNAL_HANDLERS", L"1");
-    SetEnvironmentVariableW(L"VERDANDI_NULL_AUDIO", L"1"); /* scsynth never opens a sound device: its driver takes the bridge */
+    venvW(L"HOME", home_f);
+    venvW(L"NORNS_HOME", home_f);
+    venvW(L"NORNS_PLATFORM", L"windows");
+    venvW(L"NORNS_DISPLAY_NAME", L"Verdandi plug-in");
+    venvW(L"SDL_NO_SIGNAL_HANDLERS", L"1");
+    venvW(L"VERDANDI_NULL_AUDIO", L"1"); /* scsynth never opens a sound device: its driver takes the bridge */
     /* the norns window is the companion's own window (as the standalone's): that is where a script is chosen and played. VERDANDI_COMPANION_HEADLESS=1 (the CI) shows none */
-    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_HEADLESS", NULL, 0) > 0) SetEnvironmentVariableW(L"SDL_VIDEODRIVER", L"dummy");
+    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_HEADLESS", NULL, 0) > 0) venvW(L"SDL_VIDEODRIVER", L"dummy");
     wchar_t oldpath[32000], path[32768];
     GetEnvironmentVariableW(L"PATH", oldpath, 32000);
     _snwprintf(path, 32767, L"%ls;%ls\\supercollider;%ls\\tools\\mingit\\cmd;%ls", g_app, g_app, g_app, oldpath);
-    SetEnvironmentVariableW(L"PATH", path);
+    venvW(L"PATH", path);
     {
         wchar_t ex[MAX_PATH * 2], ud[MAX_PATH * 2], pp[MAX_PATH * 6];
         join(ex, MAX_PATH * 2, g_home, L"extensions");
         join(ud, MAX_PATH * 2, g_home, L".local\\share\\SuperCollider\\Extensions");
         _snwprintf(pp, MAX_PATH * 6, L"%ls;%ls", ex, ud);
-        SetEnvironmentVariableW(L"SC_PLUGIN_PATH", pp);
+        venvW(L"SC_PLUGIN_PATH", pp);
     }
     if (base) {
         set_env_port("VERDANDI_PORT_MATRON", base);
@@ -200,12 +210,12 @@ int vcomp_engine_prepare(void) {
         set_env_port("VERDANDI_PORT_REMOTE", base + 3);
         set_env_port("VERDANDI_PORT_SCSYNTH", base + 4);
         set_env_port("VERDANDI_PORT_MIDI", base + 5);
-        SetEnvironmentVariableA("NORNS_MAIDEN_PORT", "0");
+        venvA("NORNS_MAIDEN_PORT", "0");
     }
     char bridge[96];
     snprintf(bridge, sizeof bridge, "VerdandiBridge-companion-%lu-%u", (unsigned long)GetCurrentProcessId(), vcomp_instance());
-    SetEnvironmentVariableA("VERDANDI_BRIDGE", bridge);
-    say("home %ls, ports from %u", "(companion instance home)", base);
+    venvA("VERDANDI_BRIDGE", bridge);
+    say("home %ls, ports from %u", g_home, base);
     return 0;
 }
 
@@ -254,6 +264,6 @@ int vcomp_engine_start(void) {
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
-    say("sclang started (port %u), log %ls", base ? base + 1 : 57120, "companion\\...\\logs\\sclang.log");
+    say("sclang started (port %u), log %ls", base ? base + 1 : 57120, g_logs);
     return 0;
 }
