@@ -429,17 +429,26 @@ static int port_is_held(unsigned port) { /* UDP on the loopback address (no fire
 
 static double ft_s(FILETIME f) { return (double)(((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime) / 1e7; }
 
-/* the scsynth.exe below sclang (0 = none). also the number of threads of sclang */
+/* the scsynth.exe of THIS program folder (0 = none): sclang starts it, but not necessarily as its direct child (a standalone Verdandi has its own scsynth.exe beside, in another folder). also the number of threads of sclang */
 static DWORD find_scsynth(DWORD *sclang_threads) {
     DWORD found = 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     PROCESSENTRY32W pe;
     pe.dwSize = sizeof pe;
+    size_t applen = wcslen(g_app);
     if (Process32FirstW(snap, &pe)) {
         do {
             if (pe.th32ProcessID == g_sclang_pid && sclang_threads) *sclang_threads = pe.cntThreads;
-            if (pe.th32ParentProcessID == g_sclang_pid && !_wcsicmp(pe.szExeFile, L"scsynth.exe")) found = pe.th32ProcessID;
+            if (!found && !_wcsicmp(pe.szExeFile, L"scsynth.exe")) {
+                HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+                if (h) {
+                    wchar_t path[MAX_PATH * 2];
+                    DWORD n = MAX_PATH * 2;
+                    if (QueryFullProcessImageNameW(h, 0, path, &n) && n > applen && !_wcsnicmp(path, g_app, applen)) found = pe.th32ProcessID;
+                    CloseHandle(h);
+                }
+            }
         } while (Process32NextW(snap, &pe));
     }
     CloseHandle(snap);

@@ -38,7 +38,11 @@ foreach ($d in 'dust\code', 'dust\audio', 'extensions', '.local\share\SuperColli
 # the companion's own home sits below the USER's Verdandi folder (the plug-in's default), not below the standalone's test home
 $env:VERDANDI_COMPANION_DIR = $runtime
 $env:VERDANDI_COMPANION_HEADLESS = '1'
-$env:VERDANDI_COMPANION_TEST_SCRIPT = (Resolve-Path (Join-Path $PSScriptRoot '..\tests\p1_sound_test.lua')).Path -replace '\\', '/'
+# norns loads scripts from ~/dust: the test script goes into the (shared) dust\code of the standalone's home, which the companion's home links to
+$tsd = Join-Path $saHome 'dust\code\p1_sound_test'
+New-Item -ItemType Directory -Force -Path $tsd | Out-Null
+Copy-Item (Join-Path $PSScriptRoot '..\tests\p1_sound_test.lua') (Join-Path $tsd 'p1_sound_test.lua') -Force
+$env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/p1_sound_test/p1_sound_test.lua'
 $env:VERDANDI_P1_EXPECT_SOUND = '1'
 $cHome = Join-Path $env:USERPROFILE 'Verdandi\companion\instance-1'
 Remove-Item -Recurse -Force $cHome -ErrorAction SilentlyContinue   # a first start of this instance, as on the owner's computer (junctions are made, nothing is cached)
