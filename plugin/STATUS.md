@@ -16,7 +16,9 @@ Done in code:
 
 Checked here (Linux): plug-in against a stand-in companion (406 checks: audio path, start at activation, failures, crash and one restart, offline, tones, state v1 to v2, two instances, 0 allocations in process()); the pump backend and the clock source against the real code with fake input (pump_test, clock_host_test); Windows cross-compile check of every changed norns file with and without the flag.
 
-Checked on the CI: see the report (the run of the commit named in the release).
+Checked on the CI (run 49567674817, commit 74282ea, all jobs green, incl. the standalone workflow called on this branch): plug-in/companion/Linux builds, VST3 validator, install/uninstall test, and a full chain with the real `norns-companion.exe` (headless, 150 s): ready after 0.1 s of the plug-in's wait, RUNNING, no companion end or restart, standalone running at the same time, no program of the runtime left after stop. Release `plugin-test-latest` holds `Verdandi-Companion-Test-74282ea.zip` (also `-latest.zip`).
+Bugs found by the CI on the way: the CRT keeps its own copy of the environment (ports not seen), matron's option parser saw `--companion`, missing `<home>\norns` junction, STARTING overwriting READY (race), the sound-card watchdog restarting the pump. All fixed.
+Seen in the CI log, not yet explained: a warning that the "card" delivers about 43395 Hz instead of 48000 (the CI test host feeds blocks without real-time pacing; to check in Ableton).
 
 Not testable here: everything in Ableton Live; a real norns-companion.exe on Windows beyond the CI smoke run (headless, 150 s, no sound content check).
 
