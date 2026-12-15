@@ -171,7 +171,7 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         r.a = 0;
         push(r);
         info_->active.store(false);
-        link_->stop();
+        link_->release(); // kept for a while (the host may activate again at once); terminate() ends it for good
         if (acquired_) {
             // the record above is written by the log thread before it stops (it drains once more when it ends)
             acquired_ = false;

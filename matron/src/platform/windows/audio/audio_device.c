@@ -487,6 +487,12 @@ static void rate_watch(unsigned long long now_us, unsigned frames) {
         S.rate_warn = 0;
         rw_told = 0;
     }
+    /* the plug-in's pump: the host's blocks ARE the clock (a host that is paused, slow, or renders in steps is no card with a wrong rate): measured and shown, never a warning */
+    if (BE && BE->name && strcmp(BE->name, "pump") == 0) {
+        rw_bad = 0;
+        S.rate_warn = 0;
+        return;
+    }
     if (rw_bad >= 2) {
         S.rate_warn = 1;
         if (!rw_told) {

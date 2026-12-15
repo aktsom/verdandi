@@ -11,6 +11,9 @@
 #include "oracle.h"
 #include "screen.h"
 #include "weaver.h"
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/companion/companion_engine_win.h"
+#endif
 #ifdef NORNS_LINUX_DESKTOP
 #ifndef NORNS_WINDOWS
 // Linux desktop (M52): the animation runs by real time, 60 ticks a second, whatever showing a frame costs (platform/linux/hello_pace.h). the Windows build, macOS and the device keep the loop below as it was
@@ -191,6 +194,9 @@ void *hello_loop(void *p) {
 #endif
 
     if (timeout) {
+#ifdef VERDANDI_COMPANION
+        vcomp_engine_timeout(); // writes the reason (engine-reason.txt) before norns' startup_status.timeout reads it
+#endif
         event_post(event_data_new(EVENT_STARTUP_READY_TIMEOUT));
 #ifdef NORNS_WINDOWS
         // a late answer completes the start-up (up to 10 more minutes, then the failure stands)
@@ -200,6 +206,9 @@ void *hello_loop(void *p) {
         }
         if (ok) {
             fprintf(stderr, "SuperCollider answered late (after %lld s): completing the start-up\n", (now_ms() - began) / 1000);
+#ifdef VERDANDI_COMPANION
+            vcomp_engine_ready();
+#endif
             event_post(event_data_new(EVENT_STARTUP_READY_OK));
         }
 #endif

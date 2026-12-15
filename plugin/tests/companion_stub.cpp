@@ -2,7 +2,8 @@
 // MIDI, clock hand-over, crash handling and shutdown can be tested without norns. It renders a known sine and records what it received.
 //   norns-companion --companion <shm name> --instance <n> --id <hex> --rate <r> --max-block <n> --port-base <p> --plugin-pid <pid>
 // test switches (environment): STUB_START_MS (delay before ready, default 200), STUB_NEVER_READY=1, STUB_FAIL_TEXT=<text> (state failed), STUB_CRASH_AFTER=<blocks> (exit 3),
-// STUB_CRASH_ONCE_FILE=<file> (crash on the first run only: the file is made), STUB_HANG_AFTER=<blocks> (stops answering), STUB_SINE_HZ (default 440)
+// STUB_CRASH_ONCE_FILE=<file> (crash on the first run only: the file is made), STUB_HANG_AFTER=<blocks> (stops answering), STUB_SINE_HZ (default 440),
+// STUB_ENGINE=up|fail|never (the sound engine: up after STUB_ENGINE_MS (default 300) / failed with STUB_ENGINE_TEXT / starting for ever; default up)
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -83,6 +84,12 @@ int main(int argc, char **argv) {
     cipc_store(&s->comp_engine_frames, 256);
     cipc_set_text(&c, "stub: ready");
     cipc_store(&s->comp_state, CIPC_ST_READY);
+    cipc_set_engine_text(&c, "stub: the sound engine is starting");
+    cipc_store(&s->comp_engine, CIPC_EN_STARTING);
+    const std::string engineMode = envs("STUB_ENGINE", "up");
+    const double engineMs = std::atof(envs("STUB_ENGINE_MS", "300"));
+    bool engineDone = false;
+    auto readyAt = std::chrono::steady_clock::now();
 
     static float L[CIPC_MAX_BLOCK], R[CIPC_MAX_BLOCK];
     static cipc_midi ev[256];
@@ -97,6 +104,17 @@ int main(int argc, char **argv) {
         cipc_desc d;
         int r = cipc_comp_next(&c, 50, &d, ev, 256);
         auto now = std::chrono::steady_clock::now();
+        if (!engineDone && engineMode != "never" && std::chrono::duration<double, std::milli>(now - readyAt).count() >= engineMs) {
+            engineDone = true;
+            if (engineMode == "fail") {
+                cipc_set_engine_text(&c, envs("STUB_ENGINE_TEXT", "stub: sclang printed nothing"));
+                cipc_store(&s->comp_engine, CIPC_EN_FAILED);
+            } else {
+                cipc_set_engine_text(&c, "stub: the sound engine is up");
+                cipc_store(&s->comp_engine_ms, (uint64_t)engineMs + 200);
+                cipc_store(&s->comp_engine, CIPC_EN_UP);
+            }
+        }
         if (hangAfter && blocks >= hangAfter) { // stops answering: no heartbeat, no audio
             cipc_sleep_ms(50);
             if (cipc_load(&s->plug_stop)) return 0;

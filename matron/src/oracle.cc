@@ -26,6 +26,9 @@
 #include "crone_param_dispatch.h"
 #ifdef NORNS_WINDOWS
 #include "platform/windows/audio/exit_win.h"
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/companion/companion_engine_win.h"
+#endif
 #endif
 
 // address of external DSP environment (e.g. supercollider)
@@ -801,6 +804,9 @@ int handle_crone_ready(const char *path, const char *types, lo_arg **argv,
     norns_hello_ok();
 #ifdef NORNS_WINDOWS
     verdandi_stage("SuperCollider answered (crone is ready)");
+#endif
+#ifdef VERDANDI_COMPANION
+    vcomp_engine_ready(); // the plug-in's window shows "running" only from here on (plugin stage P1)
 #endif
     return 0;
 }

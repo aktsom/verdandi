@@ -95,6 +95,13 @@ void vcomp_set_state(int state) {
 void vcomp_set_text(const char *text) {
     if (mapped) cipc_set_text(&C, text);
 }
+void vcomp_set_engine(int state, const char *text, unsigned ms) {
+    if (!mapped) return;
+    if (text) cipc_set_engine_text(&C, text);
+    if (state == CIPC_EN_UP) cipc_store(&C.sh->comp_engine_ms, ms);
+    cipc_store(&C.sh->comp_engine, (uint64_t)state);
+}
+int vcomp_get_engine(void) { return mapped ? (int)cipc_load(&C.sh->comp_engine) : 0; }
 void vcomp_set_engine_frames(unsigned frames) {
     if (mapped) cipc_store(&C.sh->comp_engine_frames, frames);
 }

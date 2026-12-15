@@ -91,6 +91,12 @@ _norns.startup_status.ok = function()
   -- report engines
   _norns.report_engines()
   wifi.init()
+  -- plugin stage P1 (CI only): a script that makes sound from MIDI notes is loaded when this variable names it (the plug-in's full-chain test plays a note and listens)
+  local test_script = os.getenv("VERDANDI_COMPANION_TEST_SCRIPT")
+  if test_script and test_script ~= "" then
+    print("VERDANDI_COMPANION_TEST_SCRIPT: loading " .. test_script)
+    norns.script.load(test_script)
+  end
   if test_cycles then test_cycles.after_startup("ok") end
 end
 
@@ -126,6 +132,27 @@ _norns.startup_status.timeout = function()
       if why then
         print("### " .. why.line)
         if _menu then _menu.errordetail = why.detail; if _menu.redraw then pcall(_menu.redraw) end end
+      end
+    end
+  end
+  -- plugin stage P1: the plug-in's companion writes the reason why its sound engine is not there (logs/engine-reason.txt); the standalone never has that file
+  do
+    local f = io.open((os.getenv("NORNS_HOME") or "") .. "/logs/engine-reason.txt", "rb")
+    if f then
+      local r = f:read("a") or ""
+      f:close()
+      if r ~= "" then
+        print("### sound engine: " .. r)
+        if _menu and not _menu.errordetail then
+          local lines, cur = {"SOUND ENGINE FAILED"}, ""
+          for w in r:gmatch("%S+") do
+            if #cur + #w + 1 > 26 then lines[#lines + 1] = cur; cur = w else cur = (cur == "") and w or (cur .. " " .. w) end
+          end
+          if cur ~= "" then lines[#lines + 1] = cur end
+          while #lines > 5 do table.remove(lines) end
+          _menu.errordetail = lines
+          if _menu.redraw then pcall(_menu.redraw) end
+        end
       end
     end
   end

@@ -12,7 +12,8 @@ inline uint64_t packMidi(uint8_t kind, uint8_t ch, uint16_t d1, uint16_t d2, uin
     return (uint64_t)kind | ((uint64_t)ch << 8) | ((uint64_t)d1 << 16) | ((uint64_t)d2 << 32) | ((uint64_t)off << 48);
 }
 
-enum LinkState : int32_t { kLinkOff = 0, kLinkStarting = 1, kLinkRunning = 2, kLinkFailed = 3, kLinkStopped = 4 };
+// kLinkRunning: norns is up AND its sound engine answered. kLinkEngineStarting / kLinkEngineFailed: norns (the program, the audio pump) is up, SuperCollider is not (yet)
+enum LinkState : int32_t { kLinkOff = 0, kLinkStarting = 1, kLinkRunning = 2, kLinkFailed = 3, kLinkStopped = 4, kLinkEngineStarting = 5, kLinkEngineFailed = 6 };
 
 struct SharedInfo {
     static constexpr int kMidiKeep = 12;
@@ -39,7 +40,7 @@ struct SharedInfo {
     // ---- the companion (P1): written by the supervisor thread and the audio thread, read by the window
     std::atomic<int32_t> linkState{0};        // LinkState
     std::atomic<uint32_t> linkTextSeq{0};     // odd while linkText is being written
-    char linkText[160] = {0};                 // why / what, in plain words
+    char linkText[400] = {0};                 // why / what, in plain words
     std::atomic<uint32_t> latencyFrames{0};   // what the plug-in tells the host (the FIFO prime)
     std::atomic<uint32_t> engineFrames{0};    // what the engine adds (from the companion)
     std::atomic<uint64_t> midiPreDropped{0}; // MIDI that came while Verdandi was not running (starting, offline)

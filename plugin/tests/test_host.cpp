@@ -96,6 +96,14 @@ static bool logHas(const std::string &needle, int ms = 5000) {
     return false;
 }
 
+static size_t logMark() { return readLog().size(); }
+static int logCountSince(size_t pos, const std::string &needle) {
+    std::string l = readLog();
+    int n = 0;
+    for (size_t at = l.find(needle, pos); at != std::string::npos; at = l.find(needle, at + needle.size())) n++;
+    return n;
+}
+
 constexpr int kMaxBlock = 4096;
 constexpr double kSR = 48000.0;
 
@@ -377,6 +385,69 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         setEnvVar("STUB_CRASH_ONCE_FILE", nullptr);
         std::remove(once.c_str());
     }
+    // 5. the sound engine failed (norns is up): never "running", the reason is shown
+    {
+        setEnvVar("STUB_ENGINE", "fail");
+        setEnvVar("STUB_ENGINE_TEXT", "stub: sclang printed nothing for 150 s");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        runFor(D, 3.0, false);
+        CHECK(logCountSince(m, "the sound engine failed: stub: sclang printed nothing for 150 s") >= 1, "engine failed: the reason is in the log");
+        CHECK(logCountSince(m, "Verdandi is running") == 0, "engine failed: the plug-in never says running");
+        CHECK(D.comp != nullptr, "engine failed: the plug-in is still there");
+        shutdown(D);
+        setEnvVar("STUB_ENGINE", nullptr);
+        setEnvVar("STUB_ENGINE_TEXT", nullptr);
+    }
+    // 6. the engine takes its time: "norns is up, the sound engine is starting", running only when it answers
+    {
+        setEnvVar("STUB_ENGINE_MS", "2500");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        runFor(D, 1.5, false);
+        CHECK(logCountSince(m, "the sound engine is starting") >= 1, "engine slow: the window says the engine is starting");
+        CHECK(logCountSince(m, "Verdandi is running") == 0, "engine slow: not running yet");
+        runFor(D, 4.0, false);
+        CHECK(logCountSince(m, "Verdandi is running (norns ready after") == 1, "engine slow: running once the engine is up");
+        shutdown(D);
+        setEnvVar("STUB_ENGINE_MS", nullptr);
+    }
+    // 7. a host that activates, deactivates and activates again (Ableton does while loading a set): one start of the companion, not three
+    {
+        setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", "3");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        runFor(D, 1.5, false);
+        for (int k = 0; k < 2; k++) {
+            D.proc->setProcessing(false);
+            D.comp->setActive(false);
+            D.comp->setActive(true);
+            D.proc->setProcessing(true);
+        }
+        double pk = runFor(D, 3.0, true);
+        CHECK(logCountSince(m, "started ") == 1, "host cycles: the companion was started once (%d)", logCountSince(m, "started "));
+        CHECK(logCountSince(m, "is used again") == 2, "host cycles: the kept companion was used again twice");
+        CHECK(logCountSince(m, "ended by force") == 0, "host cycles: nothing ended by force");
+        CHECK(pk > 0.1, "host cycles: it plays after the cycles (%g)", pk);
+        // deactivated and left alone: ended after the keep time
+        D.proc->setProcessing(false);
+        D.comp->setActive(false);
+        CHECK(logHas("did not activate the plug-in again within 3 s", 8000), "kept companion: ended after the keep time");
+        // and activating after that starts a new one
+        D.comp->setActive(true);
+        D.proc->setProcessing(true);
+        double pk2 = runFor(D, 6.0, true);
+        CHECK(logCountSince(m, "started ") == 2, "after the keep time: a new start (%d)", logCountSince(m, "started "));
+        CHECK(pk2 > 0.1, "after the keep time: it plays (%g)", pk2);
+        shutdown(D);
+        setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", nullptr);
+    }
     // 4. offline (freeze, bounce): no Verdandi, silence, the warning in the log
     {
         Inst D;
@@ -391,7 +462,14 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
 
 // stage P1, "full" mode: the REAL companion (norns-companion.exe with sclang and scsynth from the runtime folder) behind the plug-in, driven like a DAW in real time for a while.
 // usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> full <seconds> . It checks the start at activation, the ready message, that blocks flow, the stop, and writes what it saw.
+#ifdef _WIN32
+#include <timeapi.h>
+#pragma comment(lib, "winmm.lib")
+#endif
 static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, int seconds) {
+#ifdef _WIN32
+    timeBeginPeriod(1); // sleeps of 1 ms, as a DAW's audio thread wakes up
+#endif
     Inst D;
     CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
     if (!D.comp) return 1;
@@ -407,27 +485,60 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     const int n = 512;
     long long done = 0;
     bool running = false;
-    double runningAt = -1, peak = 0;
+    double runningAt = -1, peak = 0, soundPeak = 0;
+    const bool expectSound = std::getenv("VERDANDI_P1_EXPECT_SOUND") != nullptr; // CI: a test script (VERDANDI_COMPANION_TEST_SCRIPT) plays PolyPerc on every MIDI note
+    double nextNote = 0, noteOffAt = -1;
+    int notes = 0, lastPitch = 60;
+    auto next = t0;
+    const auto period = std::chrono::microseconds((int)(1e6 * n / kSR));
     while (true) {
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (el >= seconds) break;
         D.ctx.projectTimeSamples = done;
         D.ctx.projectTimeMusic = (double)done / kSR * 100.0 / 60.0;
+        if (expectSound && running && el >= nextNote) { // one note every 2 s from the time Verdandi says it is running
+            Event e{};
+            e.type = Event::kNoteOnEvent;
+            e.noteOn.channel = 0;
+            e.noteOn.pitch = lastPitch = 57 + (notes % 12);
+            e.noteOn.velocity = 0.8f;
+            e.noteOn.noteId = -1;
+            D.events.addEvent(e);
+            notes++;
+            nextNote = el + 2.0;
+            noteOffAt = el + 0.5;
+        } else if (noteOffAt >= 0 && el >= noteOffAt) {
+            Event e{};
+            e.type = Event::kNoteOffEvent;
+            e.noteOff.channel = 0;
+            e.noteOff.pitch = lastPitch;
+            e.noteOff.velocity = 0.f;
+            e.noteOff.noteId = -1;
+            D.events.addEvent(e);
+            noteOffAt = -1;
+        }
         runBlock(D, n);
-        for (float v : D.bufs[0]) peak = std::max(peak, (double)std::fabs(v));
+        for (float v : D.bufs[0]) {
+            peak = std::max(peak, (double)std::fabs(v));
+            if (notes > 0) soundPeak = std::max(soundPeak, (double)std::fabs(v));
+        }
         done += n;
         if (!running && logHas("Verdandi is running", 0)) {
             running = true;
             runningAt = el;
+            nextNote = el + 1.0;
         }
-        std::this_thread::sleep_for(std::chrono::microseconds((int)(1e6 * n / kSR)));
+        next += period; // absolute deadlines: a sleep of 10.7 ms would last 15.6 ms on Windows and the host would run 30 % slow
+        std::this_thread::sleep_until(next);
     }
-    CHECK(running, "the companion reached RUNNING within %d s", seconds);
+    CHECK(running, "the companion reached RUNNING (norns AND its sound engine) within %d s", seconds);
+    CHECK(logHas("the sound engine failed", 0) == false, "the sound engine did not fail");
     // it must have stayed up for the whole run: no exit, no restart, no "stopped" line (a restart that heals itself would hide a companion that cannot hold on)
     CHECK(!logHas("the companion program ended", 0), "the companion did not end by itself during the run");
     CHECK(!logHas("stopped unexpectedly", 0), "the companion was not restarted during the run");
     CHECK(!logHas("Verdandi stopped", 0), "Verdandi did not stop during the run");
-    std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound)\n", runningAt, peak);
+    std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound); %d MIDI notes sent, peak after the first note %.5f\n", runningAt, peak, notes, soundPeak);
+    if (expectSound) CHECK(soundPeak > 0.001, "a MIDI note through the plug-in made sound on the main bus (peak %.5f after %d notes)", soundPeak, notes);
     shutdown(D);
     CHECK(logHas("companion", 1000), "the log has companion lines");
     return g_fail ? 1 : 0;

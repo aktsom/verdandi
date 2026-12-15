@@ -44,6 +44,9 @@ unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
 void vcomp_set_state(int state);               /* CIPC_ST_* */
 void vcomp_set_text(const char *text);
 void vcomp_set_engine_frames(unsigned frames);
+/* the sound engine (SuperCollider), as the plug-in shows it: state is CIPC_EN_*; text is why (failed) or what (starting / up); ms is the time since the companion started (up) */
+void vcomp_set_engine(int state, const char *text, unsigned ms);
+int vcomp_get_engine(void);
 
 /* the latest host facts (thread safe: a seqlock inside) */
 void vcomp_get_host_state(vcomp_host_state *out);

@@ -6,6 +6,8 @@ extern "C" {
 #endif
 int vcomp_engine_prepare(void); /* ports, home, dust, environment: first thing in main(). 0 = ok */
 int vcomp_engine_start(void);   /* sclang (and so scsynth), after the audio boot. 0 = started */
+void vcomp_engine_ready(void);   /* matron: SuperCollider answered */
+void vcomp_engine_timeout(void); /* matron: the wait for SuperCollider ran out (or sclang ended): the reason goes to the log, the screen and the plug-in */
 #ifdef __cplusplus
 }
 #endif

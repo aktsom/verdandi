@@ -55,4 +55,8 @@ constexpr double kMaxGainDb = 0.0;
 
 constexpr int kTestValueMax = 999;
 
+// P1: how long the companion (Verdandi) is kept after the host deactivates the plug-in. A host that activates, deactivates and activates again while it loads a set (Ableton does, within seconds)
+// would otherwise stop and start the whole of Verdandi each time. When the host activates again within this time with the same sample rate and block size, the same companion goes on.
+constexpr int kKeepSeconds = 30;
+
 } // namespace companion

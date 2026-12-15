@@ -5,7 +5,9 @@ A VST3 instrument for Ableton Live on Windows (64 bit) with VERDANDI inside (sta
 When Live turns the plug-in on, it starts a companion Verdandi: a norns window of its own opens (choose and play a script there; the
 scripts and engines of your standalone Verdandi are shared), its sound comes out of the plug-in's MAIN stereo output, the track's MIDI
 notes and controllers play it, and it follows Live's tempo and transport. The extra outputs (six mono / three stereo) exist but are SILENT until stage P2.
-The first start takes up to a minute (SuperCollider boots); the plug-in window shows "Verdandi is starting ..." and then "running".
+The first start takes up to a minute (SuperCollider boots). The plug-in window shows "starting ...", then "norns up, sound engine STARTING", and "RUNNING" only when the sound engine (SuperCollider) has
+answered. If the engine fails, it says "norns up, SOUND ENGINE FAILED" with the reason, the norns screen shows the reason too, and the output is silent.
+After the host turns the plug-in off, Verdandi is kept for 30 seconds in case the host turns it on again (Live does that while it loads a set); it is ended after that, and always when the plug-in is removed.
 Freeze and bounce are real-time only (the plug-in says so and outputs silence): record its output to an audio track, then freeze that.
 The test tones of stage P0 are a button in the plug-in window (off by default).
 Your standalone Verdandi can run at the same time. The companion owns no sound card and no ASIO; it never opens a grid or MIDI hardware.
@@ -34,7 +36,16 @@ UNINSTALL
 NEEDS: Windows 10 or 11, 64 bit, about 400 MB free. No extra runtime and no Visual C++ package are needed.
 The plug-ins start exactly one program, norns-companion.exe from  %ProgramData%\Verdandi Companion Test\runtime  (install.cmd copies it there; uninstall.cmd removes it).
 
+WINDOWS FIREWALL
+  The first time Verdandi runs, Windows may ask whether to allow  sclang.exe, scsynth.exe  and  norns-companion.exe  (SuperCollider and norns). They talk to each other on THIS computer only
+  (UDP ports on 127.0.0.1, ports 20000 and up, one block of 16 per plug-in instance); nothing is sent to the network. The programs open their ports the usual way, so Windows asks once per program, and
+  the companion cannot stop that. Allowing (private networks) is harmless. If you choose "Cancel / do not allow" it should still work, because traffic to 127.0.0.1 is not filtered by the Windows
+  firewall; this was NOT tested here. Please tell me what you chose and whether Verdandi worked.
+
 THE LOG
   The plug-in writes what the host does to   %USERPROFILE%\Verdandi\logs\companion-test.log
   (the file is cut at 2 MB; the older part is kept as companion-test.log.1). Paste the relevant lines back when asked.
-  The companion's own logs: %USERPROFILE%\Verdandi\companion\instance-<n>\logs\  (norns.log, sclang.log).
+  The companion's own logs: %USERPROFILE%\Verdandi\companion\instance-<n>\logs\
+    norns.log (every line starts with the seconds since the start), sclang.log (SuperCollider's own output), norns-out.log,
+    engine-diagnosis.txt (only when the engine was slow or failed: what sclang was doing), engine-reason.txt (why, in plain words, only when it failed).
+  The log of the start before the last one is kept as norns.1.log, sclang.1.log.

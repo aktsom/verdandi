@@ -143,9 +143,28 @@ jobs:
           path: p1-companion
           if-no-files-found: error
 
+  # the standalone workflow uploads its zip (m1-zip) before its long start-up check (about 2 hours). The full chain only needs the zip, so it waits for that artifact, not for the whole workflow:
+  # a round of the plug-in's work takes about an hour instead of two and a half. publish below still waits for the whole standalone workflow to be green.
+  wait-zip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    steps:
+      - name: wait for the artifact m1-zip of this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 270); do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '[.artifacts[]|select(.name=="m1-zip" and .expired==false)]|length') || n=0
+            [ "${n:-0}" -ge 1 ] && { echo "m1-zip is there"; exit 0; }
+            sleep 20
+          done
+          echo "m1-zip did not appear"; exit 1
+
   # the runtime folder, the one zip, the install test, and the real companion behind the plug-in (headless, in real time) while a standalone norns runs at the same time
   assemble:
-    needs: [windows, standalone, companion]
+    needs: [windows, wait-zip, companion]
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -224,7 +243,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [linux, assemble]
+    needs: [linux, assemble, standalone]
     if: github.event_name == 'push' && github.ref == 'refs/heads/plugin'
     runs-on: ubuntu-24.04
     timeout-minutes: 10

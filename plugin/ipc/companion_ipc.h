@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 1u
+#define CIPC_VERSION 2u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
@@ -42,6 +42,9 @@ extern "C" {
 
 /* the companion's state, as it tells it */
 enum { CIPC_ST_NONE = 0, CIPC_ST_STARTING = 1, CIPC_ST_READY = 2, CIPC_ST_RUNNING = 3, CIPC_ST_FAILED = 4, CIPC_ST_STOPPED = 5 };
+
+/* the sound engine (SuperCollider) as the companion tells it: separate from the state above (the pump is ready long before the engine is) */
+enum { CIPC_EN_NONE = 0, CIPC_EN_STARTING = 1, CIPC_EN_UP = 2, CIPC_EN_FAILED = 3 };
 
 /* descriptor flags */
 enum { CIPC_F_PLAYING = 1, CIPC_F_LOOPING = 2, CIPC_F_JUMP = 4, CIPC_F_TEMPO = 8, CIPC_F_POS = 16, CIPC_F_RECORDING = 32 };
@@ -87,6 +90,9 @@ typedef struct {
     volatile uint64_t obs_last_midi;     /* status | d1 << 8 | d2 << 16 */
     volatile uint64_t obs_jumps;
     char comp_text[CIPC_TEXT];           /* the last words of the companion: why it failed, what it does */
+    volatile uint64_t comp_engine;       /* CIPC_EN_*: sclang and scsynth */
+    volatile uint64_t comp_engine_ms;    /* milliseconds from the start of the companion until the engine answered (CIPC_EN_UP) */
+    char engine_text[CIPC_TEXT];         /* the engine's last words: why it failed, or what it does */
     /* ---- written by the plug-in */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */
@@ -306,6 +312,11 @@ static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r
 static inline void cipc_set_text(cipc_t *b, const char *text) {
     if (!b->sh) return;
     snprintf(b->sh->comp_text, CIPC_TEXT, "%s", text);
+}
+
+static inline void cipc_set_engine_text(cipc_t *b, const char *text) {
+    if (!b->sh) return;
+    snprintf(b->sh->engine_text, CIPC_TEXT, "%s", text);
 }
 
 static inline void cipc_close(cipc_t *b) {

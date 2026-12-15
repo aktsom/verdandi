@@ -128,7 +128,7 @@ class CompanionView : public CPluginView {
     void refresh() {
         if (!hwnd_ && !text_) return;
         auto si = ctl_->info();
-        char buf[2048];
+        char buf[3072];
         int n = 0;
         n += std::snprintf(buf + n, sizeof buf - n, "%s  build %s\r\n", kPluginTitle, kBuild);
         if (!si) {
@@ -144,10 +144,10 @@ class CompanionView : public CPluginView {
             int pm = si->processMode.load();
             n += std::snprintf(buf + n, sizeof buf - n, "Process mode: %s   Speed: %.2fx real time%s\r\n", pm == 2 ? "OFFLINE" : pm == 1 ? "prefetch" : pm == 0 ? "realtime" : "?", si->speed.load(), si->offlineSeen.load() ? "   (OFFLINE or freeze seen)" : "");
             {
-                char lt[160];
+                char lt[400];
                 si->getLinkText(lt, sizeof lt);
                 int ls = si->linkState.load();
-                const char *st = ls == kLinkRunning ? "RUNNING" : ls == kLinkStarting ? "STARTING" : ls == kLinkFailed ? "FAILED" : ls == kLinkStopped ? "stopped" : "off";
+                const char *st = ls == kLinkRunning ? "RUNNING" : ls == kLinkStarting ? "STARTING" : ls == kLinkEngineStarting ? "norns up, sound engine STARTING" : ls == kLinkEngineFailed ? "norns up, SOUND ENGINE FAILED" : ls == kLinkFailed ? "FAILED" : ls == kLinkStopped ? "stopped" : "off";
                 n += std::snprintf(buf + n, sizeof buf - n, "Verdandi: %s   %s\r\n", st, lt);
                 if (si->offlineSilence.load()) n += std::snprintf(buf + n, sizeof buf - n, "OFFLINE (Freeze or bounce): real-time only, so the output is silent. Record the output to an audio track, then freeze that.\r\n");
                 n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), engine delay %u frames (not added)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), si->engineFrames.load(), (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
