@@ -60,7 +60,7 @@ Crone {
 			Server.scsynth;
 			if("VERDANDI_PORT_SCSYNTH".getenv.notNil, {
 				// the companion's own scsynth port (the standalone's scsynth keeps 57110)
-				Server.local = Server.default = Server(\local, NetAddr("127.0.0.1", "VERDANDI_PORT_SCSYNTH".getenv.asInteger), Server.local.options);
+				Server.local.addr = NetAddr("127.0.0.1", "VERDANDI_PORT_SCSYNTH".getenv.asInteger); // the same server object (Server.default is it): only its address changes
 			});
 			server = Server.local;
 			serverPort = server.addr.port;

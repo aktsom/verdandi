@@ -151,6 +151,11 @@ int vcomp_engine_prepare(void) {
         _wfreopen(lp, L"wb", stdout);
         setvbuf(stderr, NULL, _IONBF, 0);
     }
+    {   /* <home>\norns leads to the program folder (norns reads $HOME/norns/lua, matronrc.lua and resources there), as the launcher makes it for the standalone */
+        wchar_t nl[MAX_PATH * 2];
+        join(nl, MAX_PATH * 2, g_home, L"norns");
+        link_folder(g_app, nl);
+    }
     join(inst, MAX_PATH * 2, g_home, L"dust");
     make_dirs(inst);
     join(standalone_dust, MAX_PATH * 2, standalone_home, L"dust");
