@@ -22,6 +22,8 @@
 #include "companion_ipc.h"
 #include "../audio/companion_host.h"
 #include "companion_engine_win.h"
+#include "pack_refresh.h" /* windows/launcher: the rules of the standalone launcher for the plug-in packs (the same file, not a copy) */
+#include "plugin_heal.h"
 
 static wchar_t g_app[MAX_PATH * 2], g_home[MAX_PATH * 2], g_logs[MAX_PATH * 2];
 static HANDLE g_job;
@@ -102,6 +104,11 @@ static void write_sclang_conf(const wchar_t *dir) {
     fprintf(f, "includePaths:\n    - \"%s/sc/core\"\n    - \"%s/sc/engines\"\n", a, a);
     fprintf(f, "    - \"%s/sc/linux\"\n    - \"%s/sc/linux-compat\"\n    - \"%s/sc/desktop-safe\"\n    - \"%s/dust\"\n", a, a, a, h);
     fprintf(f, "    - \"%s/.local/share/SuperCollider/Extensions\"\n    - \"%s/extensions\"\n", h, h);
+    { /* the check class of the companion's runtime (plugin/sc): only when the folder is there */
+        wchar_t cc[MAX_PATH * 2];
+        join(cc, MAX_PATH * 2, g_app, L"sc\\companion-check");
+        if (exists(cc)) fprintf(f, "    - \"%s/sc/companion-check\"\n", a);
+    }
     fprintf(f, "excludePaths:\n    []\npostInlineWarnings: false\n");
     fclose(f);
 }
@@ -147,7 +154,11 @@ static int make_junction(const wchar_t *target, const wchar_t *link) {
 
 /* a folder of the standalone's home (scripts, audio files, extensions) shown inside the companion's home as a junction (no copy, no admin rights). Only when the standalone's folder exists and the
  * companion's does not: otherwise an empty folder is made. Made directly; cmd.exe's mklink /J is the fallback */
+static int is_link(const wchar_t *p);
+static int dir_has_entries(const wchar_t *dir);
 static void link_folder(const wchar_t *standalone, const wchar_t *mine) {
+    /* an empty real folder that an earlier start made would keep the link from ever being made (P1 fix round 2): it is replaced when the standalone has the folder */
+    if (exists(mine) && !is_link(mine) && exists(standalone) && !dir_has_entries(mine)) RemoveDirectoryW(mine);
     if (exists(mine)) return;
     if (exists(standalone)) {
         if (!make_junction(standalone, mine)) {
@@ -166,6 +177,251 @@ static void link_folder(const wchar_t *standalone, const wchar_t *mine) {
         }
     }
     if (!exists(mine)) make_dirs(mine);
+}
+
+
+/* ---- the plug-in packs (SuperCollider extensions) and the first-start scripts: the same seeding the standalone's launcher does (windows/launcher/verdandi.c: seed_extensions, heal_plugins, seed_scripts), ------------------------
+ * with the same rules (pack_refresh.h, plugin_heal.h). The standalone does it in ITS home; the companion used to have nothing of the kind and only linked to the standalone's folders when they existed (P1 fix round 2:
+ * on a PC where the standalone had never run, or only after the companion's own folder was made, the engine had no mi-UGens and sclang stopped at the class that needs them).
+ * Where: ONE copy per user, %USERPROFILE%\Verdandi\companion\shared\{extensions,user-extensions} (D-P1-13). Every instance's home links to it, so two instances cost no second copy, and nothing depends on the standalone. */
+static unsigned long long g_cp_bytes;
+static unsigned g_cp_files;
+
+static int is_link(const wchar_t *p) {
+    DWORD a = GetFileAttributesW(p);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static void make_parent(const wchar_t *path) {
+    wchar_t tmp[MAX_PATH * 2];
+    wcsncpy(tmp, path, MAX_PATH * 2 - 1);
+    tmp[MAX_PATH * 2 - 1] = 0;
+    wchar_t *sl = wcsrchr(tmp, L'\\');
+    if (sl) {
+        *sl = 0;
+        make_dirs(tmp);
+    }
+}
+
+static int dir_has_entries(const wchar_t *dir) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    join(pat, MAX_PATH * 2, dir, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    int any = 0;
+    do {
+        if (wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L"..")) any = 1;
+    } while (!any && FindNextFileW(h, &fd));
+    FindClose(h);
+    return any;
+}
+
+/* a folder tree copied; what is there is left alone */
+static void copy_tree(const wchar_t *from, const wchar_t *to) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    join(pat, MAX_PATH * 2, from, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    make_dirs(to);
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
+        join(a, MAX_PATH * 2, from, fd.cFileName);
+        join(b, MAX_PATH * 2, to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) copy_tree(a, b);
+        else if (CopyFileW(a, b, TRUE)) {
+            g_cp_files++;
+            g_cp_bytes += ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+static void read_marker(const wchar_t *dir, const wchar_t *name, char *out, size_t n) {
+    wchar_t p[MAX_PATH * 2];
+    char buf[256];
+    out[0] = 0;
+    join(p, MAX_PATH * 2, dir, name);
+    FILE *f = _wfopen(p, L"rb");
+    if (!f) return;
+    size_t got = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[got] = 0;
+    pack_id_clean(buf, out, n);
+}
+
+static void count_scx(const wchar_t *dir, int depth, int *x64, int *other) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    join(pat, MAX_PATH * 2, dir, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wchar_t full[MAX_PATH * 2];
+        join(full, MAX_PATH * 2, dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 6) count_scx(full, depth + 1, x64, other);
+        } else {
+            size_t n = wcslen(fd.cFileName);
+            if (n > 4 && !_wcsicmp(fd.cFileName + n - 4, L".scx")) {
+                unsigned char b[4096];
+                size_t got = 0;
+                FILE *f = _wfopen(full, L"rb");
+                if (f) {
+                    got = fread(b, 1, sizeof b, f);
+                    fclose(f);
+                }
+                if (ph_classify(b, got) == PH_PE_X64) (*x64)++;
+                else (*other)++;
+            }
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* a folder moved to <dir>\<name>-<suffix>[-n] (never deleted); old receives the new place */
+static int move_aside(const wchar_t *from, const wchar_t *dir, const wchar_t *name, const wchar_t *suffix, wchar_t *old) {
+    wchar_t nm[MAX_PATH];
+    make_dirs(dir);
+    for (int k = 0; k < 100; k++) {
+        if (k == 0) _snwprintf(nm, MAX_PATH, L"%ls-%ls", name, suffix);
+        else _snwprintf(nm, MAX_PATH, L"%ls-%ls-%d", name, suffix, k + 1);
+        join(old, MAX_PATH * 2, dir, nm);
+        if (!exists(old) && MoveFileExW(from, old, MOVEFILE_COPY_ALLOWED)) return 1;
+    }
+    return 0;
+}
+
+/* a plug-in (.scx) that is not a Windows x86-64 one is moved to <disabled>\<path below base> (sclang would stop at it), as the launcher's heal_plugins does */
+static void heal_tree(const wchar_t *base, const wchar_t *dir, int depth, const wchar_t *disabled) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    join(pat, MAX_PATH * 2, dir, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wchar_t full[MAX_PATH * 2];
+        join(full, MAX_PATH * 2, dir, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 8 && !(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) heal_tree(base, full, depth + 1, disabled);
+            continue;
+        }
+        size_t n = wcslen(fd.cFileName);
+        if (n < 5 || _wcsicmp(fd.cFileName + n - 4, L".scx") != 0) continue;
+        unsigned char buf[4096];
+        size_t got = 0;
+        FILE *f = _wfopen(full, L"rb");
+        if (f) {
+            got = fread(buf, 1, sizeof buf, f);
+            fclose(f);
+        }
+        ph_kind k = ph_classify(buf, got);
+        if (k == PH_PE_X64) continue;
+        wchar_t to[MAX_PATH * 2];
+        const wchar_t *rel = full + wcslen(base) + 1;
+        join(to, MAX_PATH * 2, disabled, rel);
+        make_parent(to);
+        if (MoveFileExW(full, to, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING)) say("plug-in heal: %ls is %s: moved to %ls (sclang would stop at it)", full, ph_words(k), to);
+        else say("plug-in heal: %ls is not a Windows x86-64 plug-in and could not be moved (error %lu)", full, (unsigned long)GetLastError());
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+/* extensions-seed\<pack> of the program folder -> dst_ext, or dst_user when the pack's PACK-TARGET.txt says "user" (mi-UGens: where a norns script or mod looks for it). The decision per pack is pack_decide(),
+ * the launcher's own: not there = copy, another PACK-ID.txt = the old folder is moved to <old_dir> and the new one copied, anything else is kept. Returns the number of packs copied. */
+static int seed_packs(const wchar_t *dst_ext, const wchar_t *dst_user, const wchar_t *old_dir) {
+    wchar_t seed[MAX_PATH * 2], pat[MAX_PATH * 2];
+    int copied = 0, seen = 0;
+    join(seed, MAX_PATH * 2, g_app, L"extensions-seed");
+    if (!exists(seed)) {
+        say("this program folder has no extensions-seed: no SuperCollider plug-in packs to install");
+        return 0;
+    }
+    join(pat, MAX_PATH * 2, seed, L"*");
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        wchar_t from[MAX_PATH * 2], to[MAX_PATH * 2], t[MAX_PATH * 2], old[MAX_PATH * 2];
+        char seed_id[128], inst_id[128], tgt[32];
+        seen++;
+        join(from, MAX_PATH * 2, seed, fd.cFileName);
+        read_marker(from, L"PACK-ID.txt", seed_id, sizeof seed_id);
+        read_marker(from, L"PACK-TARGET.txt", tgt, sizeof tgt);
+        join(to, MAX_PATH * 2, pack_target_of(tgt) == PACK_IN_USER ? dst_user : dst_ext, fd.cFileName);
+        read_marker(to, L"PACK-ID.txt", inst_id, sizeof inst_id);
+        int there = exists(to);
+        join(t, MAX_PATH * 2, to, L"SOURCE-REVISION.txt");
+        int first_release = there && exists(t);
+        join(t, MAX_PATH * 2, to, L"plugins");
+        first_release = first_release && exists(t);
+        int x64 = 0, other = 0;
+        if (there && !inst_id[0]) count_scx(to, 0, &x64, &other);
+        pack_action act = pack_decide(there, seed_id, inst_id, first_release, there && !inst_id[0] && x64 == 0);
+        if (act == PACK_REPLACE) {
+            if (!move_aside(to, old_dir, fd.cFileName, L"replaced", old)) {
+                say("plug-in pack %ls: the old copy could not be moved aside (is a program using it?): it stays as it is", fd.cFileName);
+                continue;
+            }
+            say("plug-in pack %ls: the old copy (marker '%s') was moved to %ls, the new one is copied", fd.cFileName, inst_id[0] ? inst_id : "none", old);
+            there = 0;
+        }
+        if (!there) {
+            ULONGLONG t1 = GetTickCount64();
+            unsigned long long b0 = g_cp_bytes;
+            copy_tree(from, to);
+            copied++;
+            say("plug-in pack %ls copied to %ls (%.1f MB, %.1f s)", fd.cFileName, to, (double)(g_cp_bytes - b0) / 1048576.0, (double)(GetTickCount64() - t1) / 1000.0);
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    say("plug-in packs: %d in extensions-seed, %d copied now (the others were there)", seen, copied);
+    return copied;
+}
+
+/* the companion's home folder `link` must lead to `target` (the shared folder). A link that is not there is made; a link that leads elsewhere (the old ones to the standalone's folders) is made again;
+ * an empty real folder is replaced; a real folder with something in it is moved to <old_dir> (never deleted). 1 = the link is there */
+static int link_to(const wchar_t *target, const wchar_t *link, const wchar_t *old_dir, const wchar_t *tag) {
+    DWORD a = GetFileAttributesW(link);
+    if (a != INVALID_FILE_ATTRIBUTES) {
+        if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+            RemoveDirectoryW(link); /* only the link goes, never what it leads to */
+        } else if (!RemoveDirectoryW(link)) { /* not empty: it holds something (a script put it there) */
+            wchar_t old[MAX_PATH * 2];
+            if (move_aside(link, old_dir, tag, L"home", old)) say("%ls in the companion's home was a real folder with files in it: moved to %ls, the shared one is linked", link, old);
+            else say("%ls in the companion's home is a real folder with files in it and could not be moved", link);
+        }
+    }
+    make_parent(link);
+    if (!make_junction(target, link)) {
+        wchar_t cmd[MAX_PATH * 5];
+        _snwprintf(cmd, MAX_PATH * 5, L"cmd.exe /c mklink /J \"%ls\" \"%ls\"", link, target);
+        STARTUPINFOW si;
+        PROCESS_INFORMATION pi;
+        memset(&si, 0, sizeof si);
+        si.cb = sizeof si;
+        memset(&pi, 0, sizeof pi);
+        if (CreateProcessW(NULL, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 10000);
+            CloseHandle(pi.hProcess);
+            CloseHandle(pi.hThread);
+        }
+    }
+    return is_link(link);
+}
+
+/* first start of a PC without a standalone: dust-seed\code of the program folder goes into the companion's own (empty, not linked) dust\code, so SELECT has something to show (the launcher's seed_scripts) */
+static void seed_scripts(const wchar_t *code) {
+    wchar_t seed[MAX_PATH * 2];
+    join(seed, MAX_PATH * 2, g_app, L"dust-seed\\code");
+    if (!exists(seed) || is_link(code) || dir_has_entries(code)) return;
+    copy_tree(seed, code);
+    say("first start: the scripts of dust-seed were copied to %ls", code);
 }
 
 /* the plug-in asked to stop (or is gone) while this program is still starting (before the audio pump runs and looks at it itself): end now. Started first thing in main() */
@@ -240,21 +496,50 @@ int vcomp_engine_prepare(void) {
     make_dirs(inst);
     join(standalone_dust, MAX_PATH * 2, standalone_home, L"dust");
     wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
+    /* the standalone's scripts and audio files are shown when the standalone has them (the owner's scripts); a PC without a standalone gets its own empty folders */
     join(a, MAX_PATH * 2, standalone_dust, L"code");
     join(b, MAX_PATH * 2, inst, L"code");
     link_folder(a, b);
+    seed_scripts(b);
     join(a, MAX_PATH * 2, standalone_dust, L"audio");
     join(b, MAX_PATH * 2, inst, L"audio");
     link_folder(a, b);
     join(b, MAX_PATH * 2, inst, L"data"); /* the data of scripts (their saved parameters) is the companion's own: it never writes into the standalone's */
     make_dirs(b);
-    join(a, MAX_PATH * 2, standalone_home, L"extensions");
-    join(b, MAX_PATH * 2, g_home, L"extensions");
-    link_folder(a, b);
-    join(a, MAX_PATH * 2, standalone_home, L".local\\share\\SuperCollider\\Extensions");
-    join(b, MAX_PATH * 2, g_home, L".local\\share\\SuperCollider\\Extensions");
-    if (!exists(b)) {
-        link_folder(a, b);
+    {   /* the SuperCollider extensions: seeded from extensions-seed into ONE shared folder per user, linked into this instance's home (see the comment above seed_packs) */
+        wchar_t shared[MAX_PATH * 2], sh_ext[MAX_PATH * 2], sh_user[MAX_PATH * 2], old_dir[MAX_PATH * 2], sh_dis[MAX_PATH * 2], h_ext[MAX_PATH * 2], h_user[MAX_PATH * 2];
+        join(shared, MAX_PATH * 2, standalone_home, L"companion\\shared");
+        join(sh_ext, MAX_PATH * 2, shared, L"extensions");
+        join(sh_user, MAX_PATH * 2, shared, L"user-extensions");
+        join(sh_dis, MAX_PATH * 2, shared, L"disabled");
+        join(old_dir, MAX_PATH * 2, standalone_home, L"companion\\old");
+        join(h_ext, MAX_PATH * 2, g_home, L"extensions");
+        join(h_user, MAX_PATH * 2, g_home, L".local\\share\\SuperCollider\\Extensions");
+        make_dirs(sh_ext);
+        make_dirs(sh_user);
+        HANDLE mx = CreateMutexW(NULL, FALSE, L"Local\\VerdandiCompanionSeed"); /* two instances that start together do not copy into the same folder at once */
+        if (mx) WaitForSingleObject(mx, 180000);
+        ULONGLONG t1 = GetTickCount64();
+        int no_seed = GetEnvironmentVariableW(L"VERDANDI_COMPANION_NO_SEED", NULL, 0) > 0; /* CI only: the engine without its packs, to see the failure reported fast */
+        if (no_seed) say("VERDANDI_COMPANION_NO_SEED is set: no plug-in packs are installed (a test)");
+        else {
+            seed_packs(sh_ext, sh_user, old_dir);
+            heal_tree(sh_ext, sh_ext, 0, sh_dis);
+            heal_tree(sh_user, sh_user, 0, sh_dis);
+        }
+        int l1 = link_to(sh_ext, h_ext, old_dir, L"extensions");
+        int l2 = link_to(sh_user, h_user, old_dir, L"user-extensions");
+        if (!l1 || !l2) { /* no junction possible (a drive that does not allow them): this instance gets its own copy */
+            say("cannot link %ls to the shared folders: this instance's home gets its own copy of the packs", g_home);
+            make_dirs(h_ext);
+            make_dirs(h_user);
+            if (!no_seed) seed_packs(h_ext, h_user, old_dir);
+        }
+        if (mx) {
+            ReleaseMutex(mx);
+            CloseHandle(mx);
+        }
+        say("extensions ready in %.1f s: %ls (user-extensions %ls), linked into the home: %s", (double)(GetTickCount64() - t1) / 1000.0, sh_ext, sh_user, l1 && l2 ? "yes" : "NO");
     }
     {
         wchar_t from[MAX_PATH * 2], to[MAX_PATH * 2];
@@ -322,6 +607,13 @@ static int g_tail_n;
 static char g_err[3][200];
 static int g_err_n;
 static CRITICAL_SECTION g_lock;
+static char g_missing[80];              /* the first class sclang said it could not find ("Class 'MiPlaits' not found"), and when (ms since the start) */
+static volatile LONG64 g_missing_ms = -1;
+static char g_initerr[200];             /* the first ERROR line of a class that failed in its initClass */
+static volatile LONG64 g_initerr_ms = -1;
+static LONG64 g_error_ms = -1;          /* when the last ERROR line was seen (a class-init line right after it belongs to it) */
+static char g_fast_reason[500];         /* set once: sclang cannot reach norns' start-up and the reason is known already */
+static volatile LONG g_fast_done;
 static wchar_t g_reason_path[MAX_PATH * 2], g_diag_path[MAX_PATH * 2];
 
 static void lock_init(void) {
@@ -354,6 +646,24 @@ static void note_line(const char *line) {
     }
     if (strstr(l, "ERROR") || strstr(l, "not found") || strstr(l, "duplicate Class")) {
         if (g_err_n < 3) strcpy(g_err[g_err_n++], l);
+    }
+    {   /* a class that is not found, and an error inside a class initialiser: the two lines that stopped the owner's engine (Class 'MiPlaits' not found, then ERROR in Meta_Emplaitress:initClass) */
+        LONG64 now = (LONG64)(GetTickCount64() - g_t0);
+        const char *c = strstr(l, "Class '");
+        if (c && strstr(c, "' not found") && !g_missing[0]) {
+            const char *q = c + 7, *e = strchr(q, '\'');
+            size_t k = e ? (size_t)(e - q) : 0;
+            if (k > 0 && k < sizeof g_missing) {
+                memcpy(g_missing, q, k);
+                g_missing[k] = 0;
+                g_missing_ms = now;
+            }
+        }
+        if (strstr(l, "ERROR")) g_error_ms = now;
+        if (strstr(l, "initClass") && g_error_ms >= 0 && now - g_error_ms < 3000 && !g_initerr[0]) {
+            snprintf(g_initerr, sizeof g_initerr, "%s", l);
+            g_initerr_ms = now;
+        }
     }
     LeaveCriticalSection(&g_lock);
     if (strstr(l, "compiling class library")) {
@@ -513,6 +823,55 @@ static void rotate_log(const wchar_t *dir, const wchar_t *name, const wchar_t *o
     MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING);
 }
 
+/* sclang reported a class it cannot find (or a class that failed in its initialiser) and has not reached norns' start-up 6 s later: it will not (it stops there). The reason names the class, the folders sclang
+ * compiled and the first error, in plain words; the lead (the first 160 characters) is what the plug-in's window shows */
+static void build_fast_reason(char *out, size_t n) {
+    char home[MAX_PATH * 3], missing[80], err[200], init[200];
+    WideCharToMultiByte(CP_UTF8, 0, g_home, -1, home, sizeof home, NULL, NULL);
+    EnterCriticalSection(&g_lock);
+    snprintf(missing, sizeof missing, "%s", g_missing);
+    snprintf(err, sizeof err, "%s", g_err_n ? g_err[0] : "");
+    snprintf(init, sizeof init, "%s", g_initerr);
+    LeaveCriticalSection(&g_lock);
+    if (missing[0])
+        snprintf(out, n, "SuperCollider class '%s' not found: an extension did not load, so sclang stopped before norns' start-up. sclang looked in %s\\extensions and %s\\.local\\share\\SuperCollider\\Extensions (shared copy: Verdandi\\companion\\shared). First error: %s",
+                 missing, home, home, err[0] ? err : (init[0] ? init : "see sclang.log"));
+    else
+        snprintf(out, n, "a SuperCollider class failed to initialise, so sclang stopped before norns' start-up: %s (see sclang.log)", init[0] ? init : err);
+}
+
+
+/* CI self-test (VERDANDI_COMPANION_SELFTEST_LOG=<file>): the lines of a real sclang.log go through the same reader code, and the program says whether it would have called the engine failed and what the reason is.
+ * The fixture is the log of the owner's PC (Class 'MiPlaits' not found, then the error in Emplaitress' initClass). Ends the program: exit 0 = detected, 1 = not. Nothing else is touched. */
+static int selftest_fastfail(const wchar_t *file) {
+    lock_init();
+    g_t0 = GetTickCount64();
+    wcscpy(g_home, L"C:\\Users\\someone\\Verdandi\\companion\\instance-1\\home");
+    FILE *f = _wfopen(file, L"rb");
+    if (!f) {
+        fprintf(stderr, "SELFTEST: cannot read the log\n");
+        return 1;
+    }
+    char line[512];
+    int n = 0;
+    while (fgets(line, sizeof line, f)) {
+        note_line(line);
+        n++;
+    }
+    fclose(f);
+    char reason[500];
+    int would = !g_saw_startup && (g_missing[0] || g_initerr[0]);
+    build_fast_reason(reason, sizeof reason);
+    printf("SELFTEST: %d lines read; missing class '%s'; class-init error line: %s; norns start-up reached: %ld\nSELFTEST: the engine would be called failed: %s\nSELFTEST: reason: %s\n", n, g_missing, g_initerr[0] ? g_initerr : "(none)", (long)g_saw_startup, would ? "YES" : "NO", reason);
+    fflush(stdout);
+    return would && strstr(reason, "MiPlaits") && strstr(reason, "sclang stopped before norns' start-up") ? 0 : 1;
+}
+
+void vcomp_engine_selftest(void) {
+    wchar_t st[MAX_PATH * 2];
+    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_SELFTEST_LOG", st, MAX_PATH * 2) > 0) ExitProcess((UINT)selftest_fastfail(st));
+}
+
 static DWORD WINAPI engine_watcher(LPVOID unused) {
     (void)unused;
     int shown20 = 0, shown45 = 0, shown90 = 0;
@@ -540,7 +899,18 @@ static DWORD WINAPI engine_watcher(LPVOID unused) {
             set_reason(1, why);
             return 0;
         }
-        if ((t > 20 && !shown20) || (t > 45 && !shown45) || (t > 90 && !shown90)) {
+        if (!g_fast_done && !g_saw_startup && (g_missing[0] || g_initerr[0])) {
+            LONG64 since_ms = (LONG64)(GetTickCount64() - g_t0) - (g_missing_ms >= 0 ? g_missing_ms : g_initerr_ms);
+            if (since_ms > 6000) {
+                g_fast_done = 1;
+                build_fast_reason(g_fast_reason, sizeof g_fast_reason);
+                say("the sound engine cannot start: %s", g_fast_reason);
+                snapshot("a SuperCollider class is missing");
+                g_engine_failed = 1;
+                set_reason(1, g_fast_reason);
+            }
+        }
+        if (!g_engine_failed && ((t > 20 && !shown20) || (t > 45 && !shown45) || (t > 90 && !shown90))) {
             if (t > 90) shown90 = 1;
             else if (t > 45) shown45 = 1;
             else shown20 = 1;
@@ -577,9 +947,13 @@ void vcomp_engine_ready(void) {
 /* matron's wait for SuperCollider ran out (hello.cc): the reason goes to the log, the screen (engine-reason.txt) and the plug-in */
 void vcomp_engine_timeout(void) {
     if (g_engine_up) return;
-    char why[400];
+    char why[500];
     DWORD code = 0;
     int ended = g_sclang && WaitForSingleObject(g_sclang, 0) == WAIT_OBJECT_0;
+    if (g_fast_done) { /* the reason was found (and written) when it happened */
+        say("the sound engine did not answer: %s", g_fast_reason);
+        return;
+    }
     if (ended) GetExitCodeProcess(g_sclang, &code);
     build_reason(why, sizeof why, ended, code);
     say("the sound engine did not answer: %s", why);
@@ -587,6 +961,9 @@ void vcomp_engine_timeout(void) {
     g_engine_failed = 1;
     set_reason(1, why);
 }
+
+/* the engine has failed for a reason that is known already (sclang ended, a class is missing): matron stops waiting for it */
+int vcomp_engine_failed(void) { return g_engine_failed && !g_engine_up; }
 
 int vcomp_engine_start(void) {
     wchar_t sclang[MAX_PATH * 2], scconf[MAX_PATH * 2];

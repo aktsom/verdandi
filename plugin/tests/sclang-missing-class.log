@@ -1,0 +1,29 @@
+compiling class library...
+	NumPrimitives = 1115
+	compiling dir: 'C:\Users\someone\Verdandi\companion\instance-1\runtime\supercollider\SCClassLibrary'
+	compiling dir: 'C:\ProgramData\SuperCollider\Extensions'
+	compiling dir: 'C:\Users\someone\AppData\Local\SuperCollider\Extensions'
+	compiling dir: 'C:/Users/someone/Verdandi/companion/instance-1/home/.local/share/SuperCollider/Extensions'
+	compiling dir: 'C:/Users/someone/Verdandi/companion/instance-1/home/extensions'
+	pass 1 done
+Execution warning: Class 'MiPlaits' not found
+  in file 'C:/Users/someone/Verdandi/dust/code/emplaitress/lib/Engine_Emplaitress.sc'
+	pass 2 done
+	numentries = 12345 / 54321 = 0.23
+	compile done
+	6789 method selectors, 1234 classes
+	Intern: 2345 strings, 1234 symbols
+ERROR: Message 'ar' not understood.
+RECEIVER:
+   nil
+ARGS:
+   Float 60.000000 
+CALL STACK:
+	DoesNotUnderstandError:reportError   0x1234
+	Nil:handleError   0x1234
+	Object:throw   0x1234
+	Object:doesNotUnderstand   0x1234
+	< FunctionDef in Method Meta_Emplaitress:initClass >   0x1234
+	Array:do   0x1234
+	Meta_Emplaitress:initClass   0x1234
+	Meta_Class:initClassTree   0x1234

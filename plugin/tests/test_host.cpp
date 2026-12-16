@@ -545,6 +545,59 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     return g_fail ? 1 : 0;
 }
 
+
+// stage P1 fix round 2, "full-fail" mode: the real companion on a PC whose SuperCollider extensions are missing (VERDANDI_COMPANION_NO_SEED, and a script class that needs MiPlaits): the plug-in must say "the sound engine
+// failed" with the NAME of the missing class within VERDANDI_P1_FAIL_WITHIN seconds (default 60), not after 150 s, and never "running".
+// usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> full-fail <seconds>
+static int runFullFail(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, int seconds) {
+#ifdef _WIN32
+    timeBeginPeriod(1);
+#endif
+    Inst D;
+    CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
+    if (!D.comp) return 1;
+    CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
+    D.ctx = ProcessContext{};
+    D.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
+    D.ctx.tempo = 100.0;
+    D.ctx.timeSigNumerator = 4;
+    D.ctx.timeSigDenominator = 4;
+    D.ctx.sampleRate = kSR;
+    const char *w = std::getenv("VERDANDI_P1_FAIL_WITHIN");
+    const double within = w ? std::atof(w) : 60.0;
+    auto t0 = std::chrono::steady_clock::now();
+    const int n = 512;
+    long long done = 0;
+    bool failed = false;
+    double failedAt = -1;
+    auto next = t0;
+    const auto period = std::chrono::microseconds((int)(1e6 * n / kSR));
+    while (true) {
+        double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (el >= seconds || failed) break;
+        D.ctx.projectTimeSamples = done;
+        D.ctx.projectTimeMusic = (double)done / kSR * 100.0 / 60.0;
+        runBlock(D, n);
+        D.events.clear();
+        done += n;
+        if (logHas("the sound engine failed", 0)) {
+            failed = true;
+            failedAt = el;
+        }
+        next += period;
+        std::this_thread::sleep_until(next);
+    }
+    CHECK(failed, "the plug-in reported 'the sound engine failed' within %d s", seconds);
+    if (failed) {
+        std::printf("the plug-in said the engine failed after %.1f s\n", failedAt);
+        CHECK(failedAt <= within, "...and within %.0f s (it was %.1f s)", within, failedAt);
+        CHECK(logHas("MiPlaits", 0), "the reason names the missing class (MiPlaits)");
+    }
+    CHECK(logHas("Verdandi is running", 0) == false, "the plug-in never said running");
+    shutdown(D);
+    return g_fail ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         std::printf("usage: %s module.vst3 auxCount auxChannels logfile\n", argv[0]);
@@ -596,6 +649,11 @@ int main(int argc, char **argv) {
     CHECK(readLog().empty(), "the log was written during load (it must stay quiet while scanning)");
 
     HostApplication host;
+    if (argc > 7 && std::string(argv[6]) == "full-fail") {
+        int rc = runFullFail(mod, host, audio, std::atoi(argv[7]));
+        std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+        return rc;
+    }
     if (argc > 7 && std::string(argv[6]) == "full") {
         int rc = runFull(mod, host, audio, std::atoi(argv[7]));
         std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);

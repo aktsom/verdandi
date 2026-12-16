@@ -125,6 +125,7 @@ int main(int argc, char **argv) {
 
 #ifdef VERDANDI_COMPANION
     // plugin stage P1: started by the plug-in (norns-companion --companion <shared memory> ...). Never opens a card, a grid, Push 2 or MIDI hardware.
+    vcomp_engine_selftest();
     vcomp_parse_args(argc, argv);
     vcomp_set_exit(verdandi_win_exit_adapter);
     if (vcomp_is_companion() && vcomp_engine_prepare() != 0) return 3; // its own home, ports and environment (the standalone's launcher does this for Verdandi.exe)

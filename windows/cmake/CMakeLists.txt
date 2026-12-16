@@ -140,7 +140,7 @@ if(VERDANDI_BUILD_COMPANION)
   get_target_property(_opts norns COMPILE_OPTIONS)
   target_compile_options(norns-companion PRIVATE ${_opts})
   get_target_property(_inc norns INCLUDE_DIRECTORIES)
-  target_include_directories(norns-companion PRIVATE ${_inc} ${REPO}/plugin/ipc)
+  target_include_directories(norns-companion PRIVATE ${_inc} ${REPO}/plugin/ipc ${REPO}/windows/launcher) # (the launcher's pure headers: pack_refresh.h, plugin_heal.h: the same rules for the plug-in packs)
   target_link_libraries(norns-companion PRIVATE
     lua-cjson ${MONOME_LIB}
     PkgConfig::LUA53 PkgConfig::LIBLO PkgConfig::CAIRO PkgConfig::SNDFILE PkgConfig::FREETYPE2 PkgConfig::SDL2 ${NNG_LIB}

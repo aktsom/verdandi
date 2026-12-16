@@ -19,6 +19,10 @@ rm -f "$OUT/Verdandi.exe" "$OUT/norns.exe" "$OUT/ws-wrapper.exe"
 rm -rf "$OUT/maiden"
 # in: the companion's norns and its DLLs (the same DLLs as the standalone's: copied only when missing)
 cp "$COMP/norns-companion.exe" "$OUT/"
+# the companion-only check class (plugin/sc): one line in sclang.log says whether MiPlaits and the UGens of the packs are classes. Not in the standalone zip
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+mkdir -p "$OUT/sc/companion-check"
+cp "$HERE/../sc/VerdandiCompanionCheck.sc" "$OUT/sc/companion-check/"
 for d in "$COMP"/*.dll; do [ -f "$d" ] && [ ! -f "$OUT/$(basename "$d")" ] && cp "$d" "$OUT/"; done
 # the standalone's PortAudio DLLs (sound card access) are not needed by the companion: left out so that nothing in this folder can open a card
 rm -f "$OUT"/libportaudio*.dll

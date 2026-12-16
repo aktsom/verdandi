@@ -69,6 +69,24 @@ The full chain runs when the standalone's zip exists (job `wait-zip`), about an 
 sclang, scsynth and norns open UDP ports on all addresses (SuperCollider and liblo offer no loopback-only option through the program that starts them), so Windows asks once per program. All traffic is on 127.0.0.1. Stated in README.txt;
 "do not allow" is expected to work but was not tested.
 
+## D-P1-13 The companion installs the SuperCollider extensions itself, into ONE shared folder per user (fix round 2)
+Problem: the standalone's launcher copies `extensions-seed\<pack>` (mi-UGens, sc3-plugins, NamAmp) into its home at every start; the companion had no such step and only linked to the standalone's folders when they existed.
+Options: (a) copy the packs into every instance's home; (b) add the runtime's `extensions-seed` as an extra read-only sclang include path; (c) copy ONCE into `%USERPROFILE%\Verdandi\companion\shared\{extensions,user-extensions}` and link every instance's home to it.
+Chosen: (c). Why: (a) doubles the disk for every instance (the packs are tens of MB) and repeats the first-start copy per instance; (b) cannot work for the "user" packs: a norns script or mod (the emplaitress mod) looks for
+`MiPlaits.sc` in `<home>\.local\share\SuperCollider\Extensions`, the folder where `PACK-TARGET.txt` puts mi-UGens, and downloads a Linux copy when it is not there (two copies of every class: sclang stops); a read-only include path
+would also hide a pack update (`PACK-ID.txt`: the launcher's own rule replaces an old pack, moving the old folder aside, never deleting it). (c) keeps the launcher's rules (the same `pack_refresh.h` and `plugin_heal.h`, not a copy),
+costs one copy, and does not depend on the standalone being installed or ever started. A mutex makes two instances that start together copy one at a time.
+Links: a missing link is made, a link that leads elsewhere (the old links to the standalone's folders) is replaced, an empty real folder is replaced, a real folder with files in it is moved to `companion\old\` (never deleted).
+Without junctions (a drive that does not allow them) the instance gets its own copy. Consequence: a pack that a script installs into the STANDALONE's extensions is not visible to the plug-in (and the other way round); the plug-in has its own.
+Reversible: yes (the shared folders can be deleted: they are made again from `extensions-seed`).
+Not done on purpose: the launcher's duplicate-class guard (`dup_heal.h`): it matters when a mod unpacks a second copy of a pack, which cannot happen now that the pack is where the mod looks. The wrong-kind plug-in heal IS done.
+`dust-seed\code` goes into an empty companion `dust\code` (a PC without a standalone); with a standalone the scripts of its `dust\code` are shown as before.
+
+## D-P1-14 A missing class fails the engine in seconds
+sclang prints "Class 'X' not found" and the error of the class that needed it within seconds; nothing looked at it and the wait ran for 150 s. The companion's reader of sclang's output now notes them. When norns' start-up is not reached 6 s
+after the first such line, the engine is FAILED at once with a reason that names the class, the folders sclang compiled and the first error (plug-in window, norns screen, `engine-reason.txt`), and matron stops waiting. If sclang gets
+there late after all, the late answer still turns the state to UP. A missing class that does NOT stop the start-up (norns' start-up is reached) is not an error of the engine and is left alone.
+
 ## Open questions for the owner (P1)
 - Q1: Is the delay of one prime (about 40 ms at 48 kHz for a 512 block) acceptable, or should the plug-in prefer a smaller prime and risk dropouts on this PC?
 - Q2: Should the engine's own delay (Verdandi's blocks, shown in the window) be added to the reported latency so that playing a note and hearing it line up exactly in a recording?
@@ -76,3 +94,4 @@ sclang, scsynth and norns open UDP ports on all addresses (SuperCollider and lib
 - Q4: The companion shows its own norns window (as the standalone does). Is a separate window per instance what you want, or should it be hidden until the plug-in's "Show" button?
 - Q5: One shared dust (junctions) or a separate dust per instance?
 - Q6 (fix round 1): The companion is kept 30 s after the host deactivates the plug-in (D-P1-9). Shorter, longer, or never kept?
+- Q7 (fix round 2): Packs a script installs into the standalone's extensions are not visible to the plug-in (D-P1-13). Is that acceptable, or should the plug-in also read the standalone's extensions when they exist (risk: the same class twice, sclang stops)?

@@ -137,6 +137,9 @@ jobs:
       - name: Build norns-companion.exe (no PortAudio, no ASIO)
         timeout-minutes: 30
         run: plugin/ci/build-companion.sh
+      - name: Self-test of the fast failure, replaying the owner's sclang log (Class 'MiPlaits' not found)
+        run: |
+          VERDANDI_COMPANION_SELFTEST_LOG="$(cygpath -w "$PWD/plugin/tests/sclang-missing-class.log")" ./p1-companion/norns-companion.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: p1-companion-bin
@@ -224,14 +227,26 @@ jobs:
       - name: install.cmd and uninstall.cmd (system folder and own folder, with the runtime)
         shell: pwsh
         run: plugin/ci/test-install.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test"
-      - name: the real companion behind the plug-in, headless, 150 s in real time, while a second norns of the standalone runs
+      # P1 fix round 2: three full chains. FRESH first (a new PC: an empty home, no standalone has ever run here: the companion has to install the SuperCollider extensions itself), then MISSING (the extensions are not
+      # installed and a class needs MiPlaits: the owner's failure must be reported fast, by name), then POPULATED (a standalone runs in the real home; the companion's home is in the stale state of the owner's PC)
+      - name: "full chain 1/3 - FRESH profile (no standalone home at all), real time, a MIDI note makes sound"
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode fresh -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 100
+      - name: "full chain 2/3 - MISSING extensions (the owner's failure) is reported fast, by class name"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode missing -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip"
+      - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         shell: pwsh
-        run: plugin/ci/full-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
+        run: plugin/ci/full-chain.ps1 -Mode populated -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 150
       - name: logs of the full run (for the record)
         if: always()
         run: |
-          for f in "$USERPROFILE"/Verdandi/companion/instance-*/logs/*.log "$USERPROFILE"/Verdandi/logs/companion-test.log; do
+          for f in "$USERPROFILE"/Verdandi/companion/instance-*/logs/*.log "$USERPROFILE"/Verdandi/logs/companion-test.log "$RUNNER_TEMP"/fresh-home-*/companion/instance-*/logs/*.log; do
             [ -f "$f" ] && { echo "=== $f"; head -c 5000 "$f"; }
           done || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

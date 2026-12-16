@@ -30,5 +30,14 @@ CI (run 49657592214, `assemble` green): the companion ran next to a standalone i
 NOT found: the cause on the owner's computer. The CI engine starts fine even with a populated home, so the empty `sclang.log` there is still unexplained (a blocked or very slow sclang before its first line is the best fit, not proven). The next log from the owner will contain the snapshot that tells (CPU, disk, threads, ports, last lines).
 Not testable here: Ableton, the firewall question of a first start, an antivirus scanning a fresh install.
 
+## P1 fix round 2 (after the owner's test of 375f05a: "Class 'MiPlaits' not found", the engine never started)
+Diagnosis: `docs/phase-p1-fix2.md`. The companion had NO seeding of the SuperCollider extensions (the standalone's launcher copies `extensions-seed` at every start); it only linked to the standalone's folders when they existed, and a stale empty real folder kept even that link from being made.
+CI had hidden it: the standalone ran first in the real home and populated the folders the companion linked to. The unexplained empty `sclang.log` of round 1 is most probably the same failure (sclang stops at the class error and the output was not captured then).
+Built in: the companion installs the packs itself into one shared folder per user (`Verdandi\companion\shared`), same rules as the launcher (`pack_refresh.h`, `plugin_heal.h`), before sclang starts; links repaired at every start; `dust-seed` for a PC without a standalone;
+a missing class (or a class-init error) with no norns start-up 6 s later fails the engine in seconds, naming the class (window, norns screen, `engine-reason.txt`), and matron stops waiting; a companion-only check class prints "companion check: MiPlaits class found" in sclang.log.
+CI: the full chain runs three times: FRESH profile (empty `VERDANDI_HOME`, no standalone anywhere, real home checked clean), MISSING (extensions not installed + a class that needs MiPlaits: must fail within 60 s and name MiPlaits), POPULATED (standalone running in the real home, the companion's home in the stale state).
+The `companion` job also replays the owner's sclang log through the failure detection (`plugin/tests/sclang-missing-class.log`). Decisions: D-P1-13, D-P1-14; question Q7.
+Not testable here: Ableton, a real PC without Verdandi (the CI fresh profile is the closest), the firewall, an antivirus.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

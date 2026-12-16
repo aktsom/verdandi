@@ -162,6 +162,9 @@ void *hello_loop(void *p) {
         if (waited > limit) {
             timeout = 1;
         }
+#ifdef VERDANDI_COMPANION
+        if (vcomp_engine_failed()) timeout = 1; // the companion knows already why SuperCollider cannot come up (a class is missing, sclang ended): no 150 s wait
+#endif
 #else
         o_query_startup();
 

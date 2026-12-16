@@ -42,6 +42,12 @@ WINDOWS FIREWALL
   the companion cannot stop that. Allowing (private networks) is harmless. If you choose "Cancel / do not allow" it should still work, because traffic to 127.0.0.1 is not filtered by the Windows
   firewall; this was NOT tested here. Please tell me what you chose and whether Verdandi worked.
 
+SUPERCOLLIDER EXTENSIONS (mi-UGens such as MiPlaits, sc3-plugins, NamAmp)
+  The plug-in installs them itself at the first start, from the runtime's extensions-seed folder: ONE copy for all instances in  %USERPROFILE%\Verdandi\companion\shared  (extensions, user-extensions). You do not need the
+  standalone Verdandi for this. The first start takes a little longer while they are copied (norns.log says how long). Packs that a script installs into the STANDALONE's folders are not visible to the plug-in.
+  If a SuperCollider class is missing the window says so within seconds ("SuperCollider class 'X' not found ...") instead of waiting two minutes; the same text is in engine-reason.txt.
+  sclang.log has a line "companion check: MiPlaits class found" when everything compiled.
+
 THE LOG
   The plug-in writes what the host does to   %USERPROFILE%\Verdandi\logs\companion-test.log
   (the file is cut at 2 MB; the older part is kept as companion-test.log.1). Paste the relevant lines back when asked.
