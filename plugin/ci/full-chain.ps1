@@ -116,7 +116,7 @@ $shared = Join-Path $companionBase 'companion\shared'
 foreach ($d in 'extensions', 'user-extensions') {
     $pp = Join-Path $shared $d
     if (Test-Path $pp) { Get-ChildItem $pp | ForEach-Object { Write-Host ("  {0}\{1}: {2} files" -f $d, $_.Name, (Get-ChildItem $_.FullName -Recurse -File -ErrorAction SilentlyContinue | Measure-Object).Count) } }
-    else { Write-Host "  $d: NOT THERE" }
+    else { Write-Host "  ${d}: NOT THERE" }
 }
 $bad = @()
 $nl = Join-Path $cl1 'norns.log'
