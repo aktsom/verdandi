@@ -86,6 +86,7 @@ Not done on purpose: the launcher's duplicate-class guard (`dup_heal.h`): it mat
 sclang prints "Class 'X' not found" and the error of the class that needed it within seconds; nothing looked at it and the wait ran for 150 s. The companion's reader of sclang's output now notes them. When norns' start-up is not reached 6 s
 after the first such line, the engine is FAILED at once with a reason that names the class, the folders sclang compiled and the first error (plug-in window, norns screen, `engine-reason.txt`), and matron stops waiting. If sclang gets
 there late after all, the late answer still turns the state to UP. A missing class that does NOT stop the start-up (norns' start-up is reached) is not an error of the engine and is left alone.
+What stops it (found with the CI): `sc/desktop-safe/VerdandiSafeInit.sc` already catches an error in a class's `initClass` ("start-up goes on"). An error inside a `StartUp.add { ... }` function that a class registers in `initClass` is not caught and ends `StartUp.run`, so norns' own start-up function never runs: that is the shape of the owner's trace ("FunctionDef in Method Meta_Emplaitress:initClass").
 
 ## Open questions for the owner (P1)
 - Q1: Is the delay of one prime (about 40 ms at 48 kHz for a 512 block) acceptable, or should the plug-in prefer a smaller prime and risk dropouts on this PC?

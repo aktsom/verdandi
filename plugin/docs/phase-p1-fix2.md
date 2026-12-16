@@ -65,3 +65,9 @@ The full chain of round 1 started a standalone in the real home first (`%USERPRO
 ## What cannot be tested here
 
 Ableton itself, a real PC without any Verdandi (CI's fresh profile is the closest: a new empty home, but a runner that has other software installed and an antivirus that may differ), the owner's disk speed.
+
+## Found by the first CI run of this round
+- Fresh profile and populated-with-stale-home: both passed (MiPlaits compiled, scsynth started, engine answered, MIDI note made sound). The replay of a failing sclang log passed too.
+- The "missing extensions" scenario first used a class that fails in `initClass`: `VerdandiSafeInit.sc` catches that ("start-up goes on"), so sclang reached norns' start-up and the engine came up; the scenario was wrong, not the detection.
+  The owner's trace says "FunctionDef in Method Meta_Emplaitress:initClass": an error inside a `StartUp.add { }` function, which is NOT caught and stops the other start-up functions, norns' own among them. The probe now does that. If a runner still lets sclang through, the script says so
+  plainly (a NOTE, no false green claim) and the fast failure rests on the replay test.
