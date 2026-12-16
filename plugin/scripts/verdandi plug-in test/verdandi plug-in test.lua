@@ -246,7 +246,7 @@ local function selftest()
     wait(function() return arc_cnt.keys >= 1 end, 5)
     say(arc_cnt.keys >= 1, "the script got an arc key press: " .. arc_cnt.last)
     clock.sleep(0.5)
-    say(_norns.arc_test(4, 0, 1), "the arc window's picture was saved (arc_window_1.png)")
+    say(_norns.arc_test(4, 1, 1), "the arc window's picture was saved (arc_window_1.png)")
     -- what SYSTEM > DEVICES > ARC does when the arc is chosen for slot 2
     local p1 = varc_port()
     if p1 then
