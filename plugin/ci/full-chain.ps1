@@ -79,10 +79,10 @@ if ($Mode -eq 'populated') {
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Copy-Item $scriptSrc (Join-Path $tsd 'p1_sound_test.lua') -Force
 } else {
-    # missing: a script class whose StartUp function needs MiPlaits (the owner's trace: 'FunctionDef in Method Meta_Emplaitress:initClass'): an error in a StartUp function stops the rest of them, norns' start-up included, and no packs installed
+    # missing: a script class whose StartUp function needs MiPlaits (the owner's trace: 'FunctionDef in Method Meta_Emplaitress:initClass'): an error in a StartUp function stops the rest of them, norns' start-up included, when it runs first: the probe puts its function at the FRONT of the list, and no packs installed
     $tsd = Join-Path $homeDir 'dust\code\p1_missing_probe'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
-    Set-Content -Path (Join-Path $tsd 'P1MissingProbe.sc') -Value "P1MissingProbe { *initClass { StartUp.add { MiPlaits.ar(60) } } }" -Encoding ascii
+    Set-Content -Path (Join-Path $tsd 'P1MissingProbe.sc') -Value "P1MissingProbe { *initClass { StartUp.objects = [{ MiPlaits.ar(60) }] ++ (StartUp.objects ? []) } }" -Encoding ascii
     $env:VERDANDI_COMPANION_NO_SEED = '1'
 }
 if ($Mode -ne 'missing') {
@@ -181,3 +181,4 @@ if ($rc -ne 0 -and -not $noteOnly) { Fail "the plug-in test host reported failur
 if ($left.Count -gt 0) { Fail 'programs of the companion are still running after the plug-in was deactivated' }
 if (-not $saAlive) { Fail 'the standalone ended while the companion ran' }
 Write-Host "full chain passed ($Mode)"
+exit 0   # (the exit code of the test host is judged above; without this the last native exit code would end the step)

@@ -71,3 +71,5 @@ Ableton itself, a real PC without any Verdandi (CI's fresh profile is the closes
 - The "missing extensions" scenario first used a class that fails in `initClass`: `VerdandiSafeInit.sc` catches that ("start-up goes on"), so sclang reached norns' start-up and the engine came up; the scenario was wrong, not the detection.
   The owner's trace says "FunctionDef in Method Meta_Emplaitress:initClass": an error inside a `StartUp.add { }` function, which is NOT caught and stops the other start-up functions, norns' own among them. The probe now does that. If a runner still lets sclang through, the script says so
   plainly (a NOTE, no false green claim) and the fast failure rests on the replay test.
+- Second CI run: sclang printed the error of the probe's StartUp function (`Function:doOnStartUp`) but AFTER norns' own start-up function had run, so the engine came up and the script printed its NOTE (the step itself also exited 1 because the test host's exit code was
+  passed through: fixed with an explicit `exit 0` after the checks). The probe now puts its function at the FRONT of `StartUp.objects`, so norns' start-up is skipped, as in the owner's trace.
