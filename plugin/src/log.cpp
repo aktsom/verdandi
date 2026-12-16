@@ -139,6 +139,7 @@ std::string describe(const LogRecord &r) {
     }
     case LT_OFFLINE:
         if (r.a == 2) return "OFFLINE (Freeze or bounce): Verdandi is real-time only, so the output is silent. Record the output to an audio track, then freeze that.";
+        if (r.a == 3) return fmt("the host runs %.1fx faster than real time (a render that says it is real-time): Verdandi is real-time only, so the output is silent and nothing is sent to the companion until the host is back to real-time", r.v[0]);
         return r.a == 0 ? "OFFLINE RENDERING: the host says process mode offline. This plug-in is real-time only (version 1 idea of the project)"
                         : fmt("OFFLINE or freeze suspected: audio runs %.1fx faster than real time", r.v[0]);
     case LT_PARAM:

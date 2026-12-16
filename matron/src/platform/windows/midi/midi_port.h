@@ -30,6 +30,8 @@ typedef struct vmidi_backend {
 typedef struct vmidi_hooks {
     void (*clock_msg)(uint8_t message); /* 0xf8, 0xfa, 0xfb, 0xfc, on the backend's thread, at once */
     void (*clock_spp)(uint16_t midi_beats);
+    /* optional (the plug-in's host clock): the same as clock_msg, with the time (seconds, norns' clock) the message belongs to */
+    void (*clock_msg_at)(uint8_t message, double seconds);
 } vmidi_hooks;
 
 typedef struct vmidi_stats {
@@ -52,6 +54,9 @@ long vmidi_port_read(vmidi_port *p, uint8_t *buf, size_t max);
 long vmidi_port_send(vmidi_port *p, const uint8_t *data, size_t n);
 /* bytes that come from elsewhere than a MIDI driver (the OSC input): the same path as rx */
 void vmidi_port_push(vmidi_port *p, const uint8_t *data, size_t n);
+/* the plug-in's host clock: bytes that came from the host's transport, with the time they belong to (seconds on norns' clock). Realtime bytes go to the clock hooks with that time (clock_msg_at when the
+ * hooks have it), everything goes into the ring like a driver's input, and the clock-in statistics count the tick at `mono_us` */
+void vmidi_port_feed_timed(vmidi_port *p, const uint8_t *data, size_t n, double seconds, double mono_us);
 /* closes the backend side and wakes the reader. the port is freed when the last reference is gone: the owner holds one, a reader thread takes another with vmidi_port_ref() before it starts and gives it back
  * with vmidi_port_unref() when vmidi_port_read returned 0. vmidi_port_close() does not drop the owner's reference: call vmidi_port_unref() after it */
 void vmidi_port_close(vmidi_port *p);

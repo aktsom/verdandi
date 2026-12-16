@@ -164,7 +164,14 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         wasRunning_ = false;
         nMidi_ = 0;
         blockNo_ = 0;
-        link_->start((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
+        fastWindows_ = 0;
+        fastRender_ = false;
+        if (procMode_ == kOffline) {
+            // a freeze of another track, or an export: nothing is sent to the companion, a companion that runs is held as it is (and none is started for a render)
+            link_->offlineHold((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
+        } else {
+            link_->start((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
+        }
     } else {
         LogRecord r;
         r.type = LT_ACTIVE;
@@ -201,6 +208,7 @@ tresult PLUGIN_API CompanionProcessor::setupProcessing(ProcessSetup &setup) {
     info_->sampleRate.store(setup.sampleRate);
     info_->maxBlock.store(setup.maxSamplesPerBlock);
     info_->processMode.store((int32_t)setup.processMode);
+    procMode_ = (int32_t)setup.processMode;
     if (setup.processMode == kOffline) info_->offlineSeen.store(true);
     char b[220];
     std::snprintf(b, sizeof b, "setup: sample rate %.0f Hz, max block %d, process mode %s, %s%s", setup.sampleRate, (int)setup.maxSamplesPerBlock,
@@ -356,7 +364,20 @@ void CompanionProcessor::renderTones(ProcessData &data) {
 }
 
 void CompanionProcessor::queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset) {
-    if (nMidi_ >= 256) return;
+    if ((status & 0xf0) == 0xa0) {
+        // polyphonic pressure (a Push 2 sends it for every pad many times a second): only the last value per key and channel of a block is sent, the earlier ones of the same block are replaced
+        for (uint32_t i = 0; i < nMidi_; i++) {
+            if (mbuf_[i].status == status && mbuf_[i].d1 == (d1 & 0x7f)) {
+                mbuf_[i].d2 = d2 & 0x7f;
+                info_->midiPressureMerged.fetch_add(1, std::memory_order_relaxed);
+                return;
+            }
+        }
+    }
+    if (nMidi_ >= 256) {
+        info_->midiOverflow.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     cipc_midi &m = mbuf_[nMidi_++];
     m.status = status;
     m.d1 = d1 & 0x7f;
@@ -419,8 +440,10 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
             info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed); // Verdandi is not up yet: this MIDI is lost (counted, shown)
         }
     }
-    if (!sound) {
-        for (uint32_t i = 0; i < n; i++) L[i] = R[i] = 0.f;
+    {
+        // what was not filled with Verdandi's sound is silence: the whole block the host gave (a host block can be larger than the shared memory takes: the part beyond it is silent, never left as it was)
+        const uint32_t total = data.numSamples > 0 ? (uint32_t)data.numSamples : n;
+        for (uint32_t i = sound ? n : 0; i < total; i++) L[i] = R[i] = 0.f;
     }
     mb.silenceFlags = sound ? 0 : 3;
 }
@@ -447,7 +470,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     if (queue->getPoint(p, off, v) != kResultTrue) continue;
                     uint16_t d2 = (uint16_t)(v * 16383.0 + 0.5);
                     I.pushMidi(packMidi(kController, 0, ctrl, d2, (uint16_t)(off > 0xffff ? 0xffff : off)));
-                    I.midiCtrlSeen.fetch_add(1, std::memory_order_relaxed);
+                    uint32_t seenCtl = I.midiCtrlSeen.fetch_add(1, std::memory_order_relaxed) + 1;
                     if (ctrl < 128) queueMidi(0xB0, (uint8_t)ctrl, (uint8_t)(v * 127.0 + 0.5), off);
                     else if (ctrl == 128) queueMidi(0xD0, (uint8_t)(v * 127.0 + 0.5), 0, off);                 // channel pressure
                     else if (ctrl == 129) { int b14 = (int)(v * 16383.0 + 0.5); queueMidi(0xE0, (uint8_t)(b14 & 0x7f), (uint8_t)(b14 >> 7), off); } // pitch bend
@@ -458,7 +481,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     r.c = ctrl;
                     r.d = d2;
                     r.i = off;
-                    push(r);
+                    if (seenCtl <= 32 || seenCtl % 64 == 0) push(r); // controller streams are counted; the log gets the first ones and every 64th, and a summary every 10 s
                 }
                 continue;
             }
@@ -494,11 +517,24 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                 continue;
             }
             uint16_t off = (uint16_t)(ev.sampleOffset > 0xffff ? 0xffff : (ev.sampleOffset < 0 ? 0 : ev.sampleOffset));
+            if (d1 > 127) { // a key above 127 is not a MIDI key (an MPE or a microtonal host): it must not become a status byte in the stream
+                I.midiBad.fetch_add(1, std::memory_order_relaxed);
+                continue;
+            }
+            if (d2 > 16383) d2 = 16383;
             {
                 uint8_t chn = ch & 0x0f, v7 = (uint8_t)((d2 * 127 + 8191) / 16383);
+                if (v7 > 127) v7 = 127;
                 if (kind == kNoteOn) queueMidi(0x90 | chn, (uint8_t)d1, v7 ? v7 : 1, off);
                 else if (kind == kNoteOff) queueMidi(0x80 | chn, (uint8_t)d1, v7, off);
                 else queueMidi(0xA0 | chn, (uint8_t)d1, v7, off);
+            }
+            if (kind == kNoteOn) I.midiNoteOn.fetch_add(1, std::memory_order_relaxed);
+            else if (kind == kNoteOff) I.midiNoteOff.fetch_add(1, std::memory_order_relaxed);
+            else {
+                // pressure comes in streams: counted, kept out of the window's short list and of the log (the log gets a summary every 10 s)
+                I.midiPressure.fetch_add(1, std::memory_order_relaxed);
+                continue;
             }
             I.pushMidi(packMidi(kind, ch, d1, d2, off));
             LogRecord r;
@@ -613,7 +649,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         desc.ts_num = tsn;
         desc.ts_den = tsd;
         desc.block_no = blockNo_;
-        renderMain(data, desc, data.processMode == kOffline);
+        renderMain(data, desc, data.processMode == kOffline || fastRender_);
     }
     renderTones(data);
 
@@ -626,6 +662,19 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         double audio = (double)winSamples_ / sampleRate_;
         double speed = wall > 1e-6 ? audio / wall : 0.0;
         I.speed.store(speed, std::memory_order_relaxed);
+        if (speed > 2.5) {
+            if (++fastWindows_ >= 2 && !fastRender_) { // a second at more than 2.5 times real-time: a render that did not say so. Verdandi is real-time only: silence, nothing sent to the companion
+                fastRender_ = true;
+                LogRecord q;
+                q.type = LT_OFFLINE;
+                q.a = 3;
+                q.v[0] = speed;
+                push(q);
+            }
+        } else if (speed < 1.5) {
+            fastWindows_ = 0;
+            fastRender_ = false;
+        }
         if (speed > 2.5 && !speedWarned_) {
             speedWarned_ = true;
             I.offlineSeen.store(true, std::memory_order_relaxed);
@@ -642,6 +691,10 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     }
     if (sinceBeat_ >= (int64_t)(sampleRate_ * 2.0)) {
         sinceBeat_ = 0;
+        // a render runs thousands of times faster than real time: the heartbeat is one line per two seconds of WALL time at most, or the log would be nothing but heartbeats
+        auto nowHb = std::chrono::steady_clock::now();
+        if (std::chrono::duration<double>(nowHb - lastHbAt_).count() < 2.0) return kResultOk;
+        lastHbAt_ = nowHb;
         LogRecord r;
         r.type = LT_HEARTBEAT;
         r.v[0] = tempo; r.v[1] = ppq; r.v[2] = I.speed.load(std::memory_order_relaxed); r.v[3] = (double)I.blocks.load(std::memory_order_relaxed);

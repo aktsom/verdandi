@@ -85,7 +85,14 @@ if ($Mode -eq 'populated') {
     Set-Content -Path (Join-Path $tsd 'P1MissingProbe.sc') -Value "P1MissingProbe { *initClass { StartUp.objects = [{ MiPlaits.ar(60) }] ++ (StartUp.objects ? []) } }" -Encoding ascii
     $env:VERDANDI_COMPANION_NO_SEED = '1'
 }
-if ($Mode -ne 'missing') {
+if ($Mode -eq 'fresh') {
+    # round 3: the built-in script "verdandi plug-in test" (put into dust\code by the companion itself, name with spaces) shows what the plug-in delivers; the host runs a transport scenario (play, tempo change, stop,
+    # play again, locate), sends a controller and a burst of poly pressure, then an OFFLINE setup of longer than the keep time (a freeze / an export) and back to real-time
+    $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/verdandi plug-in test/verdandi plug-in test.lua'
+    $env:VERDANDI_P1_SCENARIO = 'transport'
+    $env:VERDANDI_COMPANION_KEEP_SECONDS = '3'
+    $env:VERDANDI_P1_EXPECT_SOUND = '1'
+} elseif ($Mode -ne 'missing') {
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/p1_sound_test/p1_sound_test.lua'
     $env:VERDANDI_P1_EXPECT_SOUND = '1'
 }
@@ -96,6 +103,8 @@ $rc = $LASTEXITCODE
 Remove-Item Env:VERDANDI_COMPANION_NO_SEED -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_COMPANION_TEST_SCRIPT -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P1_EXPECT_SOUND -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P1_SCENARIO -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_COMPANION_KEEP_SECONDS -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'
@@ -158,8 +167,41 @@ if ($Mode -eq 'missing') {
     }
     if (Test-Path (Join-Path $cl1 'engine-reason.txt')) { $bad += 'engine-reason.txt exists: ' + (Get-Content (Join-Path $cl1 'engine-reason.txt') -Raw) }
     $no = Join-Path $cl1 'norns-out.log'
-    if (-not (Test-Path $no) -or -not (Select-String -Path $no -Pattern 'P1_SOUND_TEST init' -Quiet)) { $bad += 'the test script did not start (no P1_SOUND_TEST init in norns-out.log)' }
-    elseif (-not (Select-String -Path $no -Pattern 'P1_SOUND_TEST note' -Quiet)) { $bad += 'norns never received a MIDI note through the plug-in (no P1_SOUND_TEST note in norns-out.log)' }
+    if ($Mode -ne 'fresh') {
+        if (-not (Test-Path $no) -or -not (Select-String -Path $no -Pattern 'P1_SOUND_TEST init' -Quiet)) { $bad += 'the test script did not start (no P1_SOUND_TEST init in norns-out.log)' }
+        elseif (-not (Select-String -Path $no -Pattern 'P1_SOUND_TEST note' -Quiet)) { $bad += 'norns never received a MIDI note through the plug-in (no P1_SOUND_TEST note in norns-out.log)' }
+    } else {
+        # the built-in test script, through the real device path as a script sees it (midi.connect, m.event)
+        $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }
+        $cnt = { param($pat) ([regex]::Matches($ot, $pat)).Count }
+        if ($ot -notmatch 'VPT init') { $bad += 'the built-in script "verdandi plug-in test" did not start (no VPT init in norns-out.log)' }
+        if ((& $cnt 'VPT note_on \d+ ch 1 vel \d+') -lt 3) { $bad += "norns received fewer than 3 notes through the device (VPT note_on x $(& $cnt 'VPT note_on'))" }
+        if ((& $cnt 'VPT note_off') -lt 2) { $bad += 'norns received fewer than 2 note offs through the device' }
+        if ($ot -notmatch 'VPT cc 74 = 64 ch 1') { $bad += 'the controller (CC 74 = 64) did not reach the script' }
+        if ($ot -match 'VPT BAD') { $bad += 'a pressure value outside 0..127 reached the script' }
+        if ((& $cnt 'VPT clock start') -lt 2) { $bad += "the script saw fewer than 2 MIDI clock starts (VPT clock start x $(& $cnt 'VPT clock start'))" }
+        if ((& $cnt 'VPT clock stop') -lt 2) { $bad += "the script saw fewer than 2 MIDI clock stops (x $(& $cnt 'VPT clock stop'))" }
+        if ((& $cnt 'VPT clock continue') -lt 1) { $bad += 'no MIDI clock continue (the host started from the middle: song position + continue expected)' }
+        if ((& $cnt 'VPT song position') -lt 1) { $bad += 'no song position reached the script' }
+        $lo = 0; $hi = 0
+        foreach ($mm in [regex]::Matches($ot, 'VPT tempo bpm=([0-9.]+) norns=([0-9.]+)')) {
+            $b1 = [double]$mm.Groups[1].Value; $n1 = [double]$mm.Groups[2].Value
+            if ($b1 -ge 98 -and $b1 -le 102 -and $n1 -ge 97 -and $n1 -le 103) { $lo++ }
+            if ($b1 -ge 128 -and $b1 -le 132 -and $n1 -ge 127 -and $n1 -le 133) { $hi++ }
+        }
+        Write-Host "tempo lines seen by the script: near 100 bpm: $lo, near 130 bpm: $hi"
+        if ($lo -lt 1) { $bad += 'the measured tempo never was about 100 bpm (host tempo 100)' }
+        if ($hi -lt 1) { $bad += 'the measured tempo never was about 130 bpm after the host changed the tempo to 130' }
+        ($ot -split "`n") | Where-Object { $_ -match 'VPT (clock|song|summary|tempo)' } | Select-Object -First 40 | ForEach-Object { Write-Host "  $_" }
+        if ($nt -notmatch "the host device 'Verdandi host' is open") { $bad += "norns.log: the host device was never opened" }
+        if ($nt -notmatch 'host MIDI in the last 10 s') { $bad += 'norns.log has no periodic host MIDI line' }
+        if ($nt -match 'a device takes MIDI: NO') { Write-Host 'NOTE: at some moment no device took MIDI (before norns opened it)' }
+        $pl = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+        if ($pl -notmatch 'MIDI/clock in the last 10 s') { $bad += 'companion-test.log (the plug-in log) has no MIDI/clock summary line' }
+        if ((([regex]::Matches($pl, 'started ')).Count) -ne 1) { $bad += "the companion was started $(([regex]::Matches($pl, 'started ')).Count) times (once expected: the offline render must not restart it)" }
+        if ($pl -match 'starting it once more') { $bad += 'the companion was restarted' }
+        if ($pl -notmatch 'the companion is held as it is') { $bad += 'the offline setup did not hold the companion' }
+    }
     # the packs: the files a script needs (the class and the plug-in) are in the shared folder
     $mi = Join-Path $shared 'user-extensions\mi-UGens'
     if (-not (Get-ChildItem $mi -Recurse -Filter 'MiPlaits.sc' -ErrorAction SilentlyContinue)) { $bad += 'shared\user-extensions\mi-UGens has no MiPlaits.sc' }

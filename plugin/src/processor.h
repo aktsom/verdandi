@@ -58,6 +58,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     double lastTempo_ = -1.0, lastPpq_ = 0.0, lastTsNum_ = -1.0, lastTsDen_ = -1.0;
     bool lastPlaying_ = false;
     int64_t sinceBeat_ = 0, winSamples_ = 0;
+    std::chrono::steady_clock::time_point lastHbAt_{};
     int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
     std::chrono::steady_clock::time_point winStart_;
     bool speedWarned_ = false;
@@ -69,6 +70,9 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     cipc_midi mbuf_[256];
     uint32_t nMidi_ = 0;
     int32_t setupMaxBlock_ = 512;
+    int32_t procMode_ = 0; // the host's process mode from the last setupProcessing (0 real-time, 1 prefetch, 2 offline)
+    int fastWindows_ = 0;  // consecutive half seconds in which the host ran faster than real-time (a render that says it is real-time)
+    bool fastRender_ = false;
 };
 
 } // namespace companion

@@ -46,6 +46,14 @@ static void on_midi(const uint8_t *b, int len, void *u) {
     }
     midi_n++;
 }
+static int clk_start, clk_spp, clk_tick, clk_bad;
+static void on_clock(int kind, unsigned spp, uint64_t t, void *u) {
+    (void)u; (void)spp;
+    if (!t) clk_bad++;
+    if (kind == 2) clk_start++;
+    else if (kind == 5) clk_spp++;
+    else if (kind == 1) clk_tick++;
+}
 static volatile int exited = -1;
 static int on_exit_fn(int code) { exited = code; return 0; }
 
@@ -71,6 +79,7 @@ int main(void) {
     CHECK(vaud_backend_pump.open(&rq, engine_cb, NULL, &res, err, sizeof err) == VAUD_OK, "open: %s", err);
     CHECK(res.frames == 256 && res.rate == 48000, "opened %u at %u", res.frames, res.rate);
     vcomp_set_midi_callback(on_midi, NULL);
+    vcomp_set_clock_callback(on_clock, NULL);
     vcomp_set_exit(on_exit_fn);
     CHECK(vaud_backend_pump.start(err, sizeof err) == 0, "start: %s", err);
 
@@ -127,6 +136,16 @@ done:
     CHECK(cipc_load(&host.sh->comp_midi_in) == 2, "MIDI counted");
     CHECK(cipc_load(&host.sh->comp_engine_frames) == 512, "engine delay reported: %llu", (unsigned long long)cipc_load(&host.sh->comp_engine_frames));
     CHECK(cipc_load(&host.sh->comp_blocks) == 90, "blocks counted");
+    CHECK(clk_start >= 1 && clk_spp >= 1 && clk_bad == 0, "the host transport reached the clock callback: start %d, song positions %d, ticks %d, no event without a time (%d)", clk_start, clk_spp, clk_tick, clk_bad);
+    vcomp_midi_stats ms;
+    vcomp_get_midi_stats(&ms);
+    CHECK(ms.note_on == 1 && ms.delivered == 2 && ms.nodev == 0 && ms.midi_cb && ms.clock_cb, "midi counters: on %llu delivered %llu nodev %llu", (unsigned long long)ms.note_on, (unsigned long long)ms.delivered, (unsigned long long)ms.nodev);
+    vcomp_clear_midi_callback((void *)1); /* another owner: the callback stays */
+    vcomp_get_midi_stats(&ms);
+    CHECK(ms.midi_cb == 1, "a callback is only cleared by its own owner");
+    vcomp_clear_midi_callback(NULL);
+    vcomp_get_midi_stats(&ms);
+    CHECK(ms.midi_cb == 0, "cleared by its owner");
 
     /* stop: the pump ends, calls the exit function, says stopped */
     cipc_store(&host.sh->plug_stop, 1);

@@ -65,6 +65,12 @@ state.resume = function()
     dofile(_path.data..'system.state')
   end
 
+  -- the plug-in's companion (norns inside a DAW track): the clock source is "midi" at every start. The plug-in makes MIDI clock from the host's tempo and transport on the device "Verdandi host", so
+  -- a norns that listens to MIDI clock follows the DAW with no setting, as a hardware norns does. (A saved "internal" from an earlier session would keep it from following; it can be chosen again in PARAMS > CLOCK.)
+  if os.getenv("VERDANDI_COMPANION_ACTIVE") then
+    state.clock.source = 2
+  end
+
   -- Linux desktop and Windows (M50 stage 4): the slot the virtual grid takes, and no virtual grid among the saved slots (an older version could save its name)
   if grid.clean_virtual_names then grid.clean_virtual_names() end
   if grid.load_virtual_slot then grid.load_virtual_slot() end

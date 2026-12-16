@@ -22,6 +22,7 @@ namespace companion {
 namespace {
 constexpr int kReadySeconds = 90;       // sclang compiles its class library and scsynth boots: it takes a while on a cold start
 constexpr int kBeatStallSeconds = 6;    // the companion's heartbeat stops this long: it is stuck
+constexpr int kMaxHoldMinutes = 180;       // an offline render holds the companion for this long at most
 constexpr int kMaxRestarts = 1;         // one automatic restart after a crash, then the window says why and waits
 
 uint32_t pidNow() {
@@ -58,15 +59,20 @@ int64_t nowMs() { return std::chrono::duration_cast<std::chrono::milliseconds>(s
 
 bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     if (th_.joinable()) {
-        if (released_.load() && !loopDone_.load() && rate == rate_ && maxBlock == maxBlock_) {
-            // the host deactivated and activates again (Ableton does that while it loads a set): the same Verdandi goes on, no new start
-            log("the host activated the plug-in again: the companion that was kept is used again");
+        // the same companion goes on when the host activates again with the same rate (a block size that is not larger than the shared memory takes is fine: the latency stays what it was told)
+        if (released_.load() && !loopDone_.load() && rate == rate_ && maxBlock <= CIPC_MAX_BLOCK) {
+            // the host deactivated and activates again (Ableton does that while it loads a set, and around a freeze or an export): the same Verdandi goes on, no new start
+            log(offlineHold_.load() ? "the host is back to real-time: the companion that was held through the offline render is used again"
+                                    : "the host activated the plug-in again: the companion that was kept is used again");
+            offlineHold_.store(false);
             epoch_.fetch_add(1, std::memory_order_acq_rel); // the audio thread begins again (empty FIFO, priming)
             active_.store(true, std::memory_order_release);
             forceReport_.store(true);
             released_.store(false, std::memory_order_release);
             return true;
         }
+        if (released_.load() && !loopDone_.load() && rate != rate_)
+            log("the host activated the plug-in with another sample rate (" + std::to_string(rate) + " Hz instead of " + std::to_string(rate_) + " Hz): Verdandi begins again with the new rate (its state is lost)");
         stop();
     }
     loopDone_.store(false);
@@ -130,7 +136,28 @@ void CompanionLink::stop() {
     info_->setLinkText("Verdandi stopped");
 }
 
+void CompanionLink::offlineHold(uint32_t rate, uint32_t maxBlock) {
+    if (!th_.joinable() || loopDone_.load()) {
+        log("the host renders offline (" + std::to_string(rate) + " Hz, blocks up to " + std::to_string(maxBlock) + "): no companion is running, none is started for it");
+        return;
+    }
+    // the companion that is there is held: no timeout while the render runs (a freeze or an export can take many minutes), and it is told nothing, so it stays as it is
+    offlineHold_.store(true);
+    holdSinceMs_.store(nowMs());
+    active_.store(false, std::memory_order_release);
+    running_.store(false, std::memory_order_release);
+    released_.store(true, std::memory_order_release);
+    releasedAtMs_.store(nowMs());
+    log("the host renders offline (" + std::to_string(rate) + " Hz, blocks up to " + std::to_string(maxBlock) + "): the companion is held as it is until the host is back to real-time (not longer than " + std::to_string(kMaxHoldMinutes) + " minutes)");
+}
+
 void CompanionLink::release() {
+    if (offlineHold_.load()) { // the offline setup ends (the host deactivates): the usual keep time counts from here
+        offlineHold_.store(false);
+        releasedAtMs_.store(nowMs());
+        log("the offline setup ended: the companion is kept for " + std::to_string(keepSeconds()) + " s (used again when the host goes back to real-time)");
+        return;
+    }
     if (!th_.joinable() || loopDone_.load()) {
         stop();
         return;
@@ -206,6 +233,64 @@ void CompanionLink::publishStats() {
     info_->compLastMidi.store(cipc_load(&s->obs_last_midi), std::memory_order_relaxed);
     info_->compJumps.store(cipc_load(&s->obs_jumps), std::memory_order_relaxed);
     info_->linkCompPid.store(cipc_load(&s->comp_pid), std::memory_order_relaxed);
+    info_->compDelivered.store(cipc_load(&s->comp_midi_delivered), std::memory_order_relaxed);
+    info_->compNoDev.store(cipc_load(&s->comp_midi_nodev), std::memory_order_relaxed);
+    info_->compTicks.store(cipc_load(&s->comp_clock_ticks), std::memory_order_relaxed);
+    info_->compStarts.store(cipc_load(&s->comp_clock_starts), std::memory_order_relaxed);
+    info_->compStops.store(cipc_load(&s->comp_clock_stops), std::memory_order_relaxed);
+    info_->compSpps.store(cipc_load(&s->comp_clock_spps), std::memory_order_relaxed);
+    info_->compClockNoDev.store(cipc_load(&s->comp_clock_nodev), std::memory_order_relaxed);
+}
+
+// something went wrong in the audio path (a host block found the FIFO short, a block could not be queued): one line a second at most, with what the supervisor can tell about why
+void CompanionLink::logTrouble(double secs) {
+    cipc_shared *s = ipc_.sh;
+    if (!s) return;
+    int64_t now = nowMs();
+    uint64_t hb = cipc_load(&s->comp_heartbeat);
+    if (hb != hbSeen_) {
+        hbSeen_ = hb;
+        hbAtMs_ = now;
+    }
+    uint64_t u = cipc_load(&s->plug_underruns), d = cipc_load(&s->plug_dropped_blocks);
+    if ((u <= lastUnder_ && d <= lastDrop_) || now - lastTroubleMs_ < 1000) return;
+    int64_t hbAge = hbAtMs_ ? now - hbAtMs_ : -1;
+    uint64_t backlog = cipc_load(&s->desc_w) - cipc_load(&s->desc_r);
+    uint64_t cs = cipc_load(&s->comp_state), ce = cipc_load(&s->comp_engine);
+    const char *why;
+    if (released_.load()) why = "the plug-in was deactivated or held for an offline render at that moment";
+    else if (hbAge > 300) why = "the companion program did not run for that long (it was starved of CPU or held up, for example by a virus scanner such as Windows Defender looking at new files, or by a very busy computer)";
+    else if (ce == CIPC_EN_STARTING) why = "the companion was busy starting the sound engine";
+    else if (backlog >= CIPC_DESC / 2) why = "the companion fell behind: its queue of host blocks was nearly full";
+    else if (d > lastDrop_) why = "the companion did not take blocks fast enough for a moment";
+    else why = "the companion was a little late with a block of sound (the buffer was empty for one block)";
+    char b[640];
+    std::snprintf(b, sizeof b, "TROUBLE at +%.1f s: underruns +%llu (total %llu), dropped blocks +%llu (total %llu). companion state %llu, engine state %llu, last sign of life %lld ms ago, blocks waiting %llu, FIFO %u frames, companion blocks %llu, restarts %d. Probably: %s.",
+                  secs, (unsigned long long)(u - lastUnder_), (unsigned long long)u, (unsigned long long)(d - lastDrop_), (unsigned long long)d, (unsigned long long)cs, (unsigned long long)ce, (long long)hbAge,
+                  (unsigned long long)backlog, cipc_plugin_fifo_level(&ipc_), (unsigned long long)cipc_load(&s->comp_blocks), restarts_, why);
+    log(b);
+    lastUnder_ = u;
+    lastDrop_ = d;
+    lastTroubleMs_ = now;
+}
+
+// every 10 s, when something came: what the host's MIDI and transport did (the same numbers as the window), so that a script that does not react can be traced hop by hop
+void CompanionLink::logMidiSummary(double secs) {
+    int64_t now = nowMs();
+    if (now - lastSummaryMs_ < 10000) return;
+    lastSummaryMs_ = now;
+    uint64_t v[8] = {info_->midiNoteOn.load(), info_->midiNoteOff.load(), info_->midiPressure.load(), info_->midiCtrlSeen.load(), info_->compDelivered.load(), info_->compNoDev.load(), info_->compTicks.load(),
+                     info_->compStarts.load() + info_->compStops.load() + info_->compSpps.load()};
+    bool any = false;
+    for (int i = 0; i < 8; i++) any = any || v[i] != sumMidi_[i];
+    if (!any) return;
+    char b[520];
+    std::snprintf(b, sizeof b, "MIDI/clock in the last 10 s (+%.0f s): from the host: note on %llu, note off %llu, pressure %llu (merged %llu, bad %llu, overflow %llu), controllers %llu; into norns: delivered %llu, no device %llu; clock to norns: ticks %llu, start/stop/position %llu (clock lost: no device %llu)",
+                  secs, (unsigned long long)(v[0] - sumMidi_[0]), (unsigned long long)(v[1] - sumMidi_[1]), (unsigned long long)(v[2] - sumMidi_[2]), (unsigned long long)info_->midiPressureMerged.load(),
+                  (unsigned long long)info_->midiBad.load(), (unsigned long long)info_->midiOverflow.load(), (unsigned long long)(v[3] - sumMidi_[3]), (unsigned long long)(v[4] - sumMidi_[4]),
+                  (unsigned long long)v[5], (unsigned long long)(v[6] - sumMidi_[6]), (unsigned long long)(v[7] - sumMidi_[7]), (unsigned long long)info_->compClockNoDev.load());
+    log(b);
+    for (int i = 0; i < 8; i++) sumMidi_[i] = v[i];
 }
 
 void CompanionLink::loop() {
@@ -232,9 +317,12 @@ void CompanionLink::loop() {
         cipc_add(&s->plug_heartbeat, 1); // "the DAW is alive": the companion ends by itself when this stops
         publishStats();
         double secs = std::chrono::duration<double>(clock::now() - t0).count();
+        logTrouble(secs);
+        logMidiSummary(secs);
         if (released_.load(std::memory_order_acquire)) {
             // deactivated: kept for a while, then ended
-            if (nowMs() - releasedAtMs_.load() > (int64_t)keepSeconds() * 1000) {
+            bool held = offlineHold_.load() && nowMs() - holdSinceMs_.load() < (int64_t)kMaxHoldMinutes * 60000;
+            if (!held && nowMs() - releasedAtMs_.load() > (int64_t)keepSeconds() * 1000) {
                 teardownInLoop("Verdandi stopped (the host did not activate the plug-in again within " + std::to_string(keepSeconds()) + " s)");
                 return;
             }
@@ -246,7 +334,7 @@ void CompanionLink::loop() {
         if (!procAlive(proc_, &code)) {
             running_.store(false, std::memory_order_release);
             std::string last = s->comp_text;
-            std::string why = "the companion program ended (exit code " + std::to_string(code) + ")" + (last.empty() ? "" : ": " + last);
+            std::string why = "the companion program ended (exit code " + std::to_string(code) + ") at +" + std::to_string((int)secs) + " s, state " + std::to_string((unsigned long long)cipc_load(&s->comp_state)) + ", engine " + std::to_string((unsigned long long)cipc_load(&s->comp_engine)) + ", " + std::to_string((unsigned long long)cipc_load(&s->comp_blocks)) + " blocks done, last sign of life " + std::to_string((long long)(hbAtMs_ ? nowMs() - hbAtMs_ : -1)) + " ms before" + (last.empty() ? "" : ": " + last);
             procClose(proc_);
             if (released_.load()) { // nobody uses it right now: it is started again when the host activates the plug-in
                 setState(kLinkStopped, "Verdandi ended while the plug-in was deactivated: " + why);

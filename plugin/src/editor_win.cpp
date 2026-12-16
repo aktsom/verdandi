@@ -128,7 +128,7 @@ class CompanionView : public CPluginView {
     void refresh() {
         if (!hwnd_ && !text_) return;
         auto si = ctl_->info();
-        char buf[3072];
+        char buf[6144];
         int n = 0;
         n += std::snprintf(buf + n, sizeof buf - n, "%s  build %s\r\n", kPluginTitle, kBuild);
         if (!si) {
@@ -157,11 +157,22 @@ class CompanionView : public CPluginView {
             for (int b = 0; b < kBusCount; b++) buses += (mask >> b & 1) ? "1" : "0";
             n += std::snprintf(buf + n, sizeof buf - n, "Output buses on (main first): %s   Active: %s   Blocks: %llu\r\n", buses.c_str(), si->active.load() ? "yes" : "no", (unsigned long long)si->blocks.load());
             n += std::snprintf(buf + n, sizeof buf - n, "Test value: %d   Gain: %.1f dB   Tones: %s   Saved %u times\r\n", si->testValue.load(), si->gainDb.load(), si->tonesOn.load() ? "on" : "off", si->saveCount.load());
+            {
+                // the first start of Verdandi can take long: Windows scans the new files (Windows Defender), many of them
+                int ls2 = si->linkState.load();
+                if ((ls2 == kLinkStarting || ls2 == kLinkEngineStarting) && si->linkSeconds.load() >= 10)
+                    n += std::snprintf(buf + n, sizeof buf - n, "First start: Windows may scan new files, please wait (%u s so far; the first start can take a minute or more, later starts take a few seconds).\r\n", si->linkSeconds.load());
+            }
+            n += std::snprintf(buf + n, sizeof buf - n, "Host MIDI: note on %llu, note off %llu, pressure %llu (merged %llu), controllers %llu%s\r\n", (unsigned long long)si->midiNoteOn.load(), (unsigned long long)si->midiNoteOff.load(),
+                               (unsigned long long)si->midiPressure.load(), (unsigned long long)si->midiPressureMerged.load(), (unsigned long long)si->midiCtrlSeen.load(), si->midiBad.load() ? "   (some keys above 127 were skipped)" : "");
+            n += std::snprintf(buf + n, sizeof buf - n, "Into norns: MIDI delivered to the device 'Verdandi host' %llu, found no device %llu   Clock: ticks %llu, start %llu, stop %llu, position %llu\r\n", (unsigned long long)si->compDelivered.load(),
+                               (unsigned long long)si->compNoDev.load(), (unsigned long long)si->compTicks.load(), (unsigned long long)si->compStarts.load(), (unsigned long long)si->compStops.load(), (unsigned long long)si->compSpps.load());
             uint32_t cnt = si->midiCount.load(std::memory_order_acquire);
-            n += std::snprintf(buf + n, sizeof buf - n, "MIDI (last 6 of %u, controllers %u):\r\n", cnt, si->midiCtrlSeen.load());
+            n += std::snprintf(buf + n, sizeof buf - n, "Last notes and controllers (last 6 of %u; value 0-127):\r\n", cnt);
             for (uint32_t i = 0; i < 6 && i < cnt; i++) {
                 uint64_t p = si->midi[(cnt - 1 - i) % SharedInfo::kMidiKeep].load(std::memory_order_relaxed);
-                n += std::snprintf(buf + n, sizeof buf - n, "  %s ch %u  %u  %u\r\n", midiName((uint8_t)p), (unsigned)((p >> 8) & 0xff) + 1, (unsigned)((p >> 16) & 0xffff), (unsigned)((p >> 32) & 0xffff));
+                unsigned v14 = (unsigned)((p >> 32) & 0xffff), v7 = (v14 * 127u + 8191u) / 16383u;
+                n += std::snprintf(buf + n, sizeof buf - n, "  %s ch %u  %u  value %u\r\n", midiName((uint8_t)p), (unsigned)((p >> 8) & 0xff) + 1, (unsigned)((p >> 16) & 0xffff), v7 > 127 ? 127u : v7);
             }
         }
         n += std::snprintf(buf + n, sizeof buf - n, "Log: %s\r\n", logPath().c_str());

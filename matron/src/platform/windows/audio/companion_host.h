@@ -56,6 +56,25 @@ void vcomp_get_host_state(vcomp_host_state *out);
 typedef void (*vcomp_midi_fn)(const uint8_t *bytes, int len, void *user);
 void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user);
 
+/* the same, but a callback is only removed if it is still the one `user` set (a device that is opened again sets the new one first and the old one's close must not take it away) */
+void vcomp_clear_midi_callback(void *user);
+
+/* MIDI clock made from the host's tempo and transport (vcomp_clockgen.h): kind is VCG_TICK / START / CONTINUE / STOP / SPP; spp is the song position (SPP only); time_us is the moment the event belongs to
+ * on the plug-in's clock (cipc_now_us: QueryPerformanceCounter in microseconds) */
+typedef void (*vcomp_clock_fn)(int kind, unsigned spp, uint64_t time_us, void *user);
+void vcomp_set_clock_callback(vcomp_clock_fn fn, void *user);
+void vcomp_clear_clock_callback(void *user);
+uint64_t vcomp_now_us(void); /* that clock, now */
+
+/* what the pump did with the host's MIDI and clock (the companion logs it every 10 s) */
+typedef struct {
+    uint64_t note_on, note_off, pressure, ctrl, other; /* host MIDI events by kind */
+    uint64_t delivered, nodev;                          /* handed to the device / found no device */
+    uint64_t ticks, starts, continues, stops, spps, resyncs, clock_nodev;
+    int midi_cb, clock_cb;                              /* a device takes them now */
+} vcomp_midi_stats;
+void vcomp_get_midi_stats(vcomp_midi_stats *out);
+
 /* called by the pump for every host block, before the audio runs (the clock source uses it) */
 typedef void (*vcomp_block_fn)(const vcomp_host_state *hs, void *user);
 void vcomp_set_block_callback(vcomp_block_fn fn, void *user);

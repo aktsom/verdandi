@@ -23,6 +23,10 @@ cp "$COMP/norns-companion.exe" "$OUT/"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$OUT/sc/companion-check"
 cp "$HERE/../sc/VerdandiCompanionCheck.sc" "$OUT/sc/companion-check/"
+# the built-in test script (needs no grid, no mods, no other script): first start of a PC without a standalone copies dust-seed\code into the companion's own dust\code (companion_engine_win.c)
+mkdir -p "$OUT/dust-seed/code/verdandi plug-in test"
+cp "$HERE/../scripts/verdandi plug-in test/verdandi plug-in test.lua" "$OUT/dust-seed/code/verdandi plug-in test/"
+echo "put here by the Verdandi plug-in; it is replaced by a newer version of the same script at the next start while this file is here. Delete this file to keep your own changes." > "$OUT/dust-seed/code/verdandi plug-in test/verdandi-plugin-seed.txt"
 for d in "$COMP"/*.dll; do [ -f "$d" ] && [ ! -f "$OUT/$(basename "$d")" ] && cp "$d" "$OUT/"; done
 # the standalone's PortAudio DLLs (sound card access) are not needed by the companion: left out so that nothing in this folder can open a card
 rm -f "$OUT"/libportaudio*.dll

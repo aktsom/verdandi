@@ -88,6 +88,22 @@ after the first such line, the engine is FAILED at once with a reason that names
 there late after all, the late answer still turns the state to UP. A missing class that does NOT stop the start-up (norns' start-up is reached) is not an error of the engine and is left alone.
 What stops it (found with the CI): `sc/desktop-safe/VerdandiSafeInit.sc` already catches an error in a class's `initClass` ("start-up goes on"). An error inside a `StartUp.add { ... }` function that a class registers in `initClass` is not caught and ends `StartUp.run`, so norns' own start-up function never runs: that is the shape of the owner's trace ("FunctionDef in Method Meta_Emplaitress:initClass").
 
+## D-P1-15 The host clock reaches norns as real MIDI clock on "Verdandi host" (fix round 3)
+Problem: the companion's own clock source (HOST) was replaced by the PARAMS > CLOCK source at script start (the list has no entry for it), and a norns on source "midi" got no clock because the device only carried notes.
+Options: (a) add "host" as a fifth entry of the shared clock source list in Lua; (b) keep HOST and force it back after the params are made; (c) make real MIDI clock (24 ppq, start, continue, stop, song position) from the host's transport on the device "Verdandi host" and make "midi" the companion's default source.
+Chosen: (c). Why: it is what a hardware norns does with a DAW, scripts and mods that look at `clock.transport` / MIDI start-stop-continue work unchanged, "midi clock in" per device keeps working, and no shared Lua list changes. (a) changes a list that other code indexes by number; (b) fights the params at every script load.
+Details: derived from the host's beat position of every block (no summing, no drift), ticks only while the host plays (like a DAW), SPP rounded up to the next sixteenth, a count-in sends nothing until position 0. The source is forced to "midi" at every start of the companion (`lua/core/state.lua`, only with `VERDANDI_COMPANION_ACTIVE`); another source can be picked in PARAMS for that session. `clock_host.cc` stays (`VERDANDI_COMPANION_CLOCK=host`, comparison only), not selectable.
+Costs: 48 Lua events a second at 120 bpm (as with a hardware clock); tempo while stopped is not known to norns (Q8). Reversible: yes.
+
+## D-P1-16 A host MIDI callback is only cleared by its owner; events with no taker are counted (fix round 3)
+The pump had one global callback slot that any device close emptied, and counted events as delivered before they had a taker. Both fixed (`vcomp_clear_midi_callback(user)`, counters `delivered` / `no device` in the window and in both logs, every 10 s). A better design (a queue in the companion that holds events until a device opens) was not built: the window before the device is open is under a few seconds, the events are counted instead.
+
+## D-P1-17 Offline setups hold the companion, they never restart it (fix round 3)
+A freeze of another track or an export sets every instance up OFFLINE (other rate, other block size). The companion is held as it is for as long as the offline setup lasts (3 hours at most), none is started for an instance that only renders, offline blocks give silence plus the warning, and the real-time setup finds the same companion again whatever rate the offline setup had. A host that renders in the real-time setup at more than 2.5x real time for a second is treated as offline. Reversible: yes.
+
+## Open question Q8 (fix round 3)
+- Q8: With a stopped host no MIDI clock comes, so norns shows its last tempo (120 after a first start) until the host plays; this is what a hardware norns does with a DAW. Should the plug-in also send clock ticks while stopped (so that scripts keep running at the host's tempo and norns shows the host tempo), or is following the transport as it is right?
+
 ## Open questions for the owner (P1)
 - Q1: Is the delay of one prime (about 40 ms at 48 kHz for a 512 block) acceptable, or should the plug-in prefer a smaller prime and risk dropouts on this PC?
 - Q2: Should the engine's own delay (Verdandi's blocks, shown in the window) be added to the reported latency so that playing a note and hearing it line up exactly in a recording?

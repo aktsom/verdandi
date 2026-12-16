@@ -16,7 +16,8 @@ extern "C" void vmidi_win_port_closed(void *port);
 
 static void win_clock_msg(uint8_t m) { clock_midi_handle_message_at(m, clock_get_system_time()); }
 static void win_clock_spp(uint16_t b) { clock_midi_handle_song_position(b); }
-static const vmidi_hooks WIN_HOOKS = {win_clock_msg, win_clock_spp};
+static void win_clock_msg_at(uint8_t m, double seconds) { clock_midi_handle_message_at(m, seconds); }
+static const vmidi_hooks WIN_HOOKS = {win_clock_msg, win_clock_spp, win_clock_msg_at};
 
 unsigned int dev_midi_port_count(const char *path) {
     vmidi_found f;
@@ -33,6 +34,35 @@ int dev_midi_node_present(const char *path) {
 #ifdef VERDANDI_COMPANION
 #include "../audio/companion_host.h"
 static void vcomp_midi_to_port(const uint8_t *bytes, int len, void *user) { vmidi_port_push((vmidi_port *)user, bytes, (size_t)len); }
+
+// plugin stage P1, fix round 3: the host's tempo and transport arrive as real MIDI clock on this device (24 ppq, start, continue, stop, song position), as a hardware sequencer sends it, so that a norns with
+// the clock source "midi" follows the DAW. The pump hands over the time each message belongs to on the plug-in's clock; norns' clock runs on another one, the difference of the two is measured at every call
+// (both are read at the same moment, so the pump's own scheduling does not enter) and smoothed a little
+static double vcomp_clock_offset(void) {
+    static bool have;
+    static double cur;
+    double off = clock_get_system_time() - (double)vcomp_now_us() / 1e6;
+    if (!have) {
+        have = true;
+        cur = off;
+    } else {
+        cur += (off - cur) * 0.05;
+    }
+    return cur;
+}
+static void vcomp_clock_to_port(int kind, unsigned spp, uint64_t time_us, void *user) {
+    uint8_t b[3];
+    size_t n = 1;
+    switch (kind) {
+    case 1: b[0] = 0xf8; break;                                   /* VCG_TICK */
+    case 2: b[0] = 0xfa; break;                                   /* VCG_START */
+    case 3: b[0] = 0xfb; break;                                   /* VCG_CONTINUE */
+    case 4: b[0] = 0xfc; break;                                   /* VCG_STOP */
+    case 5: b[0] = 0xf2; b[1] = (uint8_t)(spp & 0x7f); b[2] = (uint8_t)((spp >> 7) & 0x7f); n = 3; break; /* VCG_SPP */
+    default: return;
+    }
+    vmidi_port_feed_timed((vmidi_port *)user, b, n, (double)time_us / 1e6 + vcomp_clock_offset(), (double)time_us);
+}
 #endif
 
 int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
@@ -67,6 +97,8 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
         if (p == NULL) return -1;
         vmidi_port_ref(p);
         vcomp_set_midi_callback(vcomp_midi_to_port, p);
+        vcomp_set_clock_callback(vcomp_clock_to_port, p);
+        fprintf(stderr, "midi: the host device '%s' is open: notes, controllers and the host's MIDI clock go to it\n", f.name);
         midi->win_osc = false;
     } else
 #endif
@@ -118,7 +150,11 @@ void dev_midi_deinit(void *self) {
         vmidi_osc_stop();
     }
 #ifdef VERDANDI_COMPANION
-    if (midi->win_port != NULL && strncmp(((struct dev_common *)self)->path, "host:", 5) == 0) vcomp_set_midi_callback(NULL, NULL);
+    if (midi->win_port != NULL && strncmp(((struct dev_common *)self)->path, "host:", 5) == 0) {
+        vcomp_clear_midi_callback(midi->win_port); // only if it is still this port's: a device that was opened again has set its own already
+        vcomp_clear_clock_callback(midi->win_port);
+        fprintf(stderr, "midi: the host device is closed\n");
+    }
 #endif
     if (midi->win_port != NULL) {
         vmidi_win_port_closed(midi->win_port);

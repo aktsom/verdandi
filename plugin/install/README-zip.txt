@@ -28,6 +28,18 @@ INSTALL IN A FOLDER OF YOUR OWN (no administrator rights)
   Open a command prompt in the unzipped folder and run:   install.cmd "D:\MyPlugins\VST3"
   In Ableton Live: Preferences - Plug-ins - switch on "Use VST3 Plug-In Custom Folder", choose that folder, Rescan.
 
+MIDI, CLOCK AND THE TEST SCRIPT
+  The track's MIDI notes, controllers and pressure go to the norns device "Verdandi host". Live's tempo and transport go there too as real MIDI clock (24 per quarter note, start, continue, stop,
+  song position) and norns' clock source is "midi" at every start, so a script that follows the clock follows Live with no setting, as on a hardware norns. Clock comes while Live plays.
+  A small script "verdandi plug-in test" is in SELECT: it shows incoming notes (note, channel, velocity), pressure, controllers and the clock state (running, ticks, measured tempo) on the norns screen and plays
+  a tone on every note. It needs no grid, no mods and no other script. Use it first when a script does not react.
+  Freeze or export in Live: the plug-in is real-time only and gives silence plus a warning; the running Verdandi is kept as it is during the render and plays again afterwards.
+
+FIRST START AND WINDOWS DEFENDER (optional tip)
+  The first start copies and starts many new files; Windows Defender may scan each of them, which can take a minute or more (the plug-in window says "First start: Windows may scan new files, please wait").
+  Later starts take a few seconds. If you want, add the runtime folder (%ProgramData%\Verdandi Companion Test\runtime) and %USERPROFILE%\Verdandi\companion to Windows Security > Virus & threat protection > Exclusions.
+  This is only a tip: nothing in the plug-in changes your security settings.
+
 UNINSTALL
   Double-click uninstall.cmd. It removes exactly what install.cmd copied (the list is in
   %ProgramData%\Verdandi Companion Test\installed.txt) and that list. Nothing else is touched.

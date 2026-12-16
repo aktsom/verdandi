@@ -342,6 +342,33 @@ static double runFor(Inst &I, double sec, bool stopOnSound) {
     return peak;
 }
 
+
+// a host that changes the process setup of a running instance, as Live does around a freeze of ANOTHER track and around an export: processing off, deactivate, new setup (mode, rate, block size), activate, processing on
+static void resetup(Inst &I, int mode, double rate, int maxBlock) {
+    I.proc->setProcessing(false);
+    I.comp->setActive(false);
+    ProcessSetup ps{mode, kSample32, maxBlock, rate};
+    I.proc->setupProcessing(ps);
+    I.mode = mode;
+    I.comp->setActive(true);
+    I.proc->setProcessing(true);
+}
+// blocks as fast as the host can make them (a render): no sleeping. returns the peak of the main bus
+static double runUnpaced(Inst &I, double sec, int n) {
+    auto t0 = std::chrono::steady_clock::now();
+    double peak = 0;
+    long long done = 0;
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < sec) {
+        I.ctx.projectTimeSamples = done;
+        runBlock(I, n);
+        done += n;
+        for (int c = 0; c < 2; c++)
+            for (int i = 0; i < n; i++) peak = std::max(peak, (double)std::fabs(I.bufs[c][i]));
+        if (I.mode != kOffline) std::this_thread::sleep_for(std::chrono::microseconds(200)); // (a real-time run that is much too fast, not a spin)
+    }
+    return peak;
+}
+
 static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const std::string &goodDir) {
     // 1. a runtime folder that does not exist: the plug-in keeps running, the output is silent, the reason is in the log
     {
@@ -448,6 +475,68 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         shutdown(D);
         setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", nullptr);
     }
+    // 7b. a freeze of ANOTHER track and an export of the set (round 3 addendum): the host sets the running instance up OFFLINE (another rate, bigger blocks) for a long time and then back to real-time.
+    // (a) the companion is neither restarted nor stalled, and plays again at once afterwards; (b) the offline blocks give silence and the warning, nothing hangs
+    {
+        setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", "2");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        double pk0 = runFor(D, 2.5, true);
+        CHECK(pk0 > 0.1, "freeze: it plays before (%g)", pk0);
+        for (int round = 0; round < 2; round++) { // 0: a freeze (44.1 kHz, 4096), 1: an export at another rate again
+            resetup(D, kOffline, round == 0 ? 44100.0 : 96000.0, kMaxBlock);
+            auto t0 = std::chrono::steady_clock::now();
+            double pkOff = runUnpaced(D, 4.5, 4096); // longer than the 2 s keep time
+            double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+            CHECK(pkOff == 0.0, "offline round %d: the output is silent (%g)", round, pkOff);
+            CHECK(el < 6.5, "offline round %d: the host was not held up (%.1f s for 4.5 s)", round, el);
+            resetup(D, kRealtime, kSR, kMaxBlock); // back to real-time
+            double pkBack = runFor(D, 8.0, true);
+            CHECK(pkBack > 0.1, "offline round %d: Verdandi plays again afterwards (%g)", round, pkBack);
+        }
+        CHECK(logCountSince(m, "started ") == 1, "freeze/export: the companion was started once (%d)", logCountSince(m, "started "));
+        CHECK(logCountSince(m, "starting it once more") == 0, "freeze/export: no restart");
+        CHECK(logCountSince(m, "did not activate the plug-in again") == 0, "freeze/export: the keep time did not end it during the render");
+        CHECK(logCountSince(m, "ended by force") == 0, "freeze/export: nothing ended by force");
+        CHECK(logCountSince(m, "the companion is held as it is") == 2, "freeze/export: the companion was held through both renders (%d)", logCountSince(m, "the companion is held as it is"));
+        CHECK(logCountSince(m, "used again") >= 2, "freeze/export: used again after both");
+        CHECK(logCountSince(m, "real-time only") >= 2, "freeze/export: the warning 'real-time only' was said");
+        // a fresh instance that is only ever set up offline (an export of a set that was just opened): no companion is started for it, nothing breaks
+        Inst E;
+        createInst(mod, host, E, audio, nullptr);
+        size_t m2 = logMark();
+        prepare(E, kOffline, 1);
+        double pkE = runUnpaced(E, 1.0, 4096);
+        CHECK(pkE == 0.0, "an instance that only renders offline: silent");
+        CHECK(logCountSince(m2, "no companion is running, none is started for it") >= 1, "an offline-only instance starts no companion");
+        resetup(E, kRealtime, kSR, kMaxBlock);
+        double pkE2 = runFor(E, 8.0, true);
+        CHECK(pkE2 > 0.1, "the same instance plays when the host goes real-time (%g)", pkE2);
+        shutdown(E);
+        shutdown(D);
+        setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", nullptr);
+    }
+    // 7c. a render that does not say so (the host runs the real-time setup much faster than real time): silent, nothing is sent to the companion, back to normal afterwards
+    {
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        double pk0 = runFor(D, 2.5, true);
+        CHECK(pk0 > 0.1, "fast render: it plays before (%g)", pk0);
+        double pkFast = runUnpaced(D, 4.0, 512);
+        (void)pkFast;
+        CHECK(logCountSince(m, "faster than real time") >= 1, "fast render: said so in the log");
+        // the last blocks of the burst are silent
+        double pkTail = runUnpaced(D, 0.5, 512);
+        CHECK(pkTail == 0.0, "fast render: silent once it was seen (%g)", pkTail);
+        double pkBack = runFor(D, 10.0, true);
+        CHECK(pkBack > 0.1, "fast render: plays again at real-time speed (%g)", pkBack);
+        CHECK(logCountSince(m, "starting it once more") == 0, "fast render: no restart");
+        shutdown(D);
+    }
     // 4. offline (freeze, bounce): no Verdandi, silence, the warning in the log
     {
         Inst D;
@@ -489,13 +578,61 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     const bool expectSound = std::getenv("VERDANDI_P1_EXPECT_SOUND") != nullptr; // CI: a test script (VERDANDI_COMPANION_TEST_SCRIPT) plays PolyPerc on every MIDI note
     double nextNote = 0, noteOffAt = -1;
     int notes = 0, lastPitch = 60;
+    // round 3: a transport scenario (VERDANDI_P1_SCENARIO=transport): the host stops and starts, changes tempo and locates, sends a controller and a burst of poly pressure, so that a norns that follows MIDI clock can be checked
+    const bool transport = std::getenv("VERDANDI_P1_SCENARIO") && std::string(std::getenv("VERDANDI_P1_SCENARIO")) == "transport";
+    double hostPpq = 0, hostTempo = 100.0, nextCc = 0;
+    bool hostPlaying = !transport;
+    int tpStage = 0;
+    bool offDone = false;
+    double afterOffAt = -1, soundAfterOff = 0;
     auto next = t0;
     const auto period = std::chrono::microseconds((int)(1e6 * n / kSR));
     while (true) {
         double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (el >= seconds) break;
+        if (transport && afterOffAt >= 0 && el > afterOffAt + 12.0) break; // the scenario is over
         D.ctx.projectTimeSamples = done;
         D.ctx.projectTimeMusic = (double)done / kSR * 100.0 / 60.0;
+        if (transport && running) {
+            double t = el - runningAt;
+            // stage 1 (2 s): play from 0 at 100; 2 (10 s): tempo 130; 3 (18 s): stop; 4 (21 s): play from 0 again; 5 (27 s): stop; 6 (29 s): locate to 16 and play; 7 (35 s): stop
+            if (tpStage == 0 && t >= 2) { tpStage = 1; hostPpq = 0; hostPlaying = true; hostTempo = 100.0; }
+            else if (tpStage == 1 && t >= 10) { tpStage = 2; hostTempo = 130.0; }
+            else if (tpStage == 2 && t >= 18) { tpStage = 3; hostPlaying = false; }
+            else if (tpStage == 3 && t >= 21) { tpStage = 4; hostPpq = 0; hostPlaying = true; }
+            else if (tpStage == 4 && t >= 27) { tpStage = 5; hostPlaying = false; }
+            else if (tpStage == 5 && t >= 29) { tpStage = 6; hostPpq = 16.0; hostPlaying = true; }
+            else if (tpStage == 6 && t >= 35) { tpStage = 7; hostPlaying = false; }
+            else if (tpStage == 7 && t >= 38 && !offDone) {
+                // a freeze of another track / an export: the host sets the instance up OFFLINE (44.1 kHz, big blocks) for longer than the keep time, then back to real-time. The same companion must go on (not restarted)
+                offDone = true;
+                resetup(D, kOffline, 44100.0, kMaxBlock);
+                double pkOff = runUnpaced(D, 6.0, 4096);
+                CHECK(pkOff == 0.0, "the offline render gave silence (%g)", pkOff);
+                resetup(D, kRealtime, kSR, kMaxBlock);
+                afterOffAt = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                hostPlaying = true;
+                hostTempo = 110.0;
+                hostPpq = 0;
+                tpStage = 8;
+            }
+            D.ctx.state = (hostPlaying ? ProcessContext::kPlaying : 0) | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
+            D.ctx.tempo = hostTempo;
+            D.ctx.projectTimeMusic = hostPpq;
+            if (t >= nextCc) { // a controller (CC 74 = 64) and a burst of polyphonic pressure on one key: it must reach the script as ONE value between 0 and 127
+                nextCc = t + 3.0;
+                sendParam(D, kParamMidiBase + 74, 64.0 / 127.0);
+                for (int q = 0; q < 3; q++) {
+                    Event e{};
+                    e.type = Event::kPolyPressureEvent;
+                    e.polyPressure.channel = 0;
+                    e.polyPressure.pitch = 60;
+                    e.polyPressure.pressure = 0.3f + 0.2f * q;
+                    e.polyPressure.noteId = -1;
+                    D.events.addEvent(e);
+                }
+            }
+        }
         if (expectSound && running && el >= nextNote) { // one note every 2 s from the time Verdandi says it is running
             Event e{};
             e.type = Event::kNoteOnEvent;
@@ -519,9 +656,12 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
         }
         runBlock(D, n);
         D.events.clear(); // (a note stays in the list until the host clears it: without this it would be sent again with every block)
+        D.params.clearQueue();
+        if (transport && hostPlaying) hostPpq += (double)n * hostTempo / 60.0 / kSR;
         for (float v : D.bufs[0]) {
             peak = std::max(peak, (double)std::fabs(v));
             if (notes > 0) soundPeak = std::max(soundPeak, (double)std::fabs(v));
+            if (afterOffAt >= 0) soundAfterOff = std::max(soundAfterOff, (double)std::fabs(v));
         }
         done += n;
         if (!running && logHas("Verdandi is running", 0)) {
@@ -539,6 +679,11 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     CHECK(!logHas("stopped unexpectedly", 0), "the companion was not restarted during the run");
     CHECK(!logHas("Verdandi stopped", 0), "Verdandi did not stop during the run");
     std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound); %d MIDI notes sent, peak after the first note %.5f\n", runningAt, peak, notes, soundPeak);
+    if (offDone) {
+        CHECK(soundAfterOff > 0.001, "after the offline render the same Verdandi plays again (peak %.5f)", soundAfterOff);
+        CHECK(!logHas("starting it once more", 0), "the offline render did not restart the companion");
+        CHECK(logHas("is used again", 0), "the companion that was held was used again");
+    }
     if (expectSound) CHECK(soundPeak > 0.001, "a MIDI note through the plug-in made sound on the main bus (peak %.5f after %d notes)", soundPeak, notes);
     shutdown(D);
     CHECK(logHas("companion", 1000), "the log has companion lines");

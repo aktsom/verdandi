@@ -424,6 +424,26 @@ static void seed_scripts(const wchar_t *code) {
     say("first start: the scripts of dust-seed were copied to %ls", code);
 }
 
+/* the built-in test script "verdandi plug-in test" (it shows MIDI, pressure, controllers and the MIDI clock on the norns screen, needs no grid and no mods) is put into dust\code at every start, also when that folder
+ * is the standalone's (a junction): one folder is added, nothing else is touched. A folder the owner made or edited is left alone: it is only refreshed when it carries our marker file. */
+static void ensure_test_script(const wchar_t *code) {
+    wchar_t seed[MAX_PATH * 2], dst[MAX_PATH * 2], sl[MAX_PATH * 2], dl[MAX_PATH * 2], mk[MAX_PATH * 2];
+    wchar_t sub[MAX_PATH * 2];
+    join(sub, MAX_PATH * 2, g_app, L"dust-seed\\code");
+    join(seed, MAX_PATH * 2, sub, L"verdandi plug-in test");
+    if (!exists(seed)) return;
+    join(dst, MAX_PATH * 2, code, L"verdandi plug-in test");
+    join(mk, MAX_PATH * 2, dst, L"verdandi-plugin-seed.txt");
+    if (!exists(dst)) {
+        copy_tree(seed, dst);
+        say("the test script 'verdandi plug-in test' was put into %ls", code);
+    } else if (exists(mk)) {
+        join(sl, MAX_PATH * 2, seed, L"verdandi plug-in test.lua");
+        join(dl, MAX_PATH * 2, dst, L"verdandi plug-in test.lua");
+        CopyFileW(sl, dl, FALSE);
+    }
+}
+
 /* the plug-in asked to stop (or is gone) while this program is still starting (before the audio pump runs and looks at it itself): end now. Started first thing in main() */
 static DWORD WINAPI early_guard(LPVOID unused) {
     (void)unused;
@@ -501,6 +521,7 @@ int vcomp_engine_prepare(void) {
     join(b, MAX_PATH * 2, inst, L"code");
     link_folder(a, b);
     seed_scripts(b);
+    ensure_test_script(b);
     join(a, MAX_PATH * 2, standalone_dust, L"audio");
     join(b, MAX_PATH * 2, inst, L"audio");
     link_folder(a, b);
@@ -574,6 +595,7 @@ int vcomp_engine_prepare(void) {
         venvW(L"SC_PLUGIN_PATH", pp);
     }
     if (base) {
+        venvA("VERDANDI_COMPANION_ACTIVE", "1"); /* lua: the clock source is "midi" (lua/core/state.lua) */
         set_env_port("VERDANDI_PORT_MATRON", base);
         set_env_port("VERDANDI_PORT_SC", base + 1);
         set_env_port("VERDANDI_PORT_CRONE", base + 2);
@@ -872,6 +894,35 @@ void vcomp_engine_selftest(void) {
     if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_SELFTEST_LOG", st, MAX_PATH * 2) > 0) ExitProcess((UINT)selftest_fastfail(st));
 }
 
+/* every 10 s, when something came: what the pump did with the host's MIDI and clock, and whether a device takes them (norns.log). The plug-in's own counters are in companion-test.log; the two together show
+ * at which hop a note or a clock tick was lost */
+static DWORD WINAPI midi_stats_logger(LPVOID unused) {
+    (void)unused;
+    vcomp_midi_stats last;
+    memset(&last, 0, sizeof last);
+    int told_dev = -1;
+    for (;;) {
+        Sleep(10000);
+        vcomp_midi_stats m;
+        vcomp_get_midi_stats(&m);
+        int dev = m.midi_cb + 2 * m.clock_cb;
+        if (m.note_on != last.note_on || m.note_off != last.note_off || m.pressure != last.pressure || m.ctrl != last.ctrl || m.ticks != last.ticks || m.starts != last.starts || m.stops != last.stops ||
+            m.spps != last.spps || dev != told_dev) {
+            fprintf(stderr,
+                    "companion: [+%.1f s] host MIDI in the last 10 s: note on %llu, off %llu, pressure %llu, controllers %llu, other %llu; delivered to the device %llu, found no device %llu (a device takes MIDI: %s, clock: %s); "
+                    "clock: ticks %llu, start %llu, continue %llu, stop %llu, song position %llu, resyncs %llu, found no device %llu\n",
+                    since(), (unsigned long long)(m.note_on - last.note_on), (unsigned long long)(m.note_off - last.note_off), (unsigned long long)(m.pressure - last.pressure), (unsigned long long)(m.ctrl - last.ctrl),
+                    (unsigned long long)(m.other - last.other), (unsigned long long)(m.delivered - last.delivered), (unsigned long long)(m.nodev - last.nodev), m.midi_cb ? "yes" : "NO", m.clock_cb ? "yes" : "NO",
+                    (unsigned long long)(m.ticks - last.ticks), (unsigned long long)(m.starts - last.starts), (unsigned long long)(m.continues - last.continues), (unsigned long long)(m.stops - last.stops),
+                    (unsigned long long)(m.spps - last.spps), (unsigned long long)(m.resyncs - last.resyncs), (unsigned long long)(m.clock_nodev - last.clock_nodev));
+            fflush(stderr);
+            last = m;
+            told_dev = dev;
+        }
+    }
+    return 0;
+}
+
 static DWORD WINAPI engine_watcher(LPVOID unused) {
     (void)unused;
     int shown20 = 0, shown45 = 0, shown90 = 0;
@@ -1035,6 +1086,8 @@ int vcomp_engine_start(void) {
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     HANDLE t = CreateThread(NULL, 0, sclang_pipe_reader, rd, 0, NULL);
+    if (t) CloseHandle(t);
+    t = CreateThread(NULL, 0, midi_stats_logger, NULL, 0, NULL);
     if (t) CloseHandle(t);
     t = CreateThread(NULL, 0, engine_watcher, NULL, 0, NULL);
     if (t) CloseHandle(t);

@@ -131,6 +131,7 @@ if(VERDANDI_BUILD_COMPANION)
   list(FILTER COMPANION_SOURCES EXCLUDE REGEX "audio/(audio_backend_pa|audio_asio_probe)\\.c$|audio/wasapi_loopback\\.cc$")
   list(APPEND COMPANION_SOURCES
     ${REPO}/matron/src/platform/windows/audio/audio_backend_pump.c
+    ${REPO}/matron/src/platform/windows/audio/vcomp_clockgen.c
     ${REPO}/matron/src/platform/windows/companion/companion_engine_win.c
     ${REPO}/matron/src/clocks/clock_host.cc)
   add_executable(norns-companion ${COMPANION_SOURCES} ${VERDANDI_UTF8_RC})

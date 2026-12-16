@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 2u
+#define CIPC_VERSION 3u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
@@ -93,6 +93,12 @@ typedef struct {
     volatile uint64_t comp_engine;       /* CIPC_EN_*: sclang and scsynth */
     volatile uint64_t comp_engine_ms;    /* milliseconds from the start of the companion until the engine answered (CIPC_EN_UP) */
     char engine_text[CIPC_TEXT];         /* the engine's last words: why it failed, or what it does */
+    /* fix round 3: what became of the host's MIDI and clock inside norns (for the window and the log) */
+    volatile uint64_t comp_midi_delivered; /* MIDI events handed to the device "Verdandi host" */
+    volatile uint64_t comp_midi_nodev;     /* MIDI events that found no device to take them (norns had not opened it yet) */
+    volatile uint64_t comp_clock_ticks, comp_clock_starts, comp_clock_stops, comp_clock_spps; /* MIDI clock made from the host's tempo and transport */
+    volatile uint64_t comp_clock_nodev;    /* clock messages that found no device */
+    volatile uint64_t comp_midi_notes_on, comp_midi_notes_off, comp_midi_pressure, comp_midi_ctrl; /* host MIDI by kind */
     /* ---- written by the plug-in */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */

@@ -39,5 +39,10 @@ CI: the full chain runs three times: FRESH profile (empty `VERDANDI_HOME`, no st
 The `companion` job also replays the owner's sclang log through the failure detection (`plugin/tests/sclang-missing-class.log`). Decisions: D-P1-13, D-P1-14; question Q7.
 Not testable here: Ableton, a real PC without Verdandi (the CI fresh profile is the closest), the firewall, an antivirus.
 
+## P1 fix round 3 (after the owner's test of 21d5402: sound, scripts, two instances work; the clock and host MIDI do not reach norns)
+Diagnosis: `docs/phase-p1-fix3.md`. Clock: the HOST source was replaced by the params' source at script start and nothing made MIDI clock; now real MIDI clock (24 ppq, start/continue/stop/song position) from the host's transport goes to "Verdandi host", source "midi" by default (D-P1-15). Host MIDI: cause not proven (two real defects found and fixed, D-P1-16); every hop is counted and logged now, and a built-in test script "verdandi plug-in test" shows notes, pressure, controllers and the clock on the norns screen. Pressure streams are merged and kept out of the lists; keys above 127 are dropped, data bytes masked. Trouble (underruns, dropped blocks, restarts) is logged with the likely reason. Offline setups (freeze of another track, export) hold the companion instead of restarting it (D-P1-17). First-start message and a Defender tip.
+Design notes (no code): `docs/design-next.md` (A norns screen in the editor, B grids/arcs per instance and Push 2 hub, C audio input, D mods and packs).
+Tested here: clock generator (310k checks), pump (clock and MIDI hand-over), stand-in host incl. freeze/export/fast render. CI: real companion on the runner (see the run). NOT testable here: Ableton, a Push 2, a real freeze/export in Live, Windows Defender.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

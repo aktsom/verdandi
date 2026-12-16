@@ -36,18 +36,27 @@ struct vmidi_port {
     unsigned long long dropped, bytes;
 };
 
+static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us);
 static void rx(void *user, const uint8_t *d, size_t n) {
     vmidi_port *p = (vmidi_port *)user;
     vmidi_probe_fn probe = p->probe;
     if (probe && probe(p->probe_user, d, n, p->be && p->be->now_us ? p->be->now_us() : 0)) {
         return;
     }
+    rx_core(p, d, n, 0, 0, 0);
+}
+
+void vmidi_port_feed_timed(vmidi_port *p, const uint8_t *d, size_t n, double seconds, double mono_us) {
+    if (p) rx_core(p, d, n, 1, seconds, mono_us);
+}
+
+static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us) {
     for (size_t i = 0; i < n; i++) {
         uint8_t b = d[i];
         if (b >= 0xf8) {
             if (b == 0xf8 || b == 0xfa || b == 0xfb || b == 0xfc) {
                 if (p->clock_enabled == NULL || *p->clock_enabled) {
-                    double t = p->be->now_us ? p->be->now_us() : 0;
+                    double t = timed ? mono_us : (p->be && p->be->now_us ? p->be->now_us() : 0);
                     if (b == 0xf8) {
                         pthread_mutex_lock(&p->lock);
                         if (p->last_tick_us > 0) {
@@ -65,7 +74,9 @@ static void rx(void *user, const uint8_t *d, size_t n) {
                         p->ticks++;
                         pthread_mutex_unlock(&p->lock);
                     }
-                    if (p->hooks.clock_msg) {
+                    if (timed && p->hooks.clock_msg_at) {
+                        p->hooks.clock_msg_at(b, seconds);
+                    } else if (p->hooks.clock_msg) {
                         p->hooks.clock_msg(b);
                     }
                 }

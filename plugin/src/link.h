@@ -23,6 +23,9 @@ class CompanionLink {
     void stop();
     // host main thread, at setActive(false): the audio thread goes silent at once; the companion is kept for kKeepSeconds and used again when the host activates with the same rate and block size
     void release();
+    // host main thread, at setActive(true) when the host's process mode is OFFLINE (a freeze or an export): the plug-in sends nothing to the companion then, so a companion that is kept is simply held,
+    // however long the render takes, and no companion is started for it. The next real-time start finds it again.
+    void offlineHold(uint32_t rate, uint32_t maxBlock);
 
     bool running() const { return running_.load(std::memory_order_acquire); }
     uint32_t epoch() const { return epoch_.load(std::memory_order_acquire); }
@@ -37,6 +40,8 @@ class CompanionLink {
     void log(const std::string &line);
     bool spawn(std::string &err);
     void publishStats();
+    void logTrouble(double secs);
+    void logMidiSummary(double secs);
 
     SharedInfo *info_;
     InstanceTag *tag_;
@@ -44,12 +49,16 @@ class CompanionLink {
     std::thread th_;
     void teardownInLoop(const std::string &text);
     std::atomic<bool> stopReq_{false}, running_{false}, active_{false}, released_{false}, loopDone_{false}, forceReport_{false};
-    std::atomic<int64_t> releasedAtMs_{0};
+    std::atomic<int64_t> releasedAtMs_{0}, holdSinceMs_{0};
+    std::atomic<bool> offlineHold_{false};
     std::atomic<uint32_t> epoch_{0};
     uint32_t prime_ = 512, rate_ = 48000, maxBlock_ = 512;
     std::string memName_, exe_;
     Proc proc_;
     int restarts_ = 0;
+    // what the supervisor remembers to say why something happened (fix round 3)
+    uint64_t lastUnder_ = 0, lastDrop_ = 0, hbSeen_ = 0, sumMidi_[8] = {0};
+    int64_t lastTroubleMs_ = 0, hbAtMs_ = 0, lastSummaryMs_ = 0;
 };
 
 } // namespace companion

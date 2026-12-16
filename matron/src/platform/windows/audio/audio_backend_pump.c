@@ -15,6 +15,7 @@
 #include "audio_device.h"
 #include "companion_host.h"
 #include "companion_ipc.h"
+#include "vcomp_clockgen.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -79,6 +80,30 @@ void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user) {
     __atomic_store_n(&midi_fn, fn, __ATOMIC_RELEASE);
 }
 
+void vcomp_clear_midi_callback(void *user) {
+    if (midi_user == user) __atomic_store_n(&midi_fn, (vcomp_midi_fn)0, __ATOMIC_RELEASE);
+}
+
+static vcomp_clock_fn clock_fn;
+static void *clock_user;
+void vcomp_set_clock_callback(vcomp_clock_fn fn, void *user) {
+    clock_user = user;
+    __atomic_store_n(&clock_fn, fn, __ATOMIC_RELEASE);
+}
+void vcomp_clear_clock_callback(void *user) {
+    if (clock_user == user) __atomic_store_n(&clock_fn, (vcomp_clock_fn)0, __ATOMIC_RELEASE);
+}
+uint64_t vcomp_now_us(void) { return cipc_now_us(); }
+
+/* counters of the host's MIDI and clock: written by the pump thread only, read (racily, they are only numbers for a log) by another */
+static vcomp_midi_stats MS;
+static vcg_t clockgen;
+void vcomp_get_midi_stats(vcomp_midi_stats *out) {
+    *out = MS;
+    out->midi_cb = __atomic_load_n(&midi_fn, __ATOMIC_ACQUIRE) != 0;
+    out->clock_cb = __atomic_load_n(&clock_fn, __ATOMIC_ACQUIRE) != 0;
+}
+
 static vcomp_block_fn block_fn;
 static void *block_user;
 void vcomp_set_block_callback(vcomp_block_fn fn, void *user) {
@@ -128,9 +153,48 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     for (uint32_t i = 0; i < d->midi_count; i++) {
         uint8_t b[3] = {ev[i].status, ev[i].d1, ev[i].d2};
         int len = (b[0] >= 0xC0 && b[0] < 0xE0) ? 2 : 3; /* program change and channel pressure have one data byte */
+        b[1] &= 0x7f; /* a data byte is never above 127: one that is would be read as the start of the next message */
+        b[2] &= 0x7f;
         cipc_add(&C.sh->comp_midi_in, 1);
         cipc_store(&C.sh->obs_last_midi, (uint64_t)b[0] | ((uint64_t)b[1] << 8) | ((uint64_t)b[2] << 16));
-        if (mf) mf(b, len, midi_user);
+        switch (b[0] & 0xf0) {
+        case 0x90: if (b[2]) { MS.note_on++; cipc_add(&C.sh->comp_midi_notes_on, 1); } else { MS.note_off++; cipc_add(&C.sh->comp_midi_notes_off, 1); } break;
+        case 0x80: MS.note_off++; cipc_add(&C.sh->comp_midi_notes_off, 1); break;
+        case 0xa0: MS.pressure++; cipc_add(&C.sh->comp_midi_pressure, 1); break;
+        case 0xb0: MS.ctrl++; cipc_add(&C.sh->comp_midi_ctrl, 1); break;
+        default: MS.other++; break;
+        }
+        if (mf) {
+            mf(b, len, midi_user);
+            MS.delivered++;
+            cipc_add(&C.sh->comp_midi_delivered, 1);
+        } else {
+            MS.nodev++; /* norns has not opened the device (yet): the event is lost, and it is counted so that nobody has to guess */
+            cipc_add(&C.sh->comp_midi_nodev, 1);
+        }
+    }
+    /* the host's tempo and transport as MIDI clock (a host that gives no position gives no clock) */
+    if (d->flags & CIPC_F_POS || !(d->flags & CIPC_F_PLAYING)) {
+        vcg_event ce[256];
+        unsigned n0 = d->frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d->frames;
+        int nc = vcg_block(&clockgen, d->tempo, d->ppq, d->flags, n0, c_rate, ce, 256);
+        vcomp_clock_fn cf = __atomic_load_n(&clock_fn, __ATOMIC_ACQUIRE);
+        for (int i = 0; i < nc; i++) {
+            uint64_t t = d->host_time_us + (uint64_t)((double)ce[i].frame * 1e6 / (double)c_rate);
+            switch (ce[i].kind) {
+            case VCG_TICK: MS.ticks++; cipc_add(&C.sh->comp_clock_ticks, 1); break;
+            case VCG_START: MS.starts++; cipc_add(&C.sh->comp_clock_starts, 1); break;
+            case VCG_CONTINUE: MS.continues++; break;
+            case VCG_STOP: MS.stops++; cipc_add(&C.sh->comp_clock_stops, 1); break;
+            case VCG_SPP: MS.spps++; cipc_add(&C.sh->comp_clock_spps, 1); break;
+            }
+            if (cf) cf(ce[i].kind, ce[i].spp, t, clock_user);
+            else {
+                MS.clock_nodev++;
+                cipc_add(&C.sh->comp_clock_nodev, 1);
+            }
+        }
+        MS.resyncs = clockgen.resyncs;
     }
     vcomp_host_state hs;
     hs.tempo = d->tempo;
@@ -170,6 +234,7 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
 }
 
 static void pump_loop(void) {
+    vcg_init(&clockgen);
     static cipc_midi ev[256];
     cipc_desc d;
     memset(&d, 0, sizeof d);

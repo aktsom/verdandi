@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "clock.h"
 #include "clocks/clock_crow.h"
@@ -31,11 +32,17 @@ static void host_block(const vcomp_host_state *hs, void *user) {
 void clock_init() {
     clock_set_source(CLOCK_SOURCE_INTERNAL);
 #ifdef VERDANDI_COMPANION
-    // plugin stage P1: the companion follows the host's tempo and transport from the first block on (a script can still choose another source)
+    // plugin stage P1: the companion follows the host's tempo and transport from the first block on. Fix round 3: through real MIDI clock on the device "Verdandi host" (the pump makes it from the host's
+    // transport: vcomp_clockgen.c), source "midi", as a hardware norns follows a DAW. The direct source (clock_host.cc) stays for comparison: VERDANDI_COMPANION_CLOCK=host
     if (vcomp_is_companion()) {
-        clock_host_init();
-        vcomp_set_block_callback(host_block, NULL);
-        clock_set_source(CLOCK_SOURCE_HOST);
+        const char *how = getenv("VERDANDI_COMPANION_CLOCK");
+        if (how && !strcmp(how, "host")) {
+            clock_host_init();
+            vcomp_set_block_callback(host_block, NULL);
+            clock_set_source(CLOCK_SOURCE_HOST);
+        } else {
+            clock_set_source(CLOCK_SOURCE_MIDI);
+        }
     }
 #endif
 }

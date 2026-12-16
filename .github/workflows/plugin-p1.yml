@@ -36,7 +36,7 @@ jobs:
           cmake --build build --target companion_6mono companion_3stereo validator companion_test_host norns-companion
       - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
         run: |
-          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
           "$RUNNER_TEMP/clock_host_test"
@@ -232,7 +232,7 @@ jobs:
       - name: "full chain 1/3 - FRESH profile (no standalone home at all), real time, a MIDI note makes sound"
         timeout-minutes: 15
         shell: pwsh
-        run: plugin/ci/full-chain.ps1 -Mode fresh -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 100
+        run: plugin/ci/full-chain.ps1 -Mode fresh -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 170
       - name: "full chain 2/3 - MISSING extensions (the owner's failure) is reported fast, by class name"
         if: ${{ !cancelled() }}
         timeout-minutes: 10
