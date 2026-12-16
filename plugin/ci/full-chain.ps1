@@ -5,11 +5,13 @@
 #              class within seconds, and never "running".
 #   populated  a standalone Verdandi (from the zip of windows-m1) runs in the REAL home (%USERPROFILE%\Verdandi) at the same time, as on the owner's computer, and the companion's home is in the STALE state of the
 #              owner's PC (empty real extension folders made by an earlier start, which kept the old junctions from being made).
+#   grid       (P2a) the same fresh PC, the built-in test script runs its self-test: the virtual grid and arc of the instance are opened like the window's buttons do, a click reaches the script, the script's LED is
+#              lit in the window, the slot is chosen like the devices menu does, the sizes 64/128/256 and the arc are driven, the pictures are saved (VERDANDI_TEST_HOOKS=1, VERDANDI_P2A_SELFTEST=1)
 # What fresh and populated prove: norns-companion.exe starts at activation, the companion installs its packs itself, sclang compiles with MiPlaits (a class check line in sclang.log), scsynth.exe starts and the engine answers,
 # the plug-in sees "running" only after that, a MIDI note makes non-silent sound on the main bus (a test script plays PolyPerc), the stop ends all of the companion's programs and leaves the standalone alone.
 # What none proves: anything in Ableton, the firewall question of a first start, an antivirus program.
 param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [Parameter(Mandatory = $true)][string]$Zip, [int]$Seconds = 150,
-      [ValidateSet('fresh', 'missing', 'populated')][string]$Mode = 'populated')
+      [ValidateSet('fresh', 'missing', 'populated', 'grid')][string]$Mode = 'populated')
 $ErrorActionPreference = 'Stop'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
 $runtime = Join-Path $Pkg 'runtime'
@@ -74,7 +76,7 @@ if ($Mode -eq 'populated') {
     # the stale state of the owner's PC: the companion's home has EMPTY REAL folders where the links to the extensions belong
     foreach ($d in 'extensions', '.local\share\SuperCollider\Extensions') { New-Item -ItemType Directory -Force -Path (Join-Path $homeDir $d) | Out-Null }
     Write-Host "stale state made: empty real folders extensions and .local\share\SuperCollider\Extensions in $homeDir"
-} elseif ($Mode -eq 'fresh') {
+} elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid') {
     $tsd = Join-Path $homeDir 'dust\code\p1_sound_test'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Copy-Item $scriptSrc (Join-Path $tsd 'p1_sound_test.lua') -Force
@@ -85,7 +87,13 @@ if ($Mode -eq 'populated') {
     Set-Content -Path (Join-Path $tsd 'P1MissingProbe.sc') -Value "P1MissingProbe { *initClass { StartUp.objects = [{ MiPlaits.ar(60) }] ++ (StartUp.objects ? []) } }" -Encoding ascii
     $env:VERDANDI_COMPANION_NO_SEED = '1'
 }
-if ($Mode -eq 'fresh') {
+if ($Mode -eq 'grid') {
+    # P2a: the built-in script drives the virtual grid and arc of this instance itself (its self-test is switched on by these two variables)
+    $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/verdandi plug-in test/verdandi plug-in test.lua'
+    $env:VERDANDI_TEST_HOOKS = '1'
+    $env:VERDANDI_P2A_SELFTEST = '1'
+    $env:VERDANDI_P1_EXPECT_SOUND = '1'
+} elseif ($Mode -eq 'fresh') {
     # round 3: the built-in script "verdandi plug-in test" (put into dust\code by the companion itself, name with spaces) shows what the plug-in delivers; the host runs a transport scenario (play, tempo change, stop,
     # play again, locate), sends a controller and a burst of poly pressure, then an OFFLINE setup of longer than the keep time (a freeze / an export) and back to real-time
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/verdandi plug-in test/verdandi plug-in test.lua'
@@ -105,6 +113,8 @@ Remove-Item Env:VERDANDI_COMPANION_TEST_SCRIPT -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P1_EXPECT_SOUND -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P1_SCENARIO -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_COMPANION_KEEP_SECONDS -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_TEST_HOOKS -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P2A_SELFTEST -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'
@@ -154,7 +164,7 @@ if ($Mode -eq 'missing') {
     foreach ($need in 'SuperCollider answered', 'the sound engine is up', 'scsynth.exe started', 'sclang printed its first line', 'plug-in packs:', 'extensions ready in') {
         if ($nt -notmatch [regex]::Escape($need)) { $bad += "norns.log lacks: $need" }
     }
-    if ($Mode -eq 'fresh' -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
+    if (($Mode -eq 'fresh' -or $Mode -eq 'grid') -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
     if ($nt -match 'the sound engine did not answer') { $bad += 'norns.log: the sound engine did not answer' }
     if ($nt -match 'linked into the home: NO') { $bad += 'the extension folders could not be linked into the home' }
     if (-not $st -or $st.Length -lt 200) { $bad += 'sclang.log is empty (sclang printed nothing)' }
@@ -167,7 +177,29 @@ if ($Mode -eq 'missing') {
     }
     if (Test-Path (Join-Path $cl1 'engine-reason.txt')) { $bad += 'engine-reason.txt exists: ' + (Get-Content (Join-Path $cl1 'engine-reason.txt') -Raw) }
     $no = Join-Path $cl1 'norns-out.log'
-    if ($Mode -ne 'fresh') {
+    if ($Mode -eq 'grid') {
+        $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }
+        if ($ot -notmatch 'VPT init') { $bad += 'the built-in script did not start (no VPT init in norns-out.log)' }
+        ($ot -split "`n") | Where-Object { $_ -match 'VPT (SELFTEST|grid|arc)' } | Select-Object -First 80 | ForEach-Object { Write-Host "  $_" }
+        foreach ($m in [regex]::Matches($ot, 'VPT SELFTEST FAIL[^\r\n]*')) { $bad += $m.Value }
+        $np = ([regex]::Matches($ot, 'VPT SELFTEST PASS')).Count
+        Write-Host "self-test: $np checks passed"
+        if ($np -lt 17) { $bad += "the self-test passed only $np of 17 checks" }
+        if ($ot -notmatch 'VPT SELFTEST done') { $bad += 'the self-test did not finish (no "VPT SELFTEST done")' }
+        foreach ($f in 'grid_window_1.png', 'arc_window_1.png') {
+            $fp = Join-Path $homeDir $f
+            if (-not (Test-Path $fp)) { $bad += "no picture $f in the instance's home" }
+            elseif ((Get-Item $fp).Length -lt 3000) { $bad += "$f is smaller than 3000 bytes ($((Get-Item $fp).Length))" }
+            else { Write-Host "  $f : $((Get-Item $fp).Length) bytes" }
+        }
+        if ($nt -notmatch 'devices: virtual grid') { $bad += 'norns.log has no "devices: virtual grid ... plugged in" line' }
+        if ($nt -notmatch 'devices: virtual arc') { $bad += 'norns.log has no "devices: virtual arc ... plugged in" line' }
+        if ($nt -notmatch "window 'Verdandi plug-in 1 .+ grid' opened") { $bad += "the grid window is not titled with the instance (window 'Verdandi plug-in 1 · grid')" }
+        if ($nt -notmatch "window 'Verdandi plug-in 1 .+ arc' opened") { $bad += 'the arc window is not titled with the instance' }
+        $pl = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+        if ($pl -notmatch 'grids/arcs of this instance .*virtual grid \d+ keys') { $bad += 'companion-test.log (the plug-in log) does not say the virtual grid opened' }
+        if ($pl -notmatch 'grid keys into norns [1-9]') { $bad += 'companion-test.log does not count grid keys into norns' }
+    } elseif ($Mode -ne 'fresh') {
         if (-not (Test-Path $no) -or -not (Select-String -Path $no -Pattern 'P1_SOUND_TEST init' -Quiet)) { $bad += 'the test script did not start (no P1_SOUND_TEST init in norns-out.log)' }
         elseif (-not (Select-String -Path $no -Pattern 'P1_SOUND_TEST note' -Quiet)) { $bad += 'norns never received a MIDI note through the plug-in (no P1_SOUND_TEST note in norns-out.log)' }
     } else {

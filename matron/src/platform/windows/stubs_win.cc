@@ -98,6 +98,7 @@ void guid_to_string(uint16_t *guid, char *guidstr) {
 void dev_monitor_init(void) {
     vmidi_win_monitor_init();
     if (!COMPANION_NO_GRID) vgrid_win_monitor_init();
+    else vgrid_win_install_serial_hook(); /* plugin stage P2a: no port scan, but libmonome must be able to open the virtual grid and arc (pipes) */
 }
 void dev_monitor_deinit(void) {
     if (!COMPANION_NO_GRID) vgrid_win_monitor_deinit();

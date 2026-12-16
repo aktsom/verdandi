@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 3u
+#define CIPC_VERSION 4u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
@@ -99,6 +99,11 @@ typedef struct {
     volatile uint64_t comp_clock_ticks, comp_clock_starts, comp_clock_stops, comp_clock_spps; /* MIDI clock made from the host's tempo and transport */
     volatile uint64_t comp_clock_nodev;    /* clock messages that found no device */
     volatile uint64_t comp_midi_notes_on, comp_midi_notes_off, comp_midi_pressure, comp_midi_ctrl; /* host MIDI by kind */
+    /* P2a: this instance's grids and arcs (comp_devices.h): 0 = closed, else the size */
+    volatile uint64_t comp_dev_vgrid;      /* the virtual grid: number of keys (64, 128, 256) or 0 */
+    volatile uint64_t comp_dev_varc;       /* the virtual arc: number of rings or 0 */
+    volatile uint64_t comp_dev_real;       /* real grids and arcs this instance holds (P2b) */
+    volatile uint64_t comp_dev_grid_in, comp_dev_grid_leds, comp_dev_arc_in, comp_dev_arc_leds; /* keys / turns into norns, LED frames out of it */
     /* ---- written by the plug-in */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */

@@ -44,5 +44,9 @@ Diagnosis: `docs/phase-p1-fix3.md`. Clock: the HOST source was replaced by the p
 Design notes (no code): `docs/design-next.md` (A norns screen in the editor, B grids/arcs per instance and Push 2 hub, C audio input, D mods and packs).
 Tested here: clock generator (310k checks), pump (clock and MIDI hand-over), stand-in host incl. freeze/export/fast render. CI: real companion on the runner (see the run). NOT testable here: Ableton, a Push 2, a real freeze/export in Live, Windows Defender.
 
+## P2a (after the owner's test of cdf9362: clock, MIDI, freeze/export and two instances work; the virtual grid could not be chosen)
+Diagnosis and design: `docs/phase-p2a.md`. The virtual grid/arc of an instance are real devices now (the serial hook for the pipes was only set by the monitor the companion keeps off), kept in a per-instance table (`comp_devices.c`, the place real grids plug into in P2b, with a claim check hook), windows titled "Verdandi plug-in N · grid/arc/keys", device state in the plug-in window and log (CIPC version 4). The built-in test script has a GRID / ARC page. The OFFLINE text ends with the pass, "MIDI dropped" is split into two counters, MinGit is left out of the runtime (D-P2A-2). Decisions D-P2A-1..3, question Q9.
+Tested here: devices table (21 checks), clock generator and pump, stand-in host (442 checks). CI: real companion in the new mode `grid` (self-test of the script: click to script, LED to window, slot choice, sizes, arc, pictures). NOT testable here: Ableton, a human click in the window, real grids and arcs (P2b), Defender timing.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

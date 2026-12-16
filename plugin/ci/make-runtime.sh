@@ -17,6 +17,9 @@ rm -rf "$OUT.x"
 # out: what the standalone's start-up needs and the companion does not
 rm -f "$OUT/Verdandi.exe" "$OUT/norns.exe" "$OUT/ws-wrapper.exe"
 rm -rf "$OUT/maiden"
+# P2a: MinGit (tools/mingit: 375 files, 94 MB, 187 of the package's 235 DLLs and EXEs) is the standalone's installer of scripts; no code of norns calls git, and it made the first start scan the most. Left out of the plug-in's runtime
+# (a script that runs git itself through os.execute would not find it: decision D-P2A-2, reversible by deleting this line). busybox.exe stays (norns' shell).
+rm -rf "$OUT/tools"
 # in: the companion's norns and its DLLs (the same DLLs as the standalone's: copied only when missing)
 cp "$COMP/norns-companion.exe" "$OUT/"
 # the companion-only check class (plugin/sc): one line in sclang.log says whether MiPlaits and the UGens of the packs are classes. Not in the standalone zip

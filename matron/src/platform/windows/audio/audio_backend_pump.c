@@ -16,6 +16,7 @@
 #include "companion_host.h"
 #include "companion_ipc.h"
 #include "vcomp_clockgen.h"
+#include "../companion/comp_devices.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -195,6 +196,20 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
             }
         }
         MS.resyncs = clockgen.resyncs;
+    }
+    {   /* P2a: what this instance's grids and arcs do (one look in 16 blocks is plenty for a window that shows it) */
+        static unsigned dev_tick;
+        if ((dev_tick++ & 15u) == 0) {
+            cdev_stats ds;
+            cdev_snapshot(&ds);
+            cipc_store(&C.sh->comp_dev_vgrid, ds.virt_grid_size);
+            cipc_store(&C.sh->comp_dev_varc, ds.virt_arc_rings);
+            cipc_store(&C.sh->comp_dev_real, (uint64_t)ds.real_grids + ds.real_arcs);
+            cipc_store(&C.sh->comp_dev_grid_in, ds.grid_in);
+            cipc_store(&C.sh->comp_dev_grid_leds, ds.grid_leds);
+            cipc_store(&C.sh->comp_dev_arc_in, ds.arc_in);
+            cipc_store(&C.sh->comp_dev_arc_leds, ds.arc_leds);
+        }
     }
     vcomp_host_state hs;
     hs.tempo = d->tempo;

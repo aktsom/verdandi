@@ -36,8 +36,13 @@ jobs:
           cmake --build build --target companion_6mono companion_3stereo validator companion_test_host norns-companion
       - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
         run: |
-          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
+          # P2a (and round 3's clock generator): the per-instance device table and the MIDI clock generator, plain C
+          gcc -std=gnu11 -O1 -Wall -Wextra plugin/tests/devices_test.c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/devices_test"
+          "$RUNNER_TEMP/devices_test"
+          gcc -std=gnu11 -O1 -Wall -Wextra -Imatron/src/platform/windows/audio plugin/tests/clockgen_test.c matron/src/platform/windows/audio/vcomp_clockgen.c -lm -o "$RUNNER_TEMP/clockgen_test"
+          "$RUNNER_TEMP/clockgen_test"
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
           "$RUNNER_TEMP/clock_host_test"
       - name: Steinberg validator
@@ -238,6 +243,11 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: plugin/ci/full-chain.ps1 -Mode missing -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip"
+      - name: "full chain 2b - GRID and ARC of the instance (P2a): a click reaches the script, its LED is lit in the window, slots and sizes, window titles"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode grid -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 200
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

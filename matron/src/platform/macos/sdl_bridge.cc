@@ -130,6 +130,9 @@
 extern "C" int pin_native_topmost(SDL_Window *w);
 #endif
 #include "vgrid_device.h"
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/companion/comp_devices.h"
+#endif
 #ifdef VGRID_SHARE
 #include "platform/windows/osc_front/osc_front.h" // M57: SHARE GRID / SHARE ARC
 #include "platform/windows/osc_front/osc_front_win.h"
@@ -1031,12 +1034,26 @@ static void pane_end(pane_t *p, cairo_t *cr) {
 #ifdef NORNS_LINUX_DESKTOP
 static void pane_size_note(pane_t *p, int w, int h); // M68: a size the program set is not the owner's
 #endif
+// plugin stage P2a: the plug-in's companion names its windows after the instance ("Verdandi plug-in 2 · grid"): VERDANDI_PANE_TITLE_PREFIX, set by norns-companion.exe only; without it the title is what it always was
+static const char *pane_title(char *buf, size_t n, const char *base) {
+    const char *pre = getenv("VERDANDI_PANE_TITLE_PREFIX");
+    if (pre == NULL || pre[0] == '\0') {
+        return base;
+    }
+    snprintf(buf, n, "%s \xC2\xB7 %s", pre, base);
+    return buf;
+}
 static SDL_Window *pane_open(pane_t *p, const char *title, int uw, int uh) {
     p->uw = uw;
     p->uh = uh;
+    char titlebuf[160];
+    title = pane_title(titlebuf, sizeof titlebuf, title);
     p->window = SDL_CreateWindow(title, SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, uw, uh,
                                  SDL_WINDOW_SHOWN | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE);
     if (p->window != NULL) {
+        if (getenv("VERDANDI_PANE_TITLE_PREFIX") != NULL) {
+            fprintf(stderr, "sdl_bridge: window '%s' opened (%dx%d)\n", title, uw, uh); // the plug-in's log: which instance's window this is
+        }
         SDL_SetWindowMinimumSize(p->window, uw / 3, uh / 3);
         set_icon(p->window);
 #ifdef NORNS_LINUX_DESKTOP
@@ -1996,11 +2013,24 @@ static void plug_in(vgrid_device_t *g, const char *name) {
     const char *path = vgrid_path(g);
     ON_DEVICE_THREAD(dev_list_add(DEV_TYPE_MONOME, path, strdup(name), NULL));
     vgrid_unlink(g);
+#ifdef VERDANDI_COMPANION
+    // plugin stage P2a: this instance's devices are kept in one table (the real grids of P2b join it the same way)
+    if (strstr(path, "-arc-") != NULL) {
+        cdev_add(CDEV_ARC, CDEV_VIRTUAL, path, name, "", VARC_RINGS, 0);
+    } else if (grid_size >= 1 && grid_size <= 3) {
+        cdev_add(CDEV_GRID, CDEV_VIRTUAL, path, name, "", vgrid_sizes[grid_size][0], vgrid_sizes[grid_size][1]);
+    }
+#endif
 }
 
 // matron closes its side first (dev_delete -> monome_close), then the pty goes
 static void unplug(vgrid_device_t *g) {
     const char *path = vgrid_path(g);
+#ifdef VERDANDI_COMPANION
+    char cdev_path[160];
+    snprintf(cdev_path, sizeof cdev_path, "%s", path);
+    cdev_remove(cdev_path);
+#endif
     ON_DEVICE_THREAD(dev_list_remove(DEV_TYPE_MONOME, path));
     vgrid_close(g);
 }

@@ -51,6 +51,8 @@ struct SharedInfo {
     std::atomic<uint64_t> compFlags{0}, compLastMidi{0}, compJumps{0};
     // fix round 3: the host's MIDI by kind (what came), what the companion made of it, and the clock made from the host's transport
     std::atomic<uint64_t> midiNoteOn{0}, midiNoteOff{0}, midiPressure{0}, midiPressureMerged{0}, midiBad{0}, midiOverflow{0};
+    std::atomic<uint64_t> devVGrid{0}, devVArc{0}, devReal{0}, devGridIn{0}, devGridLeds{0}, devArcIn{0}, devArcLeds{0}; // P2a: this instance's grids and arcs (0 = closed)
+    std::atomic<uint64_t> midiDropStarting{0}, midiDropOffline{0}; // P2a: what "MIDI dropped" is made of
     std::atomic<uint64_t> compDelivered{0}, compNoDev{0}, compTicks{0}, compStarts{0}, compStops{0}, compSpps{0}, compClockNoDev{0};
     std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so
     std::atomic<bool> tonesWanted{false};     // the fallback switch

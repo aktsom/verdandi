@@ -502,6 +502,7 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         CHECK(logCountSince(m, "the companion is held as it is") == 2, "freeze/export: the companion was held through both renders (%d)", logCountSince(m, "the companion is held as it is"));
         CHECK(logCountSince(m, "used again") >= 2, "freeze/export: used again after both");
         CHECK(logCountSince(m, "real-time only") >= 2, "freeze/export: the warning 'real-time only' was said");
+        CHECK(logCountSince(m, "the offline pass is over: back in real-time") >= 2, "freeze/export: the end of each pass was logged (the window clears its OFFLINE text then) (%d)", logCountSince(m, "the offline pass is over: back in real-time"));
         // a fresh instance that is only ever set up offline (an export of a set that was just opened): no companion is started for it, nothing breaks
         Inst E;
         createInst(mod, host, E, audio, nullptr);

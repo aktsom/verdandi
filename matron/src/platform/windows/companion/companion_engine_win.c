@@ -578,7 +578,14 @@ int vcomp_engine_prepare(void) {
     venvW(L"HOME", home_f);
     venvW(L"NORNS_HOME", home_f);
     venvW(L"NORNS_PLATFORM", L"windows");
-    venvW(L"NORNS_DISPLAY_NAME", L"Verdandi plug-in");
+    {   /* each instance names its windows (norns, grid, arc, keys) with its number: "Verdandi plug-in 2" */
+        wchar_t nm[48];
+        char nma[48];
+        _snwprintf(nm, 48, L"Verdandi plug-in %u", vcomp_instance());
+        snprintf(nma, sizeof nma, "Verdandi plug-in %u", vcomp_instance());
+        venvW(L"NORNS_DISPLAY_NAME", nm);
+        venvA("VERDANDI_PANE_TITLE_PREFIX", nma);
+    }
     venvW(L"SDL_NO_SIGNAL_HANDLERS", L"1");
     venvW(L"VERDANDI_NULL_AUDIO", L"1"); /* scsynth never opens a sound device: its driver takes the bridge */
     /* the norns window is the companion's own window (as the standalone's): that is where a script is chosen and played. VERDANDI_COMPANION_HEADLESS=1 (the CI) shows none */

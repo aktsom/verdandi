@@ -240,6 +240,13 @@ void CompanionLink::publishStats() {
     info_->compStops.store(cipc_load(&s->comp_clock_stops), std::memory_order_relaxed);
     info_->compSpps.store(cipc_load(&s->comp_clock_spps), std::memory_order_relaxed);
     info_->compClockNoDev.store(cipc_load(&s->comp_clock_nodev), std::memory_order_relaxed);
+    info_->devVGrid.store(cipc_load(&s->comp_dev_vgrid), std::memory_order_relaxed);
+    info_->devVArc.store(cipc_load(&s->comp_dev_varc), std::memory_order_relaxed);
+    info_->devReal.store(cipc_load(&s->comp_dev_real), std::memory_order_relaxed);
+    info_->devGridIn.store(cipc_load(&s->comp_dev_grid_in), std::memory_order_relaxed);
+    info_->devGridLeds.store(cipc_load(&s->comp_dev_grid_leds), std::memory_order_relaxed);
+    info_->devArcIn.store(cipc_load(&s->comp_dev_arc_in), std::memory_order_relaxed);
+    info_->devArcLeds.store(cipc_load(&s->comp_dev_arc_leds), std::memory_order_relaxed);
 }
 
 // something went wrong in the audio path (a host block found the FIFO short, a block could not be queued): one line a second at most, with what the supervisor can tell about why
@@ -293,6 +300,28 @@ void CompanionLink::logMidiSummary(double secs) {
     for (int i = 0; i < 8; i++) sumMidi_[i] = v[i];
 }
 
+// P2a: this instance's grids and arcs: a line when a virtual one opens or closes, and (at most every 10 s, when something moved) how many keys / turns went in and LED frames came out
+void CompanionLink::logDevices(double secs) {
+    uint64_t v[7] = {info_->devVGrid.load(), info_->devVArc.load(), info_->devReal.load(), info_->devGridIn.load(), info_->devGridLeds.load(), info_->devArcIn.load(), info_->devArcLeds.load()};
+    char b[400];
+    if (v[0] != devSeen_[0] || v[1] != devSeen_[1] || v[2] != devSeen_[2]) {
+        std::snprintf(b, sizeof b, "grids/arcs of this instance (+%.0f s): virtual grid %s, virtual arc %s, real devices %llu", secs, v[0] ? (std::to_string(v[0]) + " keys").c_str() : "closed",
+                      v[1] ? (std::to_string(v[1]) + " rings").c_str() : "closed", (unsigned long long)v[2]);
+        log(b);
+        devSeen_[0] = v[0];
+        devSeen_[1] = v[1];
+        devSeen_[2] = v[2];
+    }
+    int64_t now = nowMs();
+    if (now - lastDevMs_ < 10000) return;
+    if (v[3] == devSeen_[3] && v[4] == devSeen_[4] && v[5] == devSeen_[5] && v[6] == devSeen_[6]) return;
+    lastDevMs_ = now;
+    std::snprintf(b, sizeof b, "grids/arcs in the last 10 s (+%.0f s): grid keys into norns %llu, grid LED frames out %llu; arc turns and pushes into norns %llu, arc LED frames out %llu", secs,
+                  (unsigned long long)(v[3] - devSeen_[3]), (unsigned long long)(v[4] - devSeen_[4]), (unsigned long long)(v[5] - devSeen_[5]), (unsigned long long)(v[6] - devSeen_[6]));
+    log(b);
+    for (int i = 3; i < 7; i++) devSeen_[i] = v[i];
+}
+
 void CompanionLink::loop() {
     using clock = std::chrono::steady_clock;
     struct Done { // every way out of this thread says so (start() looks at it)
@@ -319,6 +348,7 @@ void CompanionLink::loop() {
         double secs = std::chrono::duration<double>(clock::now() - t0).count();
         logTrouble(secs);
         logMidiSummary(secs);
+        logDevices(secs);
         if (released_.load(std::memory_order_acquire)) {
             // deactivated: kept for a while, then ended
             bool held = offlineHold_.load() && nowMs() - holdSinceMs_.load() < (int64_t)kMaxHoldMinutes * 60000;

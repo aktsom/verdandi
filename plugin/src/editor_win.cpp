@@ -142,7 +142,7 @@ class CompanionView : public CPluginView {
             n += std::snprintf(buf + n, sizeof buf - n, "Beat position: %.4f   Bar start: %.4f   Samples: %lld\r\n", si->ppq.load(), si->barPos.load(), (long long)si->projSamples.load());
             n += std::snprintf(buf + n, sizeof buf - n, "Sample rate: %.0f Hz   Block: last %d, max %d (seen %d..%d)\r\n", si->sampleRate.load(), si->lastBlock.load(), si->maxBlock.load(), si->minSeen.load(), si->maxSeen.load());
             int pm = si->processMode.load();
-            n += std::snprintf(buf + n, sizeof buf - n, "Process mode: %s   Speed: %.2fx real time%s\r\n", pm == 2 ? "OFFLINE" : pm == 1 ? "prefetch" : pm == 0 ? "realtime" : "?", si->speed.load(), si->offlineSeen.load() ? "   (OFFLINE or freeze seen)" : "");
+            n += std::snprintf(buf + n, sizeof buf - n, "Process mode: %s   Speed: %.2fx real time%s\r\n", pm == 2 ? "OFFLINE" : pm == 1 ? "prefetch" : pm == 0 ? "realtime" : "?", si->speed.load(), si->offlineSeen.load() ? (pm == 2 ? "   (an offline pass: freeze or export)" : "   (an offline pass was seen earlier, now back in real-time)") : "");
             {
                 char lt[400];
                 si->getLinkText(lt, sizeof lt);
@@ -151,7 +151,7 @@ class CompanionView : public CPluginView {
                 n += std::snprintf(buf + n, sizeof buf - n, "Verdandi: %s   %s\r\n", st, lt);
                 if (si->offlineSilence.load()) n += std::snprintf(buf + n, sizeof buf - n, "OFFLINE (Freeze or bounce): real-time only, so the output is silent. Record the output to an audio track, then freeze that.\r\n");
                 n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), engine delay %u frames (not added)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), si->engineFrames.load(), (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
-                n += std::snprintf(buf + n, sizeof buf - n, "Companion: blocks %llu   MIDI in %llu   MIDI dropped at start %llu   lost %llu   Verdandi sees tempo %.3f ppq %.4f jumps %llu\r\n", (unsigned long long)si->linkCompBlocks.load(), (unsigned long long)si->linkCompMidi.load(), (unsigned long long)si->midiPreDropped.load(), (unsigned long long)si->linkMidiLost.load(), si->compTempo.load(), si->compPpq.load(), (unsigned long long)si->compJumps.load());
+                n += std::snprintf(buf + n, sizeof buf - n, "Companion: blocks %llu   MIDI in %llu   MIDI not played: while starting %llu, during offline passes %llu   lost %llu   Verdandi sees tempo %.3f ppq %.4f jumps %llu\r\n", (unsigned long long)si->linkCompBlocks.load(), (unsigned long long)si->linkCompMidi.load(), (unsigned long long)si->midiDropStarting.load(), (unsigned long long)si->midiDropOffline.load(), (unsigned long long)si->linkMidiLost.load(), si->compTempo.load(), si->compPpq.load(), (unsigned long long)si->compJumps.load());
             }
             std::string buses;
             for (int b = 0; b < kBusCount; b++) buses += (mask >> b & 1) ? "1" : "0";
@@ -167,6 +167,13 @@ class CompanionView : public CPluginView {
                                (unsigned long long)si->midiPressure.load(), (unsigned long long)si->midiPressureMerged.load(), (unsigned long long)si->midiCtrlSeen.load(), si->midiBad.load() ? "   (some keys above 127 were skipped)" : "");
             n += std::snprintf(buf + n, sizeof buf - n, "Into norns: MIDI delivered to the device 'Verdandi host' %llu, found no device %llu   Clock: ticks %llu, start %llu, stop %llu, position %llu\r\n", (unsigned long long)si->compDelivered.load(),
                                (unsigned long long)si->compNoDev.load(), (unsigned long long)si->compTicks.load(), (unsigned long long)si->compStarts.load(), (unsigned long long)si->compStops.load(), (unsigned long long)si->compSpps.load());
+            {
+                uint64_t vg = si->devVGrid.load(), va = si->devVArc.load();
+                char gtx[96] = "closed", atx[96] = "closed";
+                if (vg) std::snprintf(gtx, sizeof gtx, "open, %llu keys (keys in %llu, LED frames %llu)", (unsigned long long)vg, (unsigned long long)si->devGridIn.load(), (unsigned long long)si->devGridLeds.load());
+                if (va) std::snprintf(atx, sizeof atx, "open, %llu rings (turns in %llu, LED frames %llu)", (unsigned long long)va, (unsigned long long)si->devArcIn.load(), (unsigned long long)si->devArcLeds.load());
+                n += std::snprintf(buf + n, sizeof buf - n, "This instance's grid: virtual grid %s   virtual arc %s   real devices %llu\r\n", gtx, atx, (unsigned long long)si->devReal.load());
+            }
             uint32_t cnt = si->midiCount.load(std::memory_order_acquire);
             n += std::snprintf(buf + n, sizeof buf - n, "Last notes and controllers (last 6 of %u; value 0-127):\r\n", cnt);
             for (uint32_t i = 0; i < 6 && i < cnt; i++) {

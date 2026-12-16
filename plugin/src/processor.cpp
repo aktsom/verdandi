@@ -166,6 +166,13 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         blockNo_ = 0;
         fastWindows_ = 0;
         fastRender_ = false;
+        if (procMode_ != kOffline && info_->offlineSilence.exchange(false, std::memory_order_relaxed)) { // back in real-time: the "OFFLINE ... real-time only" text of the pass before is over
+            LogRecord e;
+            e.type = LT_OFFLINE;
+            e.a = 4;
+            e.v[0] = (double)info_->midiDropOffline.load(std::memory_order_relaxed);
+            push(e);
+        }
         if (procMode_ == kOffline) {
             // a freeze of another track, or an export: nothing is sent to the companion, a companion that runs is held as it is (and none is started for a render)
             link_->offlineHold((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
@@ -401,7 +408,10 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
         info_->offlineSilence.store(true, std::memory_order_relaxed);
         if (lk.active()) cipc_store(&lk.ipc()->sh->plug_offline, 1);
         wasOffline_ = true;
-        if (nMidi_) info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed);
+        if (nMidi_) {
+            info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed);
+            info_->midiDropOffline.fetch_add(nMidi_, std::memory_order_relaxed); // events the host delivered during an offline pass (freeze / export): they cannot be played, they are counted
+        }
         if (!offlineSaid_) {
             offlineSaid_ = true;
             LogRecord r;
@@ -411,10 +421,17 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
         }
     } else if (lk.active()) {
         cipc_t *ipc = lk.ipc();
-        if (wasOffline_) {
+        if (wasOffline_ || info_->offlineSilence.load(std::memory_order_relaxed)) { // (also when this activation never saw an offline block: Live sets the plug-in up again after the pass)
             wasOffline_ = false;
             offlineSaid_ = false;
             info_->offlineSilence.store(false, std::memory_order_relaxed);
+            {
+                LogRecord r;
+                r.type = LT_OFFLINE;
+                r.a = 4; // "back in real-time"
+                r.v[0] = (double)info_->midiDropOffline.load(std::memory_order_relaxed);
+                push(r);
+            }
             cipc_store(&ipc->sh->plug_offline, 0);
             cipc_store(&ipc->sh->fifo_r, cipc_load(&ipc->sh->fifo_w)); // what was left from before is old
             priming_ = true;
@@ -438,6 +455,7 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
             }
         } else if (nMidi_) {
             info_->midiPreDropped.fetch_add(nMidi_, std::memory_order_relaxed); // Verdandi is not up yet: this MIDI is lost (counted, shown)
+            info_->midiDropStarting.fetch_add(nMidi_, std::memory_order_relaxed);
         }
     }
     {

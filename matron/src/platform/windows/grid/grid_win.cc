@@ -222,6 +222,12 @@ void vgrid_win_monitor_init(void) {
             serials.empty() ? "" : "; monome_serial is set", ignore.empty() ? "" : "; monome_ignore is set");
 }
 
+// plugin stage P2a: the companion looks at no serial ports (no monitor), but its virtual grid and arc are pipes that libmonome opens through the same call, and libmonome asks for a serial of the port: this hook answers it
+// for the pipes ("pipe\\verdandi-grid-<pid>-<n>-m0000001"). Without it libmonome found no serial, the open failed and the device never became usable (the owner's build cdf9362: listed, not selectable)
+void vgrid_win_install_serial_hook(void) {
+    monome_platform_serial_hook = serial_hook;
+}
+
 void vgrid_win_monitor_start(void) {
     if (STARTED) return;
     STARTED = true;

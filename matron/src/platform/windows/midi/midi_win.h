@@ -10,6 +10,7 @@ void vmidi_win_monitor_start(void);
 void vmidi_win_monitor_deinit(void);
 /* the monitor of the grids (platform/windows/grid/grid_win.cc), started and stopped with the MIDI one; the device-change notice reaches both */
 void vgrid_win_monitor_init(void);
+void vgrid_win_install_serial_hook(void); /* plugin stage P2a: the companion's virtual grid and arc need it, the monitor stays off */
 void vgrid_win_monitor_start(void);
 void vgrid_win_monitor_deinit(void);
 void vgrid_win_poke(void);

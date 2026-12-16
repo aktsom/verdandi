@@ -17,6 +17,14 @@
 #include "platform/macos/vgrid_device.h"
 #include "device/device.h"
 #include "device/device_list.h"
+#ifdef VERDANDI_COMPANION
+#include "platform/windows/companion/comp_devices.h" /* plugin stage P2a: what passes between the window's virtual grid / arc and norns is counted for the plug-in's window */
+#define CD_IN(g, n) cdev_note_in((g)->proto.rings > 0 ? CDEV_ARC : CDEV_GRID, (n))
+#define CD_LEDS(g) cdev_note_leds((g)->proto.rings > 0 ? CDEV_ARC : CDEV_GRID)
+#else
+#define CD_IN(g, n) ((void)0)
+#define CD_LEDS(g) ((void)0)
+#endif
 
 struct vgrid_device {
     HANDLE pipe;
@@ -158,6 +166,7 @@ static DWORD WINAPI run(LPVOID arg) {
             LeaveCriticalSection(&g->lock);
             if (changed) {
                 rec_line(g, "leds", lit, n);
+                CD_LEDS(g);
             }
             if (r > 0) {
                 send_bytes(g, reply, r);
@@ -389,6 +398,7 @@ void vgrid_key(vgrid_device_t *g, int x, int y, int down) {
     }
     uint8_t m[3];
     vgrid_proto_key(x, y, down, m);
+    CD_IN(g, 1);
     send_bytes(g, m, 3);
 }
 
@@ -408,6 +418,7 @@ void vgrid_key_batch(vgrid_device_t *g, const uint8_t (*xy)[2], int n, int down)
         used += 3;
     }
     if (used > 0) {
+        CD_IN(g, used / 3);
         send_bytes(g, m, (size_t)used);
     }
 }
@@ -423,6 +434,7 @@ void vgrid_enc(vgrid_device_t *g, int n, int delta) {
         int d = delta < -128 ? -128 : (delta > 127 ? 127 : delta);
         uint8_t m[3];
         vgrid_proto_enc(n, d, m);
+        CD_IN(g, 1);
         send_bytes(g, m, 3);
         delta -= d;
     }
@@ -435,6 +447,7 @@ void vgrid_enc_key(vgrid_device_t *g, int n, int down) {
     }
     uint8_t m[2];
     vgrid_proto_enc_key(n, down, m);
+    CD_IN(g, 1);
     send_bytes(g, m, 2);
 }
 

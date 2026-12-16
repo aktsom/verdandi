@@ -132,6 +132,7 @@ if(VERDANDI_BUILD_COMPANION)
   list(APPEND COMPANION_SOURCES
     ${REPO}/matron/src/platform/windows/audio/audio_backend_pump.c
     ${REPO}/matron/src/platform/windows/audio/vcomp_clockgen.c
+    ${REPO}/matron/src/platform/windows/companion/comp_devices.c
     ${REPO}/matron/src/platform/windows/companion/companion_engine_win.c
     ${REPO}/matron/src/clocks/clock_host.cc)
   add_executable(norns-companion ${COMPANION_SOURCES} ${VERDANDI_UTF8_RC})

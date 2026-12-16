@@ -101,6 +101,20 @@ The pump had one global callback slot that any device close emptied, and counted
 ## D-P1-17 Offline setups hold the companion, they never restart it (fix round 3)
 A freeze of another track or an export sets every instance up OFFLINE (other rate, other block size). The companion is held as it is for as long as the offline setup lasts (3 hours at most), none is started for an instance that only renders, offline blocks give silence plus the warning, and the real-time setup finds the same companion again whatever rate the offline setup had. A host that renders in the real-time setup at more than 2.5x real time for a second is treated as offline. Reversible: yes.
 
+## D-P2A-1 The instance's virtual grid and arc are devices of that instance, kept in one table (P2a)
+Cause of "cannot be chosen": libmonome could not get a serial for the pipe of the virtual grid because the hook that answers it was installed only by the grid monitor, which the companion keeps off (phase-p2a.md, ~85%). Fix: the hook is installed on its own (`vgrid_win_install_serial_hook`), the monitor stays off.
+Options for "real devices per instance": (a) nothing new, the standalone's code path as it is; (b) a small table of the instance's devices with a claim check hook (`comp_devices.c`), the virtual ones go through it now and real ones later; (c) a shared registry now. Chosen (b): the table costs 150 lines and gives the window and the log the numbers; the claim check is where P2b's registry plugs in; (c) is P2b's job and needs the real-device scan that must not run yet.
+Windows are titled with the instance number (no track name: the VST3 API does not give one). Positions and sizes are remembered per instance (they were already: files in the instance's home). Reversible: yes.
+
+## D-P2A-2 The plug-in's runtime has no MinGit (P2a)
+`tools\mingit` was 375 files, 94 MB, 187 of the 235 DLLs and EXEs of the package, and nothing in norns calls git. Left out of the plug-in's runtime to make the first start (a scan of new files) lighter. A script that runs git through `os.execute` will not find it in the plug-in. Reversible: delete one line in `make-runtime.sh`. See Q9.
+
+## D-P2A-3 The OFFLINE text ends with the pass; "MIDI dropped" is two numbers (P2a)
+The window's "OFFLINE ... real-time only" text is cleared when the host sets the instance up in real-time again (the old code cleared it only inside a block of the same activation) and the end of the pass is logged. The counter "MIDI dropped at start" is split into "while starting" and "during offline passes" (the 8 events around the freeze were most probably the second kind). Reversible: yes.
+
+## Open question Q9 (P2a)
+- Q9: Does any script of yours run `git` itself inside the plug-in (not through maiden or the standalone's installer)? If yes, the runtime gets MinGit back (+94 MB, +375 files, a longer first scan).
+
 ## Open question Q8 (fix round 3)
 - Q8: With a stopped host no MIDI clock comes, so norns shows its last tempo (120 after a first start) until the host plays; this is what a hardware norns does with a DAW. Should the plug-in also send clock ticks while stopped (so that scripts keep running at the host's tempo and norns shows the host tempo), or is following the transport as it is right?
 

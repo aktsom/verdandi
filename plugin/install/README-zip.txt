@@ -10,7 +10,7 @@ answered. If the engine fails, it says "norns up, SOUND ENGINE FAILED" with the 
 After the host turns the plug-in off, Verdandi is kept for 30 seconds in case the host turns it on again (Live does that while it loads a set); it is ended after that, and always when the plug-in is removed.
 Freeze and bounce are real-time only (the plug-in says so and outputs silence): record its output to an audio track, then freeze that.
 The test tones of stage P0 are a button in the plug-in window (off by default).
-Your standalone Verdandi can run at the same time. The companion owns no sound card and no ASIO; it never opens a grid or MIDI hardware.
+Your standalone Verdandi can run at the same time. The companion owns no sound card and no ASIO; it never opens a real grid, arc or MIDI hardware (the virtual grid and arc of its own window are described below).
 
 Two plug-ins are in this zip (use whichever you want, both can be installed together):
   Verdandi Companion Test 6 mono     a stereo main output + SIX mono extra outputs
@@ -35,9 +35,15 @@ MIDI, CLOCK AND THE TEST SCRIPT
   a tone on every note. It needs no grid, no mods and no other script. Use it first when a script does not react.
   Freeze or export in Live: the plug-in is real-time only and gives silence plus a warning; the running Verdandi is kept as it is during the render and plays again afterwards.
 
+VIRTUAL GRID AND ARC OF EACH INSTANCE
+  In an instance's norns window the GRID and ARC buttons open that instance's own virtual grid (64, 128 or 256 keys, rotation, brightness as in the standalone) and arc. Their windows are titled with the instance
+  ("Verdandi plug-in 2 - grid") and open where you left them (per instance). They are real devices for that instance's norns: they show up in SYSTEM > DEVICES > GRID / ARC, the grid takes port 1 by itself (choose
+  "virtual grid" for another slot in the same menu), scripts get the key presses of the window and draw their LEDs in it. Two instances have a grid each, nothing is shared. Real grids and arcs are not opened by
+  the plug-in yet. The script "verdandi plug-in test" has a GRID / ARC page (K3) that shows ports, keys and arc turns and lights what you press.
+
 FIRST START AND WINDOWS DEFENDER (optional tip)
   The first start copies and starts many new files; Windows Defender may scan each of them, which can take a minute or more (the plug-in window says "First start: Windows may scan new files, please wait").
-  Later starts take a few seconds. If you want, add the runtime folder (%ProgramData%\Verdandi Companion Test\runtime) and %USERPROFILE%\Verdandi\companion to Windows Security > Virus & threat protection > Exclusions.
+  Later starts take a few seconds (this build leaves the Git tools of the standalone out of the runtime: 375 files fewer to scan). If you want, add the runtime folder (%ProgramData%\Verdandi Companion Test\runtime) and %USERPROFILE%\Verdandi\companion to Windows Security > Virus & threat protection > Exclusions.
   This is only a tip: nothing in the plug-in changes your security settings.
 
 UNINSTALL
