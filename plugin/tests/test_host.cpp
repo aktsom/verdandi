@@ -364,7 +364,6 @@ static double runUnpaced(Inst &I, double sec, int n) {
         done += n;
         for (int c = 0; c < 2; c++)
             for (int i = 0; i < n; i++) peak = std::max(peak, (double)std::fabs(I.bufs[c][i]));
-        if (I.mode != kOffline) std::this_thread::sleep_for(std::chrono::microseconds(200)); // (a real-time run that is much too fast, not a spin)
     }
     return peak;
 }
