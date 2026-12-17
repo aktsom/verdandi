@@ -38,6 +38,10 @@ int vcomp_is_companion(void);
 const char *vcomp_shm_name(void);
 unsigned vcomp_rate(void);
 unsigned vcomp_instance(void);
+unsigned vcomp_id(void); /* P2c: the instance id (the plug-in saves it in the project; the settings folder is named by it) */
+/* P2c: the project's snapshot of the settings (NULL when the plug-in handed none over), and the one this instance makes now (for the plug-in to keep in the project) */
+const char *vcomp_snap_wanted(void);
+void vcomp_snap_put(const char *text);
 unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
 
 /* status the supervisor in the plug-in shows */

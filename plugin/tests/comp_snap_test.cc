@@ -1,0 +1,85 @@
+// comp_snap_test.cc (plugin stage P2c): matron/src/platform/windows/companion/comp_snap.cc
+//   comp_snap_test <scratch dir> [snapshot file made by companion_snapshot_test.lua <its folder>]
+// With a snapshot file: the real text the Lua side makes is restored into an empty folder and every file is compared with the one it came from.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <sys/stat.h>
+#include "../../matron/src/platform/windows/companion/comp_snap.h"
+
+static int checks = 0, fails = 0;
+#define CHECK(c, what) do { checks++; if (!(c)) { fails++; printf("FAIL: %s\n", what); } } while (0)
+
+static bool exists(const std::string &p) { struct stat st; return stat(p.c_str(), &st) == 0; }
+static std::string slurp(const std::string &p) { std::ifstream f(p, std::ios::binary); std::stringstream s; s << f.rdbuf(); return s.str(); }
+static void put(const std::string &p, const std::string &d) { std::ofstream f(p, std::ios::binary); f << d; }
+static std::string entry(const std::string &rel, const std::string &data) { return "@@ " + std::to_string(data.size()) + " " + rel + "\n" + data + "\n"; }
+
+int main(int argc, char **argv) {
+    std::string dir = argc > 1 ? argv[1] : "/tmp/p2c-restore";
+    char cmd[600];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s' && mkdir -p '%s'", dir.c_str(), dir.c_str());
+    if (system(cmd) != 0) return 2;
+    char rep[300];
+
+    // not a snapshot
+    CHECK(csn_restore("", dir.c_str(), rep, sizeof rep) == -1, "an empty text is no snapshot");
+    CHECK(csn_restore("hello", dir.c_str(), rep, sizeof rep) == -1, "text without the header is no snapshot");
+    CHECK(csn_restore(nullptr, dir.c_str(), rep, sizeof rep) == -1, "no text");
+
+    // paths
+    CHECK(csn_path_ok("dust/data/system.state") && csn_path_ok("audio.conf") && csn_path_ok("ui.conf") && csn_path_ok("dust/data/awake/awake-01.pset"), "the paths of the settings are fine");
+    CHECK(!csn_path_ok("../x") && !csn_path_ok("dust/data/../../x") && !csn_path_ok("/etc/passwd") && !csn_path_ok("C:/x") && !csn_path_ok("dust\\data\\x") && !csn_path_ok("dust/code/x.lua") && !csn_path_ok("norns.exe") && !csn_path_ok("dust/data/") && !csn_path_ok(""),
+          "nothing outside the settings can be written: no .., no absolute path, no drive, no backslash, no scripts, no program files");
+
+    // a fresh folder: everything is written, the home path is put back, a bad entry is refused
+    std::string snap = "VSNAP1\n";
+    snap += entry("dust/data/system.state", "norns.state.script = '@HOME@/dust/code/awake/awake.lua'\n");
+    snap += entry("dust/data/awake/awake-01.pset", "tempo 120\n");
+    snap += entry("audio.conf", "monome_serial=m1\n");
+    snap += entry("../evil.txt", "no\n");
+    snap += entry("dust/code/x/x.lua", "no\n");
+    std::string home = dir + "/id-f8b73f07/home";
+    int n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
+    printf("%s\n", rep);
+    CHECK(n == 3, "three files written, two refused");
+    CHECK(slurp(home + "/dust/data/system.state") == "norns.state.script = '" + home + "/dust/code/awake/awake.lua'\n", "@HOME@ is this computer's home folder now");
+    CHECK(slurp(home + "/dust/data/awake/awake-01.pset") == "tempo 120\n", "the script's pset is back (its folder is made)");
+    CHECK(!exists(dir + "/id-f8b73f07/evil.txt") && !exists(dir + "/evil.txt") && !exists(home + "/dust/code/x/x.lua"), "the refused entries were not written");
+
+    // a file that is there is never overwritten
+    put(home + "/audio.conf", "monome_serial=newer\n");
+    n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
+    CHECK(n == 0 && slurp(home + "/audio.conf") == "monome_serial=newer\n", "a file that is in the folder already is kept as it is (it is newer than the project)");
+    // a file that is missing is written even when the folder is not new
+    remove((home + "/dust/data/awake/awake-01.pset").c_str());
+    n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
+    CHECK(n == 1 && exists(home + "/dust/data/awake/awake-01.pset"), "a file that is missing is written back");
+
+    // a text that is cut short: what is whole is written, nothing crashes
+    std::string cut = snap.substr(0, snap.size() - 20);
+    std::string home2 = dir + "/cut/home";
+    n = csn_restore(cut.c_str(), home2.c_str(), rep, sizeof rep);
+    CHECK(n >= 1, "a cut text: the whole entries come back");
+    std::string lie = "VSNAP1\n@@ 99999 dust/data/system.state\nshort\n";
+    CHECK(csn_restore(lie.c_str(), (dir + "/lie").c_str(), rep, sizeof rep) == 0, "a length that is longer than the text writes nothing");
+
+    // the real text of the Lua side
+    if (argc > 3) {
+        std::string text = slurp(argv[2]), src = argv[3];
+        std::string home3 = dir + "/fromlua/home";
+        n = csn_restore(text.c_str(), home3.c_str(), rep, sizeof rep);
+        printf("%s\n", rep);
+        CHECK(n >= 6, "the Lua snapshot restores its files");
+        const char *same[] = {"dust/data/system.mods", "dust/data/system.display", "audio.conf", "ui.conf", "dust/data/awake/awake-01.pset", "dust/data/awake/pset-last.txt"};
+        for (const char *r : same) CHECK(slurp(home3 + "/" + r) == slurp(src + "/" + r), r);
+        std::string st = slurp(home3 + "/dust/data/system.state");
+        CHECK(st.find("script = '" + home3 + "/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script is in this folder now");
+        CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");
+    }
+    printf("comp_snap_test: %d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}

@@ -244,6 +244,9 @@ int vgrid_win_status(char *buf, size_t n) { return vgrid_monitor_status(buf, n);
 
 // the LEDs of every grid off, before the process ends in a way that skips the orderly shutdown (restart, shutdown, window close): bounded, best effort
 void vgrid_win_leds_off(void) { dev_list_monome_all_off(800); }
+#ifdef VERDANDI_COMPANION
+extern "C" void vgrid_win_leds_off_path(const char *path) { dev_list_monome_off_path(path, 500); } // P2c: one grid, when its slot is cleared
+#endif
 
 #ifdef VERDANDI_COMPANION
 // plugin stage P2b: the companion uses the SAME port list, probe and device list as the standalone's monitor (above), but decides itself which grids it opens (companion/comp_real.cc). These three only hand out what is

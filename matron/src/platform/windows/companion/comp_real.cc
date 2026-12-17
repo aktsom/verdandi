@@ -287,6 +287,7 @@ int creal_scan(creal_manager *m, double now) {
     pthread_mutex_unlock(&m->lk);
     for (auto &d : drop) {
         if (d.second.added) {
+            if (m->reg.leds_off) m->reg.leds_off(d.second.port.c_str()); // P2c: a grid that is let go shows no old picture
             if (m->sink.remove) m->sink.remove(d.second.port.c_str());
             cdev_remove(d.second.port.c_str());
             changes++;

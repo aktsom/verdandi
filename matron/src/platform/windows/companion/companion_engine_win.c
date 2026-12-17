@@ -24,6 +24,7 @@
 #include "companion_engine_win.h"
 #include "pack_refresh.h" /* windows/launcher: the rules of the standalone launcher for the plug-in packs (the same file, not a copy) */
 #include "plugin_heal.h"
+#include "comp_snap.h" /* P2c: the snapshot of the settings (a plain C++ file next to this one) */
 
 static wchar_t g_app[MAX_PATH * 2], g_home[MAX_PATH * 2], g_logs[MAX_PATH * 2];
 static HANDLE g_job;
@@ -485,10 +486,14 @@ int vcomp_engine_prepare(void) {
     }
     (void)env;
     wchar_t sub[64];
-    _snwprintf(sub, 64, L"companion\\instance-%u", vcomp_instance());
+    /* P2c: the settings folder is named by the instance's id (it is saved in the project and stays the same); the number of the instance is the order they were made in and moves from session to session.
+     * The older instance-N folders are not read, moved or deleted. Without an id (a test that starts the program by hand) the number names it as before. */
+    if (vcomp_id()) _snwprintf(sub, 64, L"companion\\id-%08x", vcomp_id());
+    else _snwprintf(sub, 64, L"companion\\instance-%u", vcomp_instance());
     join(root, MAX_PATH * 2, standalone_home, sub);
     join(g_home, MAX_PATH * 2, root, L"home");
     join(g_logs, MAX_PATH * 2, root, L"logs");
+    int folder_was_there = exists(g_home);
     make_dirs(g_home);
     make_dirs(g_logs);
     { /* norns's own messages (stderr, stdout) go to the log of this instance: the plug-in starts this program without a console */
@@ -501,6 +506,16 @@ int vcomp_engine_prepare(void) {
         _wfreopen(lp, L"wb", stdout);
         setvbuf(stderr, NULL, _IONBF, 0);
         setvbuf(stdout, NULL, _IONBF, 0); /* (a file is written in blocks of 4 KB otherwise, and the log looks empty while the program runs) */
+    }
+    {   /* P2c: the project's snapshot of this instance's settings: every file that is missing in this folder is written back (a fresh folder, a project moved to another computer or restored from a backup) */
+        const char *snap = vcomp_snap_wanted();
+        char home8[MAX_PATH * 4], rep[400];
+        WideCharToMultiByte(CP_UTF8, 0, g_home, -1, home8, (int)sizeof home8, NULL, NULL);
+        say("settings folder %ls (%s)", g_home, folder_was_there ? "was there" : "new");
+        if (snap && *snap) {
+            csn_restore(snap, home8, rep, sizeof rep);
+            say("%s", rep);
+        } else say("settings snapshot: the project handed none over");
     }
     {   /* <home>\logs leads to this instance's logs: norns reads logs\sclang.log and engine-reason.txt there to tell WHY the engine is missing (the standalone's home has its logs in <home>\logs) */
         wchar_t ll[MAX_PATH * 2];

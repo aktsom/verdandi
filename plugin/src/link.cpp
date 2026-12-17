@@ -87,6 +87,7 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     info_->latencyFrames.store(prime_);
     info_->linkRestarts.store(0);
     restarts_ = 0;
+    exit42At_.clear();
     stopReq_.store(false);
     running_.store(false);
     char name[96];
@@ -225,9 +226,40 @@ bool CompanionLink::spawn(std::string &err) {
         cipc_store(&s->have_dev_seq, 0);
         cipc_store(&s->comp_dev_text_seq, 0);
     }
+    {   // P2c: the project's snapshot of this instance's settings (the companion writes back what is missing in its folder), and room for the one the companion makes
+        std::string snap = info_->getSnapshot();
+        if (snap.size() >= CIPC_SNAP) snap.clear(); // (cannot happen: the companion keeps it smaller; a text cut in the middle would be worse than none)
+        std::snprintf(s->want_snap, CIPC_SNAP, "%s", snap.c_str());
+        cipc_store(&s->want_snap_set, 1);
+        s->have_snap[0] = 0;
+        cipc_store(&s->have_snap_seq, 0);
+        snapSeq_ = 0;
+        char sb[200];
+        std::snprintf(sb, sizeof sb, "settings snapshot handed to the companion: %u bytes (this instance's settings folder is id-%08x)", (unsigned)snap.size(), info_->instanceId.load());
+        log(sb);
+    }
+    spawnedAtMs_ = nowMs();
     if (!launchProgram(exe_, args, proc_, err)) return false;
     log("started " + exe_ + " (instance " + ino + ", ports from " + pb + ")");
     return true;
+}
+
+// P2c: Live's device switch (off, on) calls setProcessing, not setActive: a companion that ended or failed is started again from there too
+bool CompanionLink::revive() {
+    if (!th_.joinable()) return false;
+    if (!loopDone_.load(std::memory_order_acquire) || released_.load()) return false; // it runs, or it is kept for a deactivated plug-in (setActive handles that)
+    uint32_t r = rate_, m = maxBlock_;
+    log("the host switched the plug-in on again and the companion is not running: starting it again");
+    stop();
+    return start(r, m);
+}
+
+bool CompanionLink::restartForState() {
+    if (!th_.joinable()) return false;
+    uint32_t r = rate_, m = maxBlock_;
+    log("the host gave the project's state after the companion had started: starting the companion again with the state of the project");
+    stop();
+    return start(r, m);
 }
 
 void CompanionLink::publishStats() {
@@ -312,6 +344,21 @@ void CompanionLink::logMidiSummary(double secs) {
     for (int i = 0; i < 8; i++) sumMidi_[i] = v[i];
 }
 
+// P2c: the companion makes a snapshot of this instance's settings (script, params, mods, system settings, grid slots) whenever they change; the project keeps the newest one
+void CompanionLink::publishSnapshot() {
+    cipc_shared *s = ipc_.sh;
+    if (!s) return;
+    uint64_t q = cipc_load(&s->have_snap_seq);
+    if (q == snapSeq_ || (q & 1u)) return;
+    std::vector<char> b(CIPC_SNAP);
+    if (!cipc_text_get(&s->have_snap_seq, s->have_snap, CIPC_SNAP, b.data(), b.size())) return;
+    snapSeq_ = q;
+    std::string t = b.data();
+    if (t.empty() || t == info_->getSnapshot()) return;
+    info_->setSnapshot(t);
+    log("settings snapshot of this instance, as the project will keep it: " + std::to_string(t.size()) + " bytes");
+}
+
 // P2b: the companion's two texts about real grids and arcs: the choice (the record the project keeps) and the window's lines. Each change is one line in the log.
 void CompanionLink::publishDevices() {
     cipc_shared *s = ipc_.sh;
@@ -394,6 +441,7 @@ void CompanionLink::loop() {
         cipc_add(&s->plug_heartbeat, 1); // "the DAW is alive": the companion ends by itself when this stops
         publishStats();
         publishDevices();
+        publishSnapshot();
         double secs = std::chrono::duration<double>(clock::now() - t0).count();
         logTrouble(secs);
         logMidiSummary(secs);
@@ -419,14 +467,25 @@ void CompanionLink::loop() {
                 setState(kLinkStopped, "Verdandi ended while the plug-in was deactivated: " + why);
                 return;
             }
-            if (restarts_ < kMaxRestarts && !stopReq_.load()) {
-                restarts_++;
-                info_->linkRestarts.store(restarts_);
-                log(why + "; starting it once more");
+            // P2c: exit code 42 is norns' own "restart me" (SYSTEM > RESTART; the standalone's launcher starts it again every time). It is not a crash and is never counted as one.
+            // A run that stayed up a minute clears the count of crashes. A loop of restarts (more than 10 in 30 s) is stopped.
+            const bool asked = (code == 42);
+            int64_t tnow = nowMs();
+            if (!asked && spawnedAtMs_ && tnow - spawnedAtMs_ > 60000) restarts_ = 0;
+            bool loopy = false;
+            if (asked) {
+                exit42At_.push_back(tnow);
+                while (!exit42At_.empty() && tnow - exit42At_.front() > 30000) exit42At_.erase(exit42At_.begin());
+                loopy = exit42At_.size() > 10;
+            }
+            if (((asked && !loopy) || (!asked && restarts_ < kMaxRestarts)) && !stopReq_.load()) {
+                if (!asked) restarts_++;
+                info_->linkRestarts.fetch_add(1);
+                log(why + (asked ? "; norns asked for a restart (SYSTEM > RESTART): starting it again" : "; starting it once more"));
                 std::this_thread::sleep_for(std::chrono::milliseconds(100)); // a block that is being queued right now ends
                 cipc_store(&s->desc_r, cipc_load(&s->desc_w));
                 cipc_store(&s->midi_r, cipc_load(&s->midi_w));
-                setState(kLinkStarting, "Verdandi stopped unexpectedly, starting it again ...");
+                setState(kLinkStarting, asked ? "norns is restarting ..." : "Verdandi stopped unexpectedly, starting it again ...");
                 shown = kLinkStarting;
                 shownEngine.clear();
                 t0 = clock::now();
@@ -438,7 +497,7 @@ void CompanionLink::loop() {
                 lastBeatAt = clock::now();
                 continue;
             }
-            setState(kLinkFailed, "Verdandi stopped: " + why + ". Output is silent. Deactivate and activate the plug-in (or turn it off and on) to try again.");
+            setState(kLinkFailed, "Verdandi stopped: " + why + (loopy ? " (norns asked for a restart more than 10 times in 30 s: not started again)" : "") + ". Output is silent. Turn the device off and on, or deactivate and activate the plug-in, to try again.");
             return;
         }
 

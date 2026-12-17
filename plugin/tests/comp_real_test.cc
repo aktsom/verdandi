@@ -72,7 +72,10 @@ static void sk_add(const char *path, const char *) {
     if (p && !p->held_by_program && p->open_by.empty()) { p->open_by = CUR->me; CUR->listed.insert(path); }
     CUR->adds++;
 }
+static std::vector<std::string> OFFLOG; // P2c: the ports whose LEDs went off, and ("remove:<port>") when a port was closed
+static void rg_off(const char *port) { OFFLOG.push_back(std::string("off:") + port); }
 static void sk_remove(const char *path) {
+    OFFLOG.push_back(std::string("remove:") + path);
     FakePort *p = W.find(path);
     if (p && p->open_by == CUR->me) p->open_by.clear();
     CUR->listed.erase(path);
@@ -114,7 +117,7 @@ static vgrid_sink SK = {sk_add, sk_remove, sk_listed, sk_info};
 static Inst *make(const char *me) {
     Inst *i = new Inst();
     i->me = me;
-    creal_registry r = {rg_claim, rg_peek, rg_release, i};
+    creal_registry r = {rg_claim, rg_peek, rg_release, i, rg_off};
     i->m = creal_new(&BE, &SK, &r, me, "", "");
     return i;
 }
@@ -176,8 +179,10 @@ int main() {
     CHECK(has(status(I2), "in use by instance 1"), "and still says why the 128 is not there");
 
     // 5. instance 1 gives the 128 up (slot set to none): released, closed; instance 2 reclaims it on its next scan
+    OFFLOG.clear();
     creal_set_wanted(I1->m, "grid", "none\nnone\nnone\nnone");
     scan(I1, 6);
+    CHECK(OFFLOG.size() == 2 && OFFLOG[0] == "off:COM6" && OFFLOG[1] == "remove:COM6", "P2c: slot cleared: the LEDs of that grid go off first, then the port is closed");
     CHECK(W.claims.count("m1000128") == 0, "released: the claim is gone");
     CHECK(W.find("COM6")->open_by.empty(), "released: the port is closed");
     CHECK(has(status(I1), "Real grid: none"), "instance 1 has no real grid");
@@ -188,8 +193,10 @@ int main() {
 
     // 6. unplug and reclaim: the 128 is pulled out of instance 2: removed, claim kept; replugged on another port: back
     int removes = I2->removes;
+    OFFLOG.clear();
     W.unplug("COM6");
     scan(I2, 9);
+    { bool anyoff = false; for (auto &o : OFFLOG) if (o.compare(0, 4, "off:") == 0) anyoff = true; CHECK(!anyoff, "P2c: unplugged: no LED command is sent (the grid is gone)"); }
     CHECK(I2->removes == removes + 1, "unplugged: removed from the device list");
     CHECK(W.claims["m1000128"] == "instance 2", "unplugged: the claim is kept");
     CHECK(has(status(I2), "not plugged in"), "unplugged: the status says so");

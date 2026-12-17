@@ -10,13 +10,44 @@
 #include "../grid/grid_monitor.h"
 #include "comp_claim.h"
 #include "comp_real.h"
+#include "../../../events.h"
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 extern "C" const vgrid_backend *vgrid_win_backend(void);
 extern "C" const vgrid_sink *vgrid_win_sink(void);
 extern "C" void vgrid_win_leds_off(void);
+extern "C" void vgrid_win_leds_off_path(const char *path);
 extern "C" void vgrid_win_conf(const char *key, char *buf, size_t n);
 
 static creal_manager *M;
+
+// P2c: the snapshot of the settings is made by Lua (lua/core/companion_snapshot.lua) when this tick comes: a metro event with the id 97 (norns' own metros are 1..36) every 3 s. A thread of the script cannot be used: metros and clocks of a script end with it.
+static std::thread tick_th;
+static std::atomic<bool> tick_stop{false};
+static void tick_start() {
+    if (tick_th.joinable()) return;
+    tick_stop.store(false);
+    tick_th = std::thread([] {
+        int waited = 0;
+        while (!tick_stop.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            waited += 100;
+            if (waited >= 3000 && !tick_stop.load()) {
+                waited = 0;
+                union event_data *ev = event_data_new(EVENT_METRO);
+                ev->metro.id = 97;
+                ev->metro.stage = 0;
+                event_post(ev);
+            }
+        }
+    });
+}
+static void tick_end() {
+    tick_stop.store(true);
+    if (tick_th.joinable()) tick_th.join();
+}
 
 // the window's lines go to the plug-in; a change of them is also a line in norns.log (the log has "devices: ..." lines from the manager for every step, this is the picture)
 static void published(const char *status, void *) {
@@ -24,6 +55,7 @@ static void published(const char *status, void *) {
 }
 
 extern "C" void ccg_stop(void) {
+    tick_end();
     if (!M) return;
     creal_manager *m = M;
     vgrid_win_leds_off(); // the LEDs of the open grids go dark (bounded, best effort), then they are closed and the claims given up
@@ -44,7 +76,7 @@ extern "C" void ccg_init(void) {
         0
 #endif
     );
-    creal_registry reg = {ccl_claim, ccl_peek, ccl_release, nullptr};
+    creal_registry reg = {ccl_claim, ccl_peek, ccl_release, nullptr, vgrid_win_leds_off_path};
     char ser[256] = "", ign[256] = "";
     vgrid_win_conf("monome_serial", ser, sizeof ser);
     vgrid_win_conf("monome_ignore", ign, sizeof ign);
@@ -56,6 +88,7 @@ extern "C" void ccg_init(void) {
 
 extern "C" void ccg_start(void) {
     if (M) creal_start(M);
+    tick_start();
 }
 
 extern "C" void ccg_set_wanted(const char *kind, const char *names) {

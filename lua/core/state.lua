@@ -90,8 +90,9 @@ state.resume = function()
   arc.update_devices()
   hid.update_devices()
 
-  -- only resume the script if we shut down cleanly
-  if state.clean_shutdown and state.script ~= '' then
+  -- only resume the script if we shut down cleanly. The plug-in's norns (P2c) loads the script that was loaded also when the last run did not end with SLEEP or RESTART: closing a project, or a DAW that
+  -- ends, is not a shutdown that norns is told about, and a saved project must come back as it was. (A sequencer that was running does not resume unless the script saves that itself.)
+  if (state.clean_shutdown or os.getenv("VERDANDI_COMPANION_ACTIVE")) and state.script ~= '' then
     -- resume last file
     local f = io.open(state.script, "r")
     if f ~= nil then
@@ -110,6 +111,9 @@ state.resume = function()
     norns.script.clear()
     norns.scripterror("NO SCRIPT")
   end
+
+  -- the plug-in's norns (P2c): the snapshot of this instance's settings goes to the plug-in, which keeps it in the project
+  if _norns.companion_snapshot_put then require('core/companion_snapshot').start() end
 end
 
 -- save current norns state to system.pset and system.state

@@ -1,0 +1,132 @@
+/* P2c: see comp_snap.h */
+#include "comp_snap.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
+
+namespace {
+
+#ifdef _WIN32
+std::wstring wide(const std::string &u) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, u.c_str(), -1, NULL, 0);
+    std::wstring w((size_t)(n > 0 ? n : 1), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_UTF8, 0, u.c_str(), -1, &w[0], n);
+    w.resize(wcslen(w.c_str()));
+    for (auto &c : w) if (c == L'/') c = L'\\';
+    return w;
+}
+bool exists(const std::string &p) { return GetFileAttributesW(wide(p).c_str()) != INVALID_FILE_ATTRIBUTES; }
+bool mk1(const std::string &p) {
+    if (CreateDirectoryW(wide(p).c_str(), NULL)) return true;
+    return GetLastError() == ERROR_ALREADY_EXISTS;
+}
+bool write_all(const std::string &p, const std::string &d) {
+    FILE *f = _wfopen(wide(p).c_str(), L"wb");
+    if (!f) return false;
+    bool ok = d.empty() || fwrite(d.data(), 1, d.size(), f) == d.size();
+    return fclose(f) == 0 && ok;
+}
+#else
+bool exists(const std::string &p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0;
+}
+bool mk1(const std::string &p) {
+    if (mkdir(p.c_str(), 0755) == 0) return true;
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+bool write_all(const std::string &p, const std::string &d) {
+    FILE *f = fopen(p.c_str(), "wb");
+    if (!f) return false;
+    bool ok = d.empty() || fwrite(d.data(), 1, d.size(), f) == d.size();
+    return fclose(f) == 0 && ok;
+}
+#endif
+
+// every folder on the way to `path` (its last part is the file)
+bool make_parents(const std::string &path) {
+    for (size_t i = 1; i < path.size(); i++) {
+        if (path[i] == '/') {
+            std::string d = path.substr(0, i);
+            if (d.size() == 2 && d[1] == ':') continue; // "C:"
+            if (!mk1(d)) return false;
+        }
+    }
+    return true;
+}
+
+void replace_all(std::string &s, const std::string &from, const std::string &to) {
+    if (from.empty()) return;
+    for (size_t p = 0; (p = s.find(from, p)) != std::string::npos; p += to.size()) s.replace(p, from.size(), to);
+}
+
+} // namespace
+
+extern "C" int csn_path_ok(const char *rel) {
+    if (!rel || !*rel) return 0;
+    std::string r = rel;
+    if (r.size() > 200) return 0;
+    for (char c : r) {
+        if (c == '\\' || c == ':' || c == '\0' || (unsigned char)c < 32 || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return 0;
+    }
+    if (r[0] == '/' || r.find("..") != std::string::npos || r.find("//") != std::string::npos) return 0;
+    if (r == "audio.conf" || r == "ui.conf") return 1;
+    if (r.compare(0, 10, "dust/data/") != 0) return 0;
+    int depth = 0;
+    for (char c : r) if (c == '/') depth++;
+    return depth <= 4 && r.back() != '/';
+}
+
+extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *report, size_t report_n) {
+    auto say = [&](const std::string &t) { if (report && report_n) std::snprintf(report, report_n, "%s", t.c_str()); };
+    if (!snapshot || strncmp(snapshot, "VSNAP1\n", 7) != 0 || !home_utf8 || !*home_utf8) {
+        say("no snapshot to restore");
+        return -1;
+    }
+    std::string home = home_utf8;
+    for (auto &c : home) if (c == '\\') c = '/';
+    while (home.size() > 1 && home.back() == '/') home.pop_back();
+    const char *p = snapshot + 7;
+    int written = 0, kept = 0, refused = 0;
+    while (*p) {
+        if (strncmp(p, "@@ ", 3) != 0) break;
+        p += 3;
+        char *e = nullptr;
+        unsigned long len = strtoul(p, &e, 10);
+        if (e == p || *e != ' ') break;
+        p = e + 1;
+        const char *nl = strchr(p, '\n');
+        if (!nl) break;
+        std::string rel(p, (size_t)(nl - p));
+        p = nl + 1;
+        if (strlen(p) < len) break; // cut short
+        std::string data(p, len);
+        p += len;
+        if (*p == '\n') p++;
+        if (!csn_path_ok(rel.c_str())) {
+            refused++;
+            continue;
+        }
+        std::string full = home + "/" + rel;
+        if (exists(full)) {
+            kept++;
+            continue;
+        }
+        replace_all(data, "@HOME@", home);
+        if (make_parents(full) && write_all(full, data)) written++;
+        else refused++;
+    }
+    say("settings snapshot: " + std::to_string(written) + " file(s) restored, " + std::to_string(kept) + " already in the folder (kept as they are)" + (refused ? ", " + std::to_string(refused) + " refused" : ""));
+    return written;
+}

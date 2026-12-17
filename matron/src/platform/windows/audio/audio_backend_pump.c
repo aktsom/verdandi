@@ -53,6 +53,7 @@ int vcomp_is_companion(void) { return is_companion; }
 const char *vcomp_shm_name(void) { return shm_name; }
 unsigned vcomp_rate(void) { return c_rate; }
 unsigned vcomp_instance(void) { return c_instance; }
+unsigned vcomp_id(void) { return (unsigned)c_id; }
 unsigned vcomp_port_base(void) { return c_port_base; }
 
 /* ---- host state: written by the pump, read by the clock (a seqlock) ---- */
@@ -132,6 +133,18 @@ int vcomp_dev_wanted(char *buf, size_t n) {
     if (!mapped || !cipc_load(&C.sh->want_dev_set)) return 0;
     snprintf(buf, n, "%s", C.sh->want_dev);
     return 1;
+}
+/* P2c: the project's snapshot of this instance's settings. Asked for in vcomp_engine_prepare(), before the audio backend opens the shared memory: it is opened here (the plug-in made it before it started this program) */
+const char *vcomp_snap_wanted(void) {
+    if (!is_companion) return NULL;
+    if (!mapped) {
+        if (cipc_guest_open(&C, shm_name, 5000) != 0) return NULL;
+        mapped = 1;
+    }
+    return cipc_load(&C.sh->want_snap_set) ? C.sh->want_snap : NULL;
+}
+void vcomp_snap_put(const char *text) {
+    if (mapped && text && strlen(text) < CIPC_SNAP) cipc_text_put(&C.sh->have_snap_seq, C.sh->have_snap, CIPC_SNAP, text);
 }
 void vcomp_dev_set_choice(const char *text) {
     if (mapped) cipc_text_put(&C.sh->have_dev_seq, C.sh->have_dev, CIPC_DEVTEXT, text);

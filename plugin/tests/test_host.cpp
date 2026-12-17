@@ -411,6 +411,65 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         setEnvVar("STUB_CRASH_ONCE_FILE", nullptr);
         std::remove(once.c_str());
     }
+    // 3b. (P2c) norns asks for a restart (SYSTEM > RESTART: exit code 42) six times in a row: every time the companion is started again, none of them is counted as a crash, the window never says "Output is silent"
+    {
+        std::string f42 = g_logPath + ".exit42";
+        std::remove(f42.c_str());
+        setEnvVar("STUB_EXIT42_FILE", f42.c_str());
+        setEnvVar("STUB_EXIT42_N", "6");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        runFor(D, 16.0, false);
+        CHECK(logCountSince(m, "norns asked for a restart (SYSTEM > RESTART): starting it again") == 6, "restart x6: six restarts (%d)", logCountSince(m, "norns asked for a restart (SYSTEM > RESTART): starting it again"));
+        CHECK(logCountSince(m, "starting it once more") == 0, "restart x6: none is counted as a crash");
+        CHECK(logCountSince(m, "Output is silent") == 0, "restart x6: the window never says it stopped");
+        CHECK(logCountSince(m, "started ") == 7, "restart x6: seven starts in all (%d)", logCountSince(m, "started "));
+        D.bufs[0].assign(D.bufs[0].size(), 0.f);
+        double pk = runFor(D, 3.0, true);
+        CHECK(pk > 0.1, "restart x6: it plays after the sixth (%g)", pk);
+        shutdown(D);
+        // a crash after a restart still gets its one retry (restarts do not use it up)
+        std::remove(f42.c_str());
+        setEnvVar("STUB_EXIT42_N", "14"); // a loop: more than 10 in 30 s is stopped, and says so
+        m = logMark();
+        Inst L;
+        createInst(mod, host, L, audio, nullptr);
+        prepare(L, kRealtime, 1);
+        CHECK(logHas("asked for a restart more than 10 times in 30 s", 30000), "restart loop: stopped after ten, with the reason");
+        double pl = runFor(L, 1.0, false);
+        CHECK(pl == 0.0, "restart loop: silent while it is stopped");
+        // 3c. (P2c) the device switch of the DAW (setProcessing false, true) starts a companion that stopped: the restarts are used up, the cause is gone
+        setEnvVar("STUB_EXIT42_N", "0");
+        m = logMark();
+        L.proc->setProcessing(false);
+        L.proc->setProcessing(true);
+        CHECK(logHas("the host switched the plug-in on again and the companion is not running: starting it again", 4000), "revive: the plug-in is switched off and on: it starts again");
+        L.bufs[0].assign(L.bufs[0].size(), 0.f);
+        double pr = runFor(L, 6.0, true);
+        CHECK(pr > 0.1, "revive: it plays again (%g)", pr);
+        // and the other way: deactivate and activate
+        setEnvVar("STUB_EXIT42_N", "14");
+        std::remove(f42.c_str());
+        L.proc->setProcessing(false);
+        L.comp->setActive(false);
+        L.comp->setActive(true);
+        L.proc->setProcessing(true);
+        CHECK(logHas("asked for a restart more than 10 times in 30 s", 30000) , "restart loop again for the second recovery test");
+        setEnvVar("STUB_EXIT42_N", "0");
+        L.proc->setProcessing(false);
+        L.comp->setActive(false);
+        L.comp->setActive(true);
+        L.proc->setProcessing(true);
+        L.bufs[0].assign(L.bufs[0].size(), 0.f);
+        double pd = runFor(L, 6.0, true);
+        CHECK(pd > 0.1, "deactivate and activate starts a companion that stopped (%g)", pd);
+        shutdown(L);
+        setEnvVar("STUB_EXIT42_FILE", nullptr);
+        setEnvVar("STUB_EXIT42_N", nullptr);
+        std::remove(f42.c_str());
+    }
     // 5. the sound engine failed (norns is up): never "running", the reason is shown
     {
         setEnvVar("STUB_ENGINE", "fail");
@@ -937,7 +996,8 @@ int main(int argc, char **argv) {
     int32_t testB = 0;
     stateBytes(B, idB, cntB, testB);
     CHECK(testB == 42, "restored test value %d", testB);
-    CHECK(idB == idA, "restored instance id %08x vs %08x", idB, idA);
+    // P2c: A is still alive here, so B is a copy (a duplicated track): it gets an id of its own. The id of a project that is loaded when nobody else has it is kept (see the P2c block)
+    CHECK(idB != idA && idB != 0, "a copy of a live instance gets its own id (%08x, the original %08x)", idB, idA);
     // garbage state is refused and does not crash
     {
         char junk[7] = {1, 2, 3, 4, 5, 6, 7};
@@ -973,6 +1033,75 @@ int main(int argc, char **argv) {
         std::string stE = stateBytes(E, idE, cntE, testE);
         CHECK(stE.size() == stD.size() && stE.find(choice) != std::string::npos, "saved again: the record survives a load and a save");
         shutdown(E);
+    }
+    // ---- P2c: the snapshot of the settings goes into the project and back; a duplicated track gets its own id; a state that comes after the start restarts the companion
+    {
+        const std::string snap = "VSNAP1\n@@ 12 audio.conf\nmonome=m100\n\n@@ 5 ui.conf\nteal\n\n";
+        setEnvVar("STUB_SNAPSHOT", snap.c_str());
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "P2c: create D");
+        CHECK(prepare(D, kRealtime, 1), "P2c: prepare D");
+        CHECK(logHas("settings snapshot of this instance, as the project will keep it: " + std::to_string(snap.size()) + " bytes", 8000), "P2c: the plug-in takes the companion's snapshot");
+        uint32_t idD = 0, cntD = 0;
+        int32_t testD = 0;
+        std::string stD = stateBytes(D, idD, cntD, testD);
+        CHECK(stD.size() == 40 + 8 + snap.size(), "P2c: the state carries the snapshot and nothing else (%zu bytes)", stD.size());
+        CHECK(stD.find(snap) != std::string::npos, "P2c: the snapshot is in the saved state");
+        setEnvVar("STUB_SNAPSHOT", nullptr);
+        // the project is loaded in a new instance while D is alive (a duplicated track): the copy gets an id of its own, with the same settings
+        Inst E;
+        CHECK(createInst(mod, host, E, audio, nullptr), "P2c: create E (the copy)");
+        {
+            MemoryStream ms((void *)stD.data(), (TSize)stD.size());
+            CHECK(E.comp->setState(&ms) == kResultOk, "P2c: setState with the snapshot");
+        }
+        CHECK(logHas("is used by another instance of this host (a duplicated track)", 3000), "P2c: the copy is told its id is taken");
+        CHECK(prepare(E, kRealtime, 1), "P2c: prepare E");
+        CHECK(logHas("Snapshot: stub got " + std::to_string(snap.size()) + " bytes: VSNAP1", 8000), "P2c: the companion of the copy gets the snapshot at its start");
+        uint32_t idE = 0, cntE = 0;
+        int32_t testE = 0;
+        std::string stE = stateBytes(E, idE, cntE, testE);
+        CHECK(idE != idD && idE != 0, "P2c: the copy has its own id (%08x, the original %08x)", idE, idD);
+        CHECK(stE.size() == stD.size() && stE.find(snap) != std::string::npos, "P2c: the copy keeps the settings of the project");
+        shutdown(E);
+        shutdown(D);
+        // the same id is free again after D ended: the project loaded later keeps it
+        Inst F;
+        CHECK(createInst(mod, host, F, audio, nullptr), "P2c: create F");
+        {
+            MemoryStream ms((void *)stD.data(), (TSize)stD.size());
+            CHECK(F.comp->setState(&ms) == kResultOk, "P2c: setState again");
+        }
+        uint32_t idF = 0, cntF = 0;
+        int32_t testF = 0;
+        stateBytes(F, idF, cntF, testF);
+        CHECK(idF == idD, "P2c: an id that nobody uses is kept (%08x)", idF);
+        shutdown(F);
+        // a host that gives the state AFTER it has activated the plug-in: the companion has started with nothing and starts again with the project's state
+        Inst G;
+        CHECK(createInst(mod, host, G, audio, nullptr), "P2c: create G");
+        CHECK(prepare(G, kRealtime, 1), "P2c: prepare G (no state yet)");
+        runFor(G, 1.0, false);
+        size_t m = logMark();
+        {
+            MemoryStream ms((void *)stD.data(), (TSize)stD.size());
+            CHECK(G.comp->setState(&ms) == kResultOk, "P2c: the state comes after the start");
+        }
+        CHECK(logHas("the host gave the project's state after the companion had started", 3000), "P2c: late state: the log says the companion starts again");
+        CHECK(logHas("Snapshot: stub got " + std::to_string(snap.size()) + " bytes: VSNAP1", 8000), "P2c: late state: the new companion gets the snapshot");
+        G.bufs[0].assign(G.bufs[0].size(), 0.f);
+        double pg = runFor(G, 5.0, true);
+        CHECK(pg > 0.1, "P2c: late state: it plays after the restart (%g)", pg);
+        CHECK(logCountSince(m, "started ") == 1, "P2c: late state: exactly one new start (%d)", logCountSince(m, "started "));
+        // the same state again (the host loads it twice): no new restart
+        m = logMark();
+        {
+            MemoryStream ms((void *)stD.data(), (TSize)stD.size());
+            G.comp->setState(&ms);
+        }
+        runFor(G, 1.0, true);
+        CHECK(logCountSince(m, "the host gave the project's state after") == 0, "P2c: the same state twice: no second restart");
+        shutdown(G);
     }
     // ---- two instances at once, independent
     Inst C;

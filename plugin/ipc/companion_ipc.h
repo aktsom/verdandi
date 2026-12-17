@@ -33,13 +33,14 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 5u
+#define CIPC_VERSION 6u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
 #define CIPC_MAX_BLOCK 8192u
 #define CIPC_TEXT 160
 #define CIPC_DEVTEXT 640 /* P2b: the device record and the window lines about real grids and arcs */
+#define CIPC_SNAP 196608 /* P2c: the snapshot of an instance's settings (text, at most this many bytes with its end) */
 
 /* the companion's state, as it tells it */
 enum { CIPC_ST_NONE = 0, CIPC_ST_STARTING = 1, CIPC_ST_READY = 2, CIPC_ST_RUNNING = 3, CIPC_ST_FAILED = 4, CIPC_ST_STOPPED = 5 };
@@ -110,9 +111,14 @@ typedef struct {
     volatile uint64_t have_dev_seq, comp_dev_text_seq;
     char have_dev[CIPC_DEVTEXT];
     char comp_dev_text[CIPC_DEVTEXT];
+    /* P2c (version 6): the snapshot of this instance's settings (companion -> plug-in; the plug-in keeps it in the project) */
+    volatile uint64_t have_snap_seq;
+    char have_snap[CIPC_SNAP];
     /* ---- written by the plug-in */
     volatile uint64_t want_dev_set;      /* P2b: 1 once want_dev holds the project's record of this instance's real devices (an empty record "v1" is a record: no real device) */
     char want_dev[CIPC_DEVTEXT];         /* plug-in -> companion: the project's record, written before the companion starts */
+    volatile uint64_t want_snap_set;     /* P2c: 1 once want_snap holds the project's snapshot (an empty text is a snapshot: nothing to restore) */
+    char want_snap[CIPC_SNAP];           /* plug-in -> companion: the project's snapshot, written before the companion starts */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */

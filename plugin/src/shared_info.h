@@ -59,10 +59,13 @@ struct SharedInfo {
     mutable std::mutex devMx;
     std::string devRecord;       // "" = the project had none and the companion has told none yet
     std::string devText;
+    std::string snapshot;        // P2c: the newest snapshot of this instance's settings (from the companion, or the project's at load)
     std::string getDevRecord() const { std::lock_guard<std::mutex> g(devMx); return devRecord; }
     void setDevRecord(const std::string &t) { std::lock_guard<std::mutex> g(devMx); devRecord = t; }
     std::string getDevText() const { std::lock_guard<std::mutex> g(devMx); return devText; }
     void setDevText(const std::string &t) { std::lock_guard<std::mutex> g(devMx); devText = t; }
+    std::string getSnapshot() const { std::lock_guard<std::mutex> g(devMx); return snapshot; }
+    void setSnapshot(const std::string &t) { std::lock_guard<std::mutex> g(devMx); snapshot = t; }
     std::atomic<uint64_t> midiDropStarting{0}, midiDropOffline{0}; // P2a: what "MIDI dropped" is made of
     std::atomic<uint64_t> compDelivered{0}, compNoDev{0}, compTicks{0}, compStarts{0}, compStops{0}, compSpps{0}, compClockNoDev{0};
     std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so
@@ -117,6 +120,15 @@ inline int64_t registryAdd(const std::shared_ptr<SharedInfo> &p) {
     int64_t t = next++;
     registryMap()[t] = p;
     return t;
+}
+// P2c: is this instance id already used by another live instance of this process? (a duplicated track copies the id; each instance has its own settings folder, named by the id)
+inline bool registryIdTaken(uint32_t id, const SharedInfo *except) {
+    std::lock_guard<std::mutex> lk(registryMutex());
+    for (auto &kv : registryMap()) {
+        auto p = kv.second.lock();
+        if (p && p.get() != except && p->instanceId.load() == id) return true;
+    }
+    return false;
 }
 inline std::shared_ptr<SharedInfo> registryFind(int64_t t) {
     std::lock_guard<std::mutex> lk(registryMutex());

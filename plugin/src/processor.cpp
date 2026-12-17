@@ -30,6 +30,8 @@ std::atomic<uint32_t> gInstanceCounter{0};
 constexpr uint32_t kStateMagic = 0x31544356; // "VCT1"
 constexpr int32 kStateVersion = 2;       // 2 (P1): version 1 plus chunk records (tag, length, bytes); version 1 still loads
 constexpr uint32_t kChunkScript = 0x53445256; // "VRDS": Verdandi's own state (script path, params, psets): empty in P1, the place for it later
+constexpr uint32_t kChunkSnap = 0x50445256;   // "VRDP": P2c, the snapshot of this instance's settings (text; a build that does not know it skips it)
+constexpr uint32_t kMaxSnap = 196000;
 constexpr uint32_t kMaxChunk = 1u << 24;
 
 uint32_t randomId() {
@@ -195,6 +197,11 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
     return AudioEffect::setActive(state);
 }
 
+tresult PLUGIN_API CompanionProcessor::setProcessing(TBool state) {
+    if (state && info_->active.load()) link_->revive(); // P2c: Live's device switch (off, on) comes here, not to setActive
+    return AudioEffect::setProcessing(state);
+}
+
 tresult PLUGIN_API CompanionProcessor::activateBus(MediaType type, BusDirection dir, int32 index, TBool state) {
     if (type == kAudio && dir == kOutput && index >= 0 && index < kBusCount) {
         uint32_t bit = 1u << index;
@@ -276,6 +283,15 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
         s.writeInt32u((uint32_t)rec.size());
         if (!rec.empty()) s.writeRaw(rec.data(), (int32)rec.size());
     }
+    {   // P2c: the snapshot of the settings (script, params, mods, system settings, grid slots, audio settings): nothing else of the folder, no audio, tape or samples
+        std::string snap = info_->getSnapshot();
+        if (snap.size() > kMaxSnap) snap.clear();
+        if (!snap.empty()) {
+            s.writeInt32u(kChunkSnap);
+            s.writeInt32u((uint32_t)snap.size());
+            s.writeRaw(snap.data(), (int32)snap.size());
+        }
+    }
     char b[160];
     std::snprintf(b, sizeof b, "state SAVED by the host (save number %u): test value %d, gain %.1f dB, tones %s", n, (int)info_->testValue.load(), info_->gainDb.load(), info_->tonesOn.load() ? "on" : "off");
     logText(&tag_, b);
@@ -297,6 +313,9 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
         logText(&tag_, "state RESTORE failed: the state is cut short (ignored)");
         return kResultFalse;
     }
+    const std::string oldRec = info_->getDevRecord(), oldSnap = info_->getSnapshot();
+    const uint32_t oldId = info_->instanceId.load();
+    std::string newRec = oldRec, newSnap = oldSnap;
     // chunks of a version 2 state: read what is known, skip the rest (a state written by a newer build must not fail)
     if (version >= 2) {
         uint32 tag = 0, len = 0;
@@ -305,7 +324,13 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
             if (tag == kChunkScript && len > 0 && len <= 4096) { // P2b: the record of the real grids and arcs
                 std::string rec(len, '\0');
                 if (s.readRaw(&rec[0], (int32)len) != (int32)len) break;
-                info_->setDevRecord(rec);
+                newRec = rec;
+                continue;
+            }
+            if (tag == kChunkSnap && len > 0 && len <= kMaxSnap) { // P2c
+                std::string sn(len, '\0');
+                if (s.readRaw(&sn[0], (int32)len) != (int32)len) break;
+                newSnap = sn;
                 continue;
             }
             if (len && !s.skip((TSize)len)) break;
@@ -321,10 +346,22 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     info_->gainDb.store(gain);
     info_->tonesOn.store(tones != 0);
     if (id) {
+        // P2c: a duplicated track copies the id; each instance has its own settings folder, named by its id: the copy gets an id of its own (and fills its folder from the copied snapshot)
+        if (registryIdTaken(id, info_.get())) {
+            uint32_t nid = randomId();
+            while (registryIdTaken(nid, info_.get()) || nid == id) nid = randomId() + 1;
+            char b2[160];
+            std::snprintf(b2, sizeof b2, "state: the id %08x is used by another instance of this host (a duplicated track): this instance gets the id %08x", id, nid);
+            logText(&tag_, b2);
+            id = nid;
+        }
         info_->instanceId.store(id);
         tag_.id.store(id);
     }
+    info_->setDevRecord(newRec);
+    info_->setSnapshot(newSnap);
     info_->saveCount.store(count);
+    if (link_ && link_->started() && (newRec != oldRec || newSnap != oldSnap || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
     char b[200];
     std::snprintf(b, sizeof b, "state RESTORED from the host (it had been saved %u times): test value %d, gain %.1f dB, tones %s, this instance is %08x", count, (int)test, gain, tones ? "on" : "off", id);
     logText(&tag_, b);

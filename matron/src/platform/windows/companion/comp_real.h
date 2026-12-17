@@ -28,6 +28,8 @@ typedef struct creal_registry {
     int (*peek)(void *user, const char *key, char *holder, size_t holder_n);
     void (*release)(void *user, const char *key);
     void *user;
+    /* P2c: the LEDs of the device at this port go off (a slot was cleared: the grid keeps no picture). May be NULL. Not called when a device is unplugged */
+    void (*leds_off)(const char *port);
 } creal_registry;
 
 typedef struct creal_manager creal_manager;

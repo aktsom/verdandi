@@ -882,6 +882,38 @@ extern "C" int dev_list_test_wedge(const char *path) {
 }
 #endif
 
+// P2c: one grid or arc (by its path): LEDs off, waiting at most timeout_ms. 1 = done, 0 = not in the list or no answer in time. The plug-in's norns lets a grid go this way when its slot is cleared
+int dev_list_monome_off_path(const char *path, int timeout_ms) {
+    struct monome_off_job *job = NULL;
+    pthread_mutex_lock(&lock);
+    struct dev_node *dn = dev_lookup_path(path, NULL);
+    if (dn != NULL && dn->d != NULL && dn->d->base.type == DEV_TYPE_MONOME && dn->d->monome.m != NULL) {
+        job = (struct monome_off_job *)calloc(1, sizeof *job);
+        if (job != NULL) {
+            pthread_t th;
+            job->md = &dn->d->monome;
+            if (pthread_create(&th, NULL, monome_off_thread, job) == 0) {
+                pthread_detach(th);
+            } else {
+                free(job);
+                job = NULL;
+            }
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    if (job == NULL) {
+        return 0;
+    }
+    for (int ms = 0; ms < timeout_ms; ms += 5) {
+        if (job->done) {
+            return 1;
+        }
+        struct timespec nap = {0, 5 * 1000000L};
+        nanosleep(&nap, NULL);
+    }
+    return job->done ? 1 : 0;
+}
+
 void dev_list_monome_all_off(int timeout_ms) {
     // first: from now on no script and no mod can light anything again (a metro that keeps drawing would undo the "all off" a moment later)
     dev_monome_freeze();

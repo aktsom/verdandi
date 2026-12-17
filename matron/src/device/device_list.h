@@ -18,6 +18,7 @@ extern void dev_list_remove(device_t type, const char *node);
 // every grid and arc gets all LEDs off (level maps of zero: the same bytes a script clear writes), each device on a thread of its own, waiting at most timeout_ms for all of them (a stalled port does not hold norns
 // back: libmonome gives up on a write after a second). for the ways norns ends: quit, a signal, a crash (docs/port/KNOWN-ISSUES.md 30). takes no lock: it must work from a signal-safe worker and from a crashed process
 extern void dev_list_monome_all_off(int timeout_ms);
+extern int dev_list_monome_off_path(const char *path, int timeout_ms);
 // is this monome device (a pointer a script holds) still in the list? a removed device is freed: a call through a stale pointer writes into freed memory
 extern bool dev_list_has_monome(struct dev_monome *md);
 // the MIDI devices of ALSA rawmidi nodes (/dev/snd/midiC<n>D<m>) in the list: those whose read thread found the device gone, or whose node is not there any more, are removed (the removal reaches Lua before anything is added

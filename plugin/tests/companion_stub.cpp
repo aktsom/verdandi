@@ -4,6 +4,8 @@
 // test switches (environment): STUB_START_MS (delay before ready, default 200), STUB_NEVER_READY=1, STUB_FAIL_TEXT=<text> (state failed), STUB_CRASH_AFTER=<blocks> (exit 3),
 // STUB_CRASH_ONCE_FILE=<file> (crash on the first run only: the file is made), STUB_HANG_AFTER=<blocks> (stops answering), STUB_SINE_HZ (default 440),
 // STUB_DEV_CHOICE=<text> (P2b: the choice of real grids and arcs this instance tells the plug-in to keep in the project; the window text always says what the project handed over),
+// P2c: STUB_SNAPSHOT=<text> (the snapshot of settings this instance tells the plug-in to keep; the window text says what the project handed over), STUB_EXIT42_FILE=<file> + STUB_EXIT42_N=<n> (the first n runs
+// end with exit code 42 after a moment, as SYSTEM > RESTART does: the file counts the runs),
 // STUB_ENGINE=up|fail|never (the sound engine: up after STUB_ENGINE_MS (default 300) / failed with STUB_ENGINE_TEXT / starting for ever; default up)
 #include <chrono>
 #include <cmath>
@@ -86,12 +88,23 @@ int main(int argc, char **argv) {
     {   // P2b: say what the project handed over (the plug-in logs the window's lines), and the choice to keep
         std::string one = cipc_load(&s->want_dev_set) ? s->want_dev : "(nothing handed over)";
         for (auto &ch : one) if (ch == '\n') ch = ';';
-        std::string tx = "Real grid: stub got " + one + "\nReal arc: none\n";
+        std::string sn = cipc_load(&s->want_snap_set) ? s->want_snap : "(nothing handed over)";
+        std::string tx = "Real grid: stub got " + one + "\nReal arc: none\nSnapshot: stub got " + std::to_string(sn.size()) + " bytes: " + sn.substr(0, 60) + "\n";
+        if (const char *snp = std::getenv("STUB_SNAPSHOT")) cipc_text_put(&s->have_snap_seq, s->have_snap, CIPC_SNAP, snp);
         cipc_text_put(&s->comp_dev_text_seq, s->comp_dev_text, CIPC_DEVTEXT, tx.c_str());
         if (const char *choice = std::getenv("STUB_DEV_CHOICE")) cipc_text_put(&s->have_dev_seq, s->have_dev, CIPC_DEVTEXT, choice);
     }
     cipc_set_text(&c, "stub: ready");
     cipc_store(&s->comp_state, CIPC_ST_READY);
+    if (const char *ef = std::getenv("STUB_EXIT42_FILE")) { // P2c: norns asks for a restart (exit code 42) for the first n runs
+        int runs = 0;
+        if (FILE *f = std::fopen(ef, "rb")) { if (std::fscanf(f, "%d", &runs) != 1) runs = 0; std::fclose(f); }
+        if (FILE *f = std::fopen(ef, "wb")) { std::fprintf(f, "%d", runs + 1); std::fclose(f); }
+        if (runs < std::atoi(envs("STUB_EXIT42_N", "0"))) {
+            cipc_sleep_ms(300);
+            return 42;
+        }
+    }
     cipc_set_engine_text(&c, "stub: the sound engine is starting");
     cipc_store(&s->comp_engine, CIPC_EN_STARTING);
     const std::string engineMode = envs("STUB_ENGINE", "up");

@@ -4,6 +4,7 @@
 #include <atomic>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "../ipc/companion_ipc.h"
 #include "launch.h"
@@ -26,6 +27,11 @@ class CompanionLink {
     // host main thread, at setActive(true) when the host's process mode is OFFLINE (a freeze or an export): the plug-in sends nothing to the companion then, so a companion that is kept is simply held,
     // however long the render takes, and no companion is started for it. The next real-time start finds it again.
     void offlineHold(uint32_t rate, uint32_t maxBlock);
+    // host main thread, at setProcessing(true): a companion that ended or failed (it is not kept for a deactivated plug-in) is started again; false when there was nothing to do
+    bool revive();
+    // host main thread, when the host gives the state AFTER the companion was started and it is not what the companion started with: the companion begins again with the right state
+    bool restartForState();
+    bool started() const { return th_.joinable() && active_.load(std::memory_order_acquire); }
 
     bool running() const { return running_.load(std::memory_order_acquire); }
     uint32_t epoch() const { return epoch_.load(std::memory_order_acquire); }
@@ -43,6 +49,7 @@ class CompanionLink {
     void logTrouble(double secs);
     void logMidiSummary(double secs);
     void logDevices(double secs);
+    void publishSnapshot(); // P2c: the snapshot of the settings, from the companion
     void publishDevices(); // P2b: the choice (project record) and the window lines about real grids and arcs, from the companion
 
     SharedInfo *info_;
@@ -61,6 +68,9 @@ class CompanionLink {
     // what the supervisor remembers to say why something happened (fix round 3)
     uint64_t lastUnder_ = 0, lastDrop_ = 0, hbSeen_ = 0, sumMidi_[8] = {0};
     int64_t lastTroubleMs_ = 0, hbAtMs_ = 0, lastSummaryMs_ = 0, lastDevMs_ = 0;
+    uint64_t snapSeq_ = 0;
+    int64_t spawnedAtMs_ = 0;
+    std::vector<int64_t> exit42At_; // P2c: when norns asked for a restart (exit code 42), to stop a loop
     uint64_t devRecSeq_ = 0, devTextSeq_ = 0; // P2b: the sequence numbers of the last device texts taken
     uint64_t devSeen_[7] = {0}; // P2a: the device numbers of the last log line
 };
