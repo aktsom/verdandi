@@ -1094,6 +1094,40 @@ static pane_t keys_pane = {};
 //--- PIN: "always on top" for every Verdandi window (the KEYS button's place on Windows and, since M25, on Linux; docs/port/phase-m16.md). starts off at every start, never saved
 static pin_state_t pin = {0};
 
+#ifdef VERDANDI_COMPANION
+// P2d: the plug-in keeps the PIN in the project (the standalone's rule "starts off, never saved" is not touched: this is only in the companion). The companion's start writes <home>/project-window.txt from the
+// project's snapshot ("pin=1"); it is read once, when the first window is set up. The state now goes to the snapshot through _norns.window_pin_get (lua/core/companion_snapshot.lua)
+static void pin_load_project(void) {
+    static bool done = false;
+    if (done) {
+        return;
+    }
+    done = true;
+    const char *home = getenv("HOME");
+    if (home == NULL) {
+        return;
+    }
+    std::string path = std::string(home) + "/project-window.txt";
+    FILE *f = fopen(path.c_str(), "rb");
+    if (f == NULL) {
+        return;
+    }
+    char line[64] = "";
+    size_t n = fread(line, 1, sizeof line - 1, f);
+    line[n] = 0;
+    fclose(f);
+    if (strncmp(line, "pin=1", 5) == 0) {
+        pin.on = 1;
+        skin.keys_open = 1; // the button is lit
+        fprintf(stderr, "window: always on top (PIN) is on, as the project had it\n");
+    }
+}
+int sdl_bridge_pin_get(void) {
+    pin_load_project();
+    return pin_get(&pin);
+}
+#endif
+
 // can this desktop keep a window on top at all? SDL asks the window manager (X11: _NET_WM_STATE_ABOVE); a Wayland client has no such request. Windows always can
 static bool pin_possible(void) {
 #ifdef NORNS_WINDOWS
@@ -1105,6 +1139,9 @@ static bool pin_possible(void) {
 }
 
 static void pin_set_window(SDL_Window *w) {
+#ifdef VERDANDI_COMPANION
+    pin_load_project();
+#endif
     if (w != NULL && pin_possible()) {
         SDL_SetWindowAlwaysOnTop(w, pin_for_new_window(&pin) ? SDL_TRUE : SDL_FALSE);
     }

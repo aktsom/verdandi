@@ -68,6 +68,11 @@ bool make_parents(const std::string &path) {
 
 } // namespace
 
+// P2d: the two entries that are the project's own state and not a setting of the folder (the saved params of the running script, the window's PIN)
+extern "C" int csn_is_project_entry(const char *rel) {
+    return rel && (strcmp(rel, "project-params.txt") == 0 || strcmp(rel, "project-window.txt") == 0);
+}
+
 extern "C" int csn_path_ok(const char *rel) {
     if (!rel || !*rel) return 0;
     std::string r = rel;
@@ -77,6 +82,7 @@ extern "C" int csn_path_ok(const char *rel) {
     }
     if (r[0] == '/' || r.find("..") != std::string::npos || r.find("//") != std::string::npos) return 0;
     if (r == "audio.conf" || r == "ui.conf") return 1;
+    if (csn_is_project_entry(rel)) return 1;
     if (r.compare(0, 10, "dust/data/") != 0) return 0;
     int depth = 0;
     for (char c : r) if (c == '/') depth++;
@@ -93,7 +99,7 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
     for (auto &c : home) if (c == '\\') c = '/';
     while (home.size() > 1 && home.back() == '/') home.pop_back();
     const char *p = snapshot + 7;
-    int written = 0, kept = 0, refused = 0;
+    int written = 0, kept = 0, refused = 0, project = 0;
     while (*p) {
         if (strncmp(p, "@@ ", 3) != 0) break;
         p += 3;
@@ -114,6 +120,11 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
             continue;
         }
         std::string full = home + "/" + rel;
+        if (csn_is_project_entry(rel.c_str())) { // P2d: always written, a file of an earlier start is not newer than the project (it is taken away when norns has read it)
+            if (make_parents(full) && write_all(full, data)) project++;
+            else refused++;
+            continue;
+        }
         if (exists(full)) {
             kept++;
             continue;
@@ -121,6 +132,6 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
         if (make_parents(full) && write_all(full, data)) written++;
         else refused++;
     }
-    say("settings snapshot: " + std::to_string(written) + " file(s) restored, " + std::to_string(kept) + " already in the folder (kept as they are)" + (refused ? ", " + std::to_string(refused) + " refused" : ""));
+    say("settings snapshot: " + std::to_string(written) + " file(s) restored, " + std::to_string(kept) + " already in the folder (kept as they are)" + (project ? ", " + std::to_string(project) + " project entr" + (project == 1 ? "y" : "ies") + " (saved params, window)" : "") + (refused ? ", " + std::to_string(refused) + " refused" : ""));
     return written;
 }

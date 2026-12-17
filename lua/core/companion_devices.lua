@@ -129,7 +129,11 @@ function M.mark(name)
   if not (_norns and _norns.companion_dev_note) or is_virtual(name) then return nil end
   local note = _norns.companion_dev_note(name)
   if type(note) ~= "string" or note == "" then return nil end
-  if note:find("^in use by") then return "(" .. note .. ")" end
+  -- short enough for the norns screen (P2d): "(in use by 1)", not "(in use by instance 1 (process 4711))" that the screen cuts off at "(in use by instance 1 (pr"
+  if note:find("^in use by") then
+    local n = note:match("^in use by instance (%d+)")
+    return n and ("(in use by " .. n .. ")") or "(in use by another)"
+  end
   if note:find("^another program") then return "(held by another program)" end
   if note:find("^not plugged in") then return "(not plugged in)" end
   if note:find("did not answer") then return "(does not answer)" end

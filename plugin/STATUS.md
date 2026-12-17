@@ -66,5 +66,10 @@ Item 2 (grid slots "none" after reopen): not proved from the logs (they are not 
 Tests here: snapshot (Lua 19, C++ 22), device manager (53), plug-in with stand-in companion (487: six restarts in a row, a loop, device switch, deactivate/activate, snapshot, duplicated id, late state). CI on the real companion: `persist` (save, reopen, move to a fresh folder) and `restarts` (five restarts, two crashes, two recoveries).
 NOT testable here and not proved: Ableton, real grids and arcs, the owner's own mods, a project from 110a136.
 
+## P2d (after the owner's test of c1cab8f in Ableton: settings folders, restart, slots, LEDs, duplicate all proved; params and the pset not applied after a reopen)
+Built: the saved params of the running script travel in the snapshot and are applied after the script's start-up (D-P2D-1); one sample library for every instance, tape in each instance's own folder (D-P2D-2); the window PIN is kept in the project (D-P2D-3); the held-grid mark on the norns screen is "(in use by 1)" (D-P2D-4). Design notes only (no code): `docs/design-next.md` section E. Decisions recorded: Q11 per-project snapshot, Q13 = D-P2D-2, Q14 never clean up, Q15 held grids stay hidden.
+Tests here: snapshot Lua 58 checks, C++ 27, device marks, standalone Lua suite 150. CI on the real companion: `p2d-chain.ps1` params (awake and mlre at pinned commits; control without the apply; reopen; move) and folders (two instances, standalone's audio folder, an old folder kept, PIN).
+NOT testable here and not proved: Ableton, real grids, the owner's own scripts, mlre's session files on a fresh computer.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

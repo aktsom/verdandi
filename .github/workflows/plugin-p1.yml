@@ -290,6 +290,21 @@ jobs:
         timeout-minutes: 45
         shell: pwsh
         run: plugin/ci/state-chain.ps1 -Mode restarts -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2h - PARAMS (P2d): awake at a pinned commit: params, a pset saved and loaded, edits after the load, the project reopened and moved: the same values (and a control without the apply that shows the problem)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: plugin/ci/p2d-chain.ps1 -Mode params -Which awake -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2i - PARAMS (P2d): mlre at a pinned commit (the script the owner uses), the same"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: plugin/ci/p2d-chain.ps1 -Mode params -Which mlre -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2j - FOLDERS (P2d): one sample library for every instance (the plug-in's shared folder, or the standalone's), tape in each instance's own folder, an old folder kept"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        shell: pwsh
+        run: plugin/ci/p2d-chain.ps1 -Mode folders -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

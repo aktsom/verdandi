@@ -82,7 +82,12 @@ check(#list == 1 and list[1] == "monome m0000256", "an open device is not offere
 
 -- marks
 note = "in use by instance 2 (process 4711)"
-check(cd.mark("monome 128 m1000128") == "(in use by instance 2 (process 4711))", "mark: in use by another instance")
+check(cd.mark("monome 128 m1000128") == "(in use by 2)", "mark: in use by another instance (short: the norns screen cut the long text off)")
+note = "in use by instance 12 (process 4711)"
+check(cd.mark("monome 128 m1000128") == "(in use by 12)", "mark: two digits")
+note = "in use by another program"
+check(cd.mark("monome 128 m1000128") == "(in use by another)" or cd.mark("monome 128 m1000128") == "(held by another program)", "mark: other text stays short")
+note = "in use by instance 2 (process 4711)"
 note = "another program has this port open (the standalone?)"
 check(cd.mark("x m1") == "(held by another program)", "mark: another program")
 note = "not plugged in (kept for this instance)"

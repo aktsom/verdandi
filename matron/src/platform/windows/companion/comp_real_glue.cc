@@ -23,7 +23,7 @@ extern "C" void vgrid_win_conf(const char *key, char *buf, size_t n);
 
 static creal_manager *M;
 
-// P2c: the snapshot of the settings is made by Lua (lua/core/companion_snapshot.lua) when this tick comes: a metro event with the id 97 (norns' own metros are 1..36) every 3 s. A thread of the script cannot be used: metros and clocks of a script end with it.
+// P2c: the snapshot of the settings is made by Lua (lua/core/companion_snapshot.lua) when this tick comes: a metro event with the id 97 (norns' own metros are 1..36) every 1 s (P2d: the saved params wait for the script with this tick; the snapshot is made on every third). A thread of the script cannot be used: metros and clocks of a script end with it.
 static std::thread tick_th;
 static std::atomic<bool> tick_stop{false};
 static void tick_start() {
@@ -34,7 +34,7 @@ static void tick_start() {
         while (!tick_stop.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             waited += 100;
-            if (waited >= 3000 && !tick_stop.load()) {
+            if (waited >= 1000 && !tick_stop.load()) {
                 waited = 0;
                 union event_data *ev = event_data_new(EVENT_METRO);
                 ev->metro.id = 97;

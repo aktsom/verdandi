@@ -224,6 +224,7 @@ Script.init = function()
   params.name = norns.state.shortname
   init()
   hook.script_post_init()
+  if norns.companion_script_ready then norns.companion_script_ready() end -- the plug-in's norns only (P2d): the script's own start-up is done
   _norns.screen_save()
 end
 

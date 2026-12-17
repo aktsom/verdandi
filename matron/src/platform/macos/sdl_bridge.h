@@ -120,6 +120,9 @@ extern int sdl_bridge_grid_test(int what, int c, int r, int value);
 #ifdef NORNS_LINUX_DESKTOP
 // CI only, any thread: log what SDL (and Windows) say about the always-on-top state of every window (0 unless VERDANDI_TEST_HOOKS=1)
 extern int sdl_bridge_pin_report(int token);
+#ifdef VERDANDI_COMPANION
+extern int sdl_bridge_pin_get(void); // P2d: the window's PIN (the plug-in keeps it in the project)
+#endif
 // CI only, any thread (M28): put the main window in a state the PIN press must notice: 1 minimize, 2 hide, 3 show and restore, 4 cover it with a window of our own, 5 take the cover away (0 unless VERDANDI_TEST_HOOKS=1)
 extern int sdl_bridge_window_test(int op);
 #endif

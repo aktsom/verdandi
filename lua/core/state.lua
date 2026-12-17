@@ -92,6 +92,10 @@ state.resume = function()
 
   -- only resume the script if we shut down cleanly. The plug-in's norns (P2c) loads the script that was loaded also when the last run did not end with SLEEP or RESTART: closing a project, or a DAW that
   -- ends, is not a shutdown that norns is told about, and a saved project must come back as it was. (A sequencer that was running does not resume unless the script saves that itself.)
+  -- the plug-in's norns (P2d): the project's saved params wait for the script's start-up (they are applied when it is done); ParamSet.read is noted from here on
+  local csnap = _norns.companion_snapshot_put and require('core/companion_snapshot') or nil
+  if csnap then csnap.install(); csnap.begin_restore() end
+
   if (state.clean_shutdown or os.getenv("VERDANDI_COMPANION_ACTIVE")) and state.script ~= '' then
     -- resume last file
     local f = io.open(state.script, "r")
@@ -102,6 +106,7 @@ state.resume = function()
     else
       norns.script.clear()
       norns.scripterror("NO SCRIPT")
+      if csnap then csnap.abandon("the script is not there") end
     end
     -- reset clean_shutdown flag and save state so that
     -- if the script causes a crash we don't restart into it
@@ -110,6 +115,7 @@ state.resume = function()
   else
     norns.script.clear()
     norns.scripterror("NO SCRIPT")
+    if csnap then csnap.abandon("no script is resumed") end
   end
 
   -- the plug-in's norns (P2c): the snapshot of this instance's settings goes to the plug-in, which keeps it in the project

@@ -59,6 +59,16 @@ int main(int argc, char **argv) {
     n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
     CHECK(n == 1 && exists(home + "/dust/data/awake/awake-01.pset"), "a file that is missing is written back");
 
+    // P2d: the project's own entries are always written, even over a file that is there, and only at the top of the home
+    CHECK(csn_path_ok("project-params.txt") && csn_path_ok("project-window.txt") && !csn_path_ok("project-other.txt") && !csn_path_ok("dust/project-params.txt") && !csn_path_ok("project-params.txt/x"), "the two project entries are fine, nothing else with that name");
+    put(home + "/project-params.txt", "old\n");
+    std::string psnap = "VSNAP1\n" + entry("project-params.txt", "@script x\n") + entry("project-window.txt", "pin=1\n") + entry("audio.conf", "monome_serial=other\n");
+    n = csn_restore(psnap.c_str(), home.c_str(), rep, sizeof rep);
+    printf("%s\n", rep);
+    CHECK(slurp(home + "/project-params.txt") == "@script x\n" && slurp(home + "/project-window.txt") == "pin=1\n", "the project entries are written over what was there");
+    CHECK(slurp(home + "/audio.conf") == "monome_serial=newer\n", "audio.conf (a setting of the folder) is still kept");
+    CHECK(std::string(rep).find("2 project entries") != std::string::npos, "the report names them");
+
     // a text that is cut short: what is whole is written, nothing crashes
     std::string cut = snap.substr(0, snap.size() - 20);
     std::string home2 = dir + "/cut/home";
@@ -74,6 +84,7 @@ int main(int argc, char **argv) {
         n = csn_restore(text.c_str(), home3.c_str(), rep, sizeof rep);
         printf("%s\n", rep);
         CHECK(n >= 6, "the Lua snapshot restores its files");
+        CHECK(slurp(home3 + "/project-params.txt").find("@script ") == 0 && slurp(home3 + "/project-params.txt").find("\"tempo\"") != std::string::npos, "the saved params of the running script are back (project-params.txt)");
         const char *same[] = {"dust/data/system.mods", "dust/data/system.display", "audio.conf", "ui.conf", "dust/data/awake/awake-01.pset", "dust/data/awake/pset-last.txt"};
         for (const char *r : same) CHECK(slurp(home3 + "/" + r) == slurp(src + "/" + r), r);
         std::string st = slurp(home3 + "/dust/data/system.state");

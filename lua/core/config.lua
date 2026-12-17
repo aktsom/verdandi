@@ -29,6 +29,8 @@ _path.dust = home..'/dust/'
 _path.code = _path.dust..'code/'
 _path.audio = _path.dust..'audio/'
 _path.tape = _path.audio..'tape/'
+-- the plug-in's norns (P2d): the samples (dust/audio) are shared by every instance, the tape recordings are the instance's own (dust/tape inside its own folder), so two instances never record into one folder
+if os.getenv('VERDANDI_COMPANION_ACTIVE') then _path.tape = _path.dust..'tape/' end
 _path.data = _path.dust..'data/'
 _path.favorites = _path.data..'system.favorites'
 _path.enabled_mods = _path.data..'system.mods'

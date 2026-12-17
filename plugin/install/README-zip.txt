@@ -97,3 +97,16 @@ SAVED PROJECTS, RESTART (build of P2c)
   the scripts or mods themselves). If the folder is missing (another computer, a restore from a backup) it is filled from the snapshot at the start; a file that is there is never overwritten.
   The script that was loaded is loaded again when the project opens. A sequencer that was running does not resume unless the script saves that itself.
   SYSTEM > RESTART restarts norns inside the plug-in every time (a short silence). If Verdandi has stopped, turn the device off and on, or deactivate and activate the plug-in: it starts again.
+
+PARAMETERS AFTER A REOPEN, SAMPLES AND TAPE, PIN (build of P2d)
+  Parameters: the project also keeps the values of the running script's parameters, which pset was loaded, and the last pset. When the project opens and the script has finished its own start-up, they are applied the
+  way a pset load applies them (the script's own pset code runs, then every value that differs is set, so parameter actions run). Edits you made after loading a pset come back too.
+  How the plug-in decides the start-up is done: the script's init has returned, at least 2 seconds have passed and the values stopped changing (one check per second); at the latest 10 seconds after init.
+  A script that sets its own defaults later than that would overwrite them. Files that a script's pset code needs besides the .pset (for example mlre's sessions\NN\*.wav) are not in the project: they stay in the
+  instance's folder, and on another computer the script says they are missing. After SYSTEM > RESTART norns starts with no script and nothing is applied.
+  Samples: every instance sees ONE sample library: your standalone's dust\audio if it exists, otherwise %USERPROFILE%\Verdandi\companion\shared\audio. Put samples there once and every instance has them.
+  Tape: each instance records into its own folder, id-<id>\home\dust\tape, so two instances never record into one folder; the TAPE page of an instance lists its own recordings.
+  Nothing of yours is moved or deleted: a link that an earlier build made keeps leading where it led (earlier tape recordings are in that folder's tape folder), and an instance folder that has its own real
+  audio folder with files keeps it (the log says so). The program never cleans up folders.
+  PIN (always on top) of the norns window is saved in the project and set again when the project opens.
+  On the norns screen a grid that another instance holds is marked "(in use by 1)".

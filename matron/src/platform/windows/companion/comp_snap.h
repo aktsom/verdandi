@@ -11,6 +11,9 @@ extern "C" {
 #endif
 /* home_utf8: the instance home (the folder norns calls HOME), UTF-8, any slashes. returns the number of files written (>= 0), or -1 when the text is not a snapshot. report: one line of words (may be NULL) */
 int csn_restore(const char *snapshot, const char *home_utf8, char *report, size_t report_n);
+/* P2d: the two entries that are the project's own state, not a setting of the folder: project-params.txt (the saved params of the running script) and project-window.txt (the window's PIN). They sit in the instance
+ * home itself and are ALWAYS written (norns reads and deletes the first one when it resumes the script; the window reads the second one when it opens) */
+int csn_is_project_entry(const char *rel);
 /* is this relative path one a snapshot may hold (and so one csn_restore may write)? */
 int csn_path_ok(const char *rel);
 #ifdef __cplusplus

@@ -217,6 +217,7 @@ static int _companion_note(lua_State *l);
 static int _companion_dev_wanted(lua_State *l);
 static int _companion_dev_choice(lua_State *l);
 static int _companion_snapshot_put(lua_State *l);
+static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
 static int _companion_dev_note(lua_State *l);
@@ -795,6 +796,7 @@ void w_init(void) {
     lua_register_norns("companion_dev_wanted", &_companion_dev_wanted);       // P2b: real grids and arcs of this plug-in instance (lua/core/companion_devices.lua); only in the companion
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
     lua_register_norns("companion_snapshot_put", &_companion_snapshot_put); // P2c: the snapshot of the settings, for the plug-in to keep in the project
+    lua_register_norns("window_pin_get", &_window_pin_get);                 // P2d: the window's PIN, for the same snapshot
     lua_register_norns("companion_dev_slots", &_companion_dev_slots);
     lua_register_norns("companion_dev_candidates", &_companion_dev_candidates);
     lua_register_norns("companion_dev_note", &_companion_dev_note);
@@ -1873,6 +1875,12 @@ int _companion_dev_choice(lua_State *l) {
 int _companion_snapshot_put(lua_State *l) {
     vcomp_snap_put(luaL_checkstring(l, 1));
     return 0;
+}
+/*** the window's PIN (always on top), true or false: the plug-in keeps it in the project
+ * @function window_pin_get */
+int _window_pin_get(lua_State *l) {
+    lua_pushboolean(l, sdl_bridge_pin_get() != 0);
+    return 1;
 }
 /*** the names of the four slots of a kind ("grid" or "arc"), separated by newlines: the real devices these name are the ones this instance opens
  * @function companion_dev_slots */

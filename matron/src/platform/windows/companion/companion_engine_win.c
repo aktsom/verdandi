@@ -548,9 +548,24 @@ int vcomp_engine_prepare(void) {
     link_folder(a, b);
     seed_scripts(b);
     ensure_test_script(b);
-    join(a, MAX_PATH * 2, standalone_dust, L"audio");
-    join(b, MAX_PATH * 2, inst, L"audio");
-    link_folder(a, b);
+    {   /* P2d (Q13): ONE sample library for every instance: the standalone's dust\audio when it has one (as before), else the plug-in's shared folder companion\shared\audio (next to shared\extensions). Nothing is moved or
+         * deleted: an instance folder that already has a real, non-empty dust\audio (an earlier build, no standalone then) keeps it as its own library and says so in the log */
+        wchar_t lib[MAX_PATH * 2];
+        join(a, MAX_PATH * 2, standalone_dust, L"audio");
+        join(b, MAX_PATH * 2, inst, L"audio");
+        if (exists(a)) wcsncpy(lib, a, MAX_PATH * 2);
+        else {
+            join(lib, MAX_PATH * 2, standalone_home, L"companion\\shared\\audio");
+            make_dirs(lib);
+        }
+        lib[MAX_PATH * 2 - 1] = 0;
+        link_folder(lib, b);
+        if (exists(b) && !is_link(b) && dir_has_entries(b)) say("samples: this instance's dust\\audio is a real folder with files in it (from an earlier build): kept as it is, it is this instance's own library (the shared one is %ls)", lib);
+        else say("samples: dust\\audio of this instance leads to the shared library %ls (%s)", lib, exists(a) ? "the standalone's folder" : "the plug-in's shared folder");
+        join(b, MAX_PATH * 2, inst, L"tape"); /* tape recordings are the instance's own (lua/core/config.lua: _path.tape): two instances never record into one folder */
+        make_dirs(b);
+        say("tape: this instance records into %ls", b);
+    }
     join(b, MAX_PATH * 2, inst, L"data"); /* the data of scripts (their saved parameters) is the companion's own: it never writes into the standalone's */
     make_dirs(b);
     {   /* the SuperCollider extensions: seeded from extensions-seed into ONE shared folder per user, linked into this instance's home (see the comment above seed_packs) */

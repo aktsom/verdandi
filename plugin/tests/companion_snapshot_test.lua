@@ -58,7 +58,9 @@ check(snap.publish() == true and #puts == 2 and puts[2]:find("mod one\n\n", 1, t
 snap.start()
 put(home .. "/ui.conf", "theme=blue\n")
 _norns.metro(98, 1)
-check(#puts >= 3 and puts[#puts]:find("theme=blue", 1, true) ~= nil, "the tick (metro id 98) sends the change")
+check(#puts == 2 or puts[#puts]:find("theme=blue", 1, true) == nil, "one tick (1 s) does not make a snapshot yet: it is every third tick")
+_norns.metro(98, 1); _norns.metro(98, 1)
+check(#puts >= 3 and puts[#puts]:find("theme=blue", 1, true) ~= nil, "the third tick (metro id 98) sends the change")
 _norns.metro(5, 1)
 check(puts.orig == 1, "other metros reach norns' own handler")
 
@@ -71,6 +73,174 @@ check(#snap.skipped > 0, "what did not fit is named")
 -- no script: no script data, and nothing fails
 norns.state.name = ""
 check(snap.collect() ~= nil, "no script loaded: the system files alone")
+
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+-- P2d: the saved params of the running script, and how they are applied after a reopen
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+os.execute("rm -f '" .. dir .. "'/dust/data/awake/awake-[0-9][0-9].pset; true"); put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n")
+local now = 1000
+util = {time = function() return now end, file_exists = function(p) local f = io.open(p, "rb"); if f then f:close(); return true end return false end}
+local function slurp(p) local f = io.open(p, "rb"); if not f then return nil end local d = f:read("*a"); f:close(); return d end
+local PS = {tTRIGGER = 6, tSEPARATOR = 7, tTEXT = 8, tBINARY = 5}
+PS.__index = PS
+local reads = {}
+function PS.read(self, filename, silent) -- (the real one parses the file and runs params' actions; this one records the call and sets what a pset 1 holds)
+  local n = filename
+  if n == nil then n = norns.state.pset_last end
+  reads[#reads + 1] = n
+  if self.on_read then self.on_read(n) end
+end
+package.loaded["core/paramset"] = PS
+local function mkparams(sets)
+  local ps = setmetatable({params = {}, lookup = {}, tTRIGGER = 6, tSEPARATOR = 7, tTEXT = 8, tBINARY = 5}, PS)
+  local function add(id, t, v, save, extra)
+    local pr = {id = id, t = t, value = v, save = save ~= false, behavior = extra}
+    pr.get = function(self) return self.value end
+    pr.set = function(self, x) self.value = x; sets[#sets + 1] = id .. "=" .. tostring(x) end
+    ps.params[#ps.params + 1] = pr
+    if id then ps.lookup[id] = #ps.params end
+  end
+  add("tempo", 1, 120)
+  add("level", 1, -7.0)
+  add("mode", 2, 1)
+  add("name", 8, "hello")
+  add("go", 6, 0)                 -- a trigger: never saved
+  add(nil, 7, 0)                  -- a separator: no id
+  add("hidden", 1, 5, false)      -- save = false
+  add("bin", 5, 0, true, "toggle")
+  add("inf", 1, -math.huge)
+  return ps
+end
+
+-- 1. the text
+local sets = {}
+params = mkparams(sets)
+norns.state = {name = "awake", script = "/home/we/dust/code/awake/awake.lua", shortname = "awake", data = home .. "/dust/data/awake/", pset_last = 1}
+snap.pset_read = {script = norns.state.script, n = 1}
+params.params[1].value, params.params[2].value = 140, -3.5
+local pt = snap.params_text()
+check(pt:find("@script /home/we/dust/code/awake/awake.lua\n", 1, true) == 1, "params text: starts with the script")
+check(pt:find("@pset_read 1\n", 1, true) ~= nil and pt:find("@pset_last 1\n", 1, true) ~= nil, "params text: the pset read and the last one")
+check(pt:find('"tempo": 140\n', 1, true) ~= nil and pt:find('"level": -3.5\n', 1, true) ~= nil and pt:find('"name": hello\n', 1, true) ~= nil, "params text: the values")
+check(pt:find('"go"', 1, true) == nil and pt:find("hidden", 1, true) == nil, "params text: no trigger, no param with save = false")
+check(pt:find('"inf": -inf\n', 1, true) ~= nil, "params text: -inf is written like a pset writes it")
+snap.pset_read = {script = "/other.lua", n = 3}
+check(snap.params_text():find("@pset_read \n", 1, true) ~= nil, "params text: a pset read by another script does not count")
+snap.pset_read = {script = norns.state.script, n = 1}
+local saved_text = snap.params_text()
+norns.state.script = ""
+check(snap.params_text() == nil, "no script: no params text")
+norns.state.script = "/home/we/dust/code/awake/awake.lua"
+
+-- 2. the window's PIN
+check(snap.window_text() == nil, "no window question in this norns: no entry")
+_norns.window_pin_get = function() return false end
+check(snap.window_text() == "pin=0\n", "pin off")
+_norns.window_pin_get = function() return true end
+check(snap.window_text() == "pin=1\n", "pin on")
+
+-- 3. both are in the snapshot, first (they are not the ones that get left out)
+local c = snap.collect()
+local first = c:match("^VSNAP1\n@@ %d+ ([^\n]+)\n")
+check(first == "project-params.txt", "the params entry comes first: " .. tostring(first))
+check(c:find("@@ %d+ project%-window.txt\n") ~= nil, "the window entry is in")
+
+-- 4. a new run: the companion wrote the saved text; resume reads it and takes the file away
+put(home .. "/project-params.txt", saved_text)
+sets = {}
+params = mkparams(sets) -- the script starts with its defaults
+reads = {}
+snap.pset_read = nil
+norns.state.pset_last = 1
+check(snap.begin_restore() == true and snap.pending ~= nil, "begin_restore: the saved params wait")
+check(slurp(home .. "/project-params.txt") == nil, "the file is taken away at once (a later restart never applies it)")
+check(#snap.pending.values == 6, "6 values (" .. #snap.pending.values .. ")")
+local hold = snap.collect()
+check(hold:find('"tempo": 140', 1, true) ~= nil, "while they wait, the snapshot keeps the SAVED values, not the defaults")
+snap.step(); now = now + 5; snap.step()
+check(#sets == 0, "before the script's init is done nothing is applied")
+
+-- 5. the script's init is done: apply when quiet for a check and 2 s
+snap.script_ready()
+now = now + 1; snap.step()
+check(#sets == 0 and snap.pending ~= nil, "1 s after init: too early")
+now = now + 1.5; snap.step() -- 2.5 s after init, the values are the same as at the check one second before: apply
+check(snap.pending == nil, "applied: 2.5 s after init, the values quiet")
+check(#reads == 1 and reads[1] == 1, "the pset the project had read is read the way the menu does (params:read(1))")
+local sj = table.concat(sets, ",")
+check(sj:find("tempo=140", 1, true) and sj:find("level=-3.5", 1, true), "the changed values were set: " .. sj)
+check(not sj:find("name=", 1, true) and not sj:find("mode=", 1, true), "values that were as saved are not set again")
+check(params.params[1].value == 140 and params.params[2].value == -3.5, "the values are what they were")
+check(norns.state.pset_last == 1, "the last pset is 1")
+check(slurp(home .. "/dust/data/awake/pset-last.txt") ~= nil, "pset-last.txt is there")
+
+-- 6. a script that sets its defaults late: the apply waits until the values are quiet
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil
+snap.begin_restore(); snap.script_ready()
+now = now + 2.5; snap.step()                  -- remembers
+params.params[1].value = 99                    -- the script's late default
+now = now + 1; snap.step()                     -- changed since the check before: waits
+check(snap.pending ~= nil, "a value that moved since the last check: wait")
+now = now + 1; snap.step()
+check(snap.pending == nil and params.params[1].value == 140, "quiet again: applied, over the late default")
+-- never longer than 10 s
+params = mkparams(sets); sets = {}
+put(home .. "/project-params.txt", saved_text)
+snap.begin_restore(); snap.script_ready()
+local k = 0
+for i = 1, 9 do now = now + 1; params.params[1].value = 200 + i; snap.step(); if snap.pending == nil then k = i end end
+check(k == 0, "values that never rest: still waiting at 9 s")
+now = now + 1.5; snap.step()
+check(snap.pending == nil and params.params[1].value == 140, "10 s after init: applied whatever")
+
+-- 7. the script read the same pset itself during its start-up: not read a second time
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil
+snap.installed = false -- (the test's own ParamSet stands in for norns')
+snap.install()
+snap.begin_restore()
+params:read() -- the script's own params:default() (through the wrapper that notes it)
+check(snap.pset_read and snap.pset_read.n == 1 and snap.pset_read.script == norns.state.script, "ParamSet.read is noted: the number and the script")
+check(#reads == 1, "the original read ran")
+snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+check(snap.pending == nil and #reads == 1, "applied; the pset was not read a second time (" .. #reads .. " reads)")
+params:read(2)
+check(snap.pset_read.n == 2, "a read of another number is noted (the menu's LOAD)")
+
+-- 8. another script: nothing is applied, and the snapshot is live again
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", saved_text)
+snap.begin_restore()
+norns.state.script = "/home/we/dust/code/other/other.lua"
+snap.step()
+check(snap.pending == nil and #sets == 0, "another script is loaded: the saved params are dropped, nothing set")
+norns.state.script = "/home/we/dust/code/awake/awake.lua"
+
+-- 9. the pset is not in this folder (a fresh computer): the values are still applied, nothing fails
+os.execute("rm -f '" .. home .. "/dust/data/awake/awake-01.pset'")
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil
+snap.begin_restore(); snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+check(snap.pending == nil and #reads == 0 and params.params[1].value == 140, "no pset file: no read, the values are applied")
+
+-- 10. a failing pset callback does not stop the values
+put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n")
+params = mkparams(sets); sets = {}; reads = {}
+params.on_read = function() error("callback broke") end
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil
+snap.begin_restore(); snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+check(snap.pending == nil and params.params[1].value == 140, "a pset callback that fails: the values are applied all the same")
+
+-- 11. nothing saved / garbage: nothing waits
+check(snap.begin_restore() == false and snap.pending == nil, "no file: nothing waits")
+put(home .. "/project-params.txt", "garbage\n")
+check(snap.begin_restore() == false and snap.pending == nil and slurp(home .. "/project-params.txt") == nil, "an unknown file is ignored and removed")
+
 if arg[2] then norns.state.name = "awake"; os.execute("rm -f '" .. dir .. "'/dust/data/awake/awake-[0-9][0-9].pset; true"); put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n"); put(arg[2], snap.collect()) end
 print(string.format("companion_snapshot_test: %d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)
