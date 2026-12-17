@@ -25,6 +25,12 @@ constexpr int kBeatStallSeconds = 6;    // the companion's heartbeat stops this 
 constexpr int kMaxHoldMinutes = 180;       // an offline render holds the companion for this long at most
 constexpr int kMaxRestarts = 1;         // one automatic restart after a crash, then the window says why and waits
 
+std::string hex8(uint32_t v) {
+    char b[16];
+    std::snprintf(b, sizeof b, "%08x", v);
+    return b;
+}
+
 uint32_t pidNow() {
 #ifdef _WIN32
     return (uint32_t)GetCurrentProcessId();
@@ -237,6 +243,10 @@ bool CompanionLink::spawn(std::string &err) {
         char sb[200];
         std::snprintf(sb, sizeof sb, "settings snapshot handed to the companion: %u bytes (this instance's settings folder is id-%08x)", (unsigned)snap.size(), info_->instanceId.load());
         log(sb);
+        std::string one = info_->getDevRecord();
+        if (one.empty()) one = "v1";
+        for (auto &c : one) if (c == '\n') c = ';';
+        log("the project's record of real grids and arcs, handed to the companion: " + one);
     }
     spawnedAtMs_ = nowMs();
     if (!launchProgram(exe_, args, proc_, err)) return false;
@@ -540,7 +550,7 @@ void CompanionLink::loop() {
                     info_->linkSeconds.store((uint32_t)((double)cipc_load(&s->comp_engine_ms) / 1000.0 + 0.5));
                     setState(kLinkRunning, b);
                 } else if (want == kLinkEngineFailed) {
-                    setState(kLinkEngineFailed, "norns is up, but the sound engine failed: " + (etext.empty() ? std::string("(no reason given; see sclang.log)") : etext) + "  No sound. Logs: %USERPROFILE%\\Verdandi\\companion\\instance-" + std::to_string(info_->instanceNo.load()) + "\\logs");
+                    setState(kLinkEngineFailed, "norns is up, but the sound engine failed: " + (etext.empty() ? std::string("(no reason given; see sclang.log)") : etext) + "  No sound. Logs: %USERPROFILE%\\Verdandi\\companion\\id-" + hex8(info_->instanceId.load()) + "\\logs");
                 } else {
                     std::snprintf(b, sizeof b, "norns is up (after %.1f s), the sound engine is starting ...", normsUpAt);
                     setState(kLinkEngineStarting, std::string(b) + (etext.empty() ? "" : "  " + etext));

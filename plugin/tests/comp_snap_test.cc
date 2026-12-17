@@ -35,9 +35,9 @@ int main(int argc, char **argv) {
     CHECK(!csn_path_ok("../x") && !csn_path_ok("dust/data/../../x") && !csn_path_ok("/etc/passwd") && !csn_path_ok("C:/x") && !csn_path_ok("dust\\data\\x") && !csn_path_ok("dust/code/x.lua") && !csn_path_ok("norns.exe") && !csn_path_ok("dust/data/") && !csn_path_ok(""),
           "nothing outside the settings can be written: no .., no absolute path, no drive, no backslash, no scripts, no program files");
 
-    // a fresh folder: everything is written, the home path is put back, a bad entry is refused
+    // a fresh folder: everything is written, a bad entry is refused
     std::string snap = "VSNAP1\n";
-    snap += entry("dust/data/system.state", "norns.state.script = '@HOME@/dust/code/awake/awake.lua'\n");
+    snap += entry("dust/data/system.state", "norns.state.script = '/home/we/dust/code/awake/awake.lua'\n");
     snap += entry("dust/data/awake/awake-01.pset", "tempo 120\n");
     snap += entry("audio.conf", "monome_serial=m1\n");
     snap += entry("../evil.txt", "no\n");
@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
     int n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
     printf("%s\n", rep);
     CHECK(n == 3, "three files written, two refused");
-    CHECK(slurp(home + "/dust/data/system.state") == "norns.state.script = '" + home + "/dust/code/awake/awake.lua'\n", "@HOME@ is this computer's home folder now");
+    CHECK(slurp(home + "/dust/data/system.state") == "norns.state.script = '/home/we/dust/code/awake/awake.lua'\n", "the text is kept as it is (the virtual /home/we is the same on every computer)");
     CHECK(slurp(home + "/dust/data/awake/awake-01.pset") == "tempo 120\n", "the script's pset is back (its folder is made)");
     CHECK(!exists(dir + "/id-f8b73f07/evil.txt") && !exists(dir + "/evil.txt") && !exists(home + "/dust/code/x/x.lua"), "the refused entries were not written");
 
@@ -77,7 +77,7 @@ int main(int argc, char **argv) {
         const char *same[] = {"dust/data/system.mods", "dust/data/system.display", "audio.conf", "ui.conf", "dust/data/awake/awake-01.pset", "dust/data/awake/pset-last.txt"};
         for (const char *r : same) CHECK(slurp(home3 + "/" + r) == slurp(src + "/" + r), r);
         std::string st = slurp(home3 + "/dust/data/system.state");
-        CHECK(st.find("script = '" + home3 + "/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script is in this folder now");
+        CHECK(st.find("script = '/home/we/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script path is back");
         CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");
     }
     printf("comp_snap_test: %d checks, %d failed\n", checks, fails);

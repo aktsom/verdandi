@@ -6,7 +6,7 @@ local dir = arg[1] or "/tmp/p2c-snap"
 os.execute("rm -rf '" .. dir .. "' && mkdir -p '" .. dir .. "/dust/data/awake' '" .. dir .. "/dust/data/other'")
 local function put(path, text) local f = assert(io.open(path, "wb")); f:write(text); f:close() end
 local home = dir
-put(home .. "/dust/data/system.state", "norns.state.script = '" .. home .. "/dust/code/awake/awake.lua'\nnorns.state.name = 'awake'\nnorns.state.mix.output = -12\n")
+put(home .. "/dust/data/system.state", "norns.state.script = '/home/we/dust/code/awake/awake.lua'\nnorns.state.name = 'awake'\nnorns.state.mix.output = -12\n")
 put(home .. "/dust/data/system.mods", "mod one\nmod two\n")
 put(home .. "/dust/data/system.display", "gamma 4\n")
 put(home .. "/audio.conf", "monome_serial=m1000123\n")
@@ -45,7 +45,7 @@ check(t:find("dust/data/awake/awake%-01.pset", 1) ~= nil and t:find("dust/data/a
 check(t:find("other-01.pset", 1, true) == nil, "another script's data is not in")
 check(t:find("big.wav.dat", 1, true) == nil, "no other file of the script's folder")
 check(t:find("system.kbd_layout", 1, true) == nil, "a file with a NUL byte is left out")
-check(t:find(home, 1, true) == nil and t:find("@HOME@/dust/code/awake/awake.lua", 1, true) ~= nil, "the home folder is written as @HOME@")
+check(t:find("/dust/code/awake/awake.lua", 1, true) ~= nil, "the text of system.state is kept as it is")
 check(#t < 2000, "small: " .. #t .. " bytes")
 
 -- publish: once per change

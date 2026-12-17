@@ -608,6 +608,18 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
     }
 }
 
+// P2c: the settings folder of an instance is named by its id. A CI run that wants to know the folder gives the instance an id before it is activated (VERDANDI_P2C_ID=<8 hex>)
+static void chooseId(Inst &D) {
+    const char *idh = std::getenv("VERDANDI_P2C_ID");
+    if (!idh || !D.comp) return;
+    MemoryStream ms0;
+    D.comp->getState(&ms0);
+    std::string st(ms0.getData(), (size_t)ms0.getSize());
+    uint32_t id = (uint32_t)std::strtoul(idh, nullptr, 16);
+    if (st.size() >= 28) std::memcpy(&st[24], &id, 4);
+    MemoryStream ms((void *)st.data(), (TSize)st.size());
+    CHECK(D.comp->setState(&ms) == kResultOk, "setState with the chosen id");
+}
 // stage P1, "full" mode: the REAL companion (norns-companion.exe with sclang and scsynth from the runtime folder) behind the plug-in, driven like a DAW in real time for a while.
 // usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> full <seconds> . It checks the start at activation, the ready message, that blocks flow, the stop, and writes what it saw.
 #ifdef _WIN32
@@ -621,6 +633,7 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     Inst D;
     CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
     if (!D.comp) return 1;
+    chooseId(D);
     // P2b (CI mode "devices"): a project that already has a record of real grids and arcs (VERDANDI_P2B_RECORD, '|' for a new line) is loaded BEFORE the plug-in is activated, as a DAW does
     if (const char *rec = std::getenv("VERDANDI_P2B_RECORD")) {
         MemoryStream ms0;
@@ -772,6 +785,132 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
 }
 
 
+// stage P2c, "p2c" mode: the REAL companion behind the plug-in, driven like a project that is saved, closed, reopened, and like SYSTEM > RESTART.
+//   companion_test_host <module> <aux> <auxch> <log> <runtime dir> p2c session <seconds> <state in or -> <state out or -> : one Ableton session. The state of the project is loaded BEFORE the plug-in is activated (as a DAW does),
+//       the instance runs <seconds> in real time, then the state is saved to the file and the instance is deleted. VERDANDI_P2C_ID=<8 hex> gives a new project an id of its own (so that the test knows the folder).
+//   companion_test_host ... p2c restarts : the script restarts norns five times with SYSTEM > RESTART (exit code 42), then the companion crashes twice (the plug-in stops), then it is recovered by the device switch
+//       (setProcessing off, on), crashes again, and is recovered by deactivate / activate.
+static bool fileBytes(const char *path, std::string &out) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return false;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    out = ss.str();
+    return true;
+}
+static void sleepMs(int ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+static int runP2c(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, int argc, char **argv) {
+#ifdef _WIN32
+    timeBeginPeriod(1);
+#endif
+    const std::string sub = argv[7];
+    Inst D;
+    CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
+    if (!D.comp) return 1;
+    if (sub == "session") {
+        const int seconds = argc > 8 ? std::atoi(argv[8]) : 60;
+        const std::string inFile = argc > 9 ? argv[9] : "-", outFile = argc > 10 ? argv[10] : "-";
+        std::string st;
+        if (inFile != "-" && fileBytes(inFile.c_str(), st)) std::printf("the project's state is loaded from %s (%zu bytes)\n", inFile.c_str(), st.size());
+        else {
+            MemoryStream ms0;
+            D.comp->getState(&ms0);
+            st.assign(ms0.getData(), (size_t)ms0.getSize());
+        }
+        if (const char *idh = std::getenv("VERDANDI_P2C_ID")) { // a new project with an id the test chose
+            uint32_t id = (uint32_t)std::strtoul(idh, nullptr, 16);
+            if (st.size() >= 28 && inFile == "-") std::memcpy(&st[24], &id, 4);
+        }
+        MemoryStream ms((void *)st.data(), (TSize)st.size());
+        CHECK(D.comp->setState(&ms) == kResultOk, "setState (before the plug-in is activated)");
+        CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
+        D.ctx = ProcessContext{};
+        D.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
+        D.ctx.tempo = 100.0;
+        D.ctx.timeSigNumerator = 4;
+        D.ctx.timeSigDenominator = 4;
+        D.ctx.sampleRate = kSR;
+        runFor(D, (double)seconds, false);
+        CHECK(logHas("Verdandi is running", 1000), "the plug-in said Verdandi is running");
+        if (outFile != "-") {
+            uint32_t id = 0, cnt = 0;
+            int32_t t = 0;
+            std::string out = stateBytes(D, id, cnt, t);
+            std::ofstream f(outFile, std::ios::binary);
+            f.write(out.data(), (std::streamsize)out.size());
+            std::printf("the project's state is saved to %s (%zu bytes, instance id %08x)\n", outFile.c_str(), out.size(), id);
+        }
+        shutdown(D);
+        std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+        return g_fail ? 1 : 0;
+    }
+    // ---- restarts
+    setEnvVar("VERDANDI_COMPANION_KEEP_SECONDS", "3");
+    setEnvVar("VERDANDI_P2C_PHASE", "restart");
+    setEnvVar("VERDANDI_P2C_RESTARTS", "5");
+    D.ctx = ProcessContext{};
+    D.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
+    D.ctx.tempo = 100.0;
+    D.ctx.timeSigNumerator = 4;
+    D.ctx.timeSigDenominator = 4;
+    D.ctx.sampleRate = kSR;
+    auto waitFor = [&](size_t pos, const std::string &needle, int count, int timeoutSec, bool feed) {
+        for (int t = 0; t < timeoutSec * 10; t++) {
+            if (logCountSince(pos, needle) >= count) return true;
+            if (feed) runFor(D, 0.1, false);
+            else sleepMs(100);
+        }
+        return logCountSince(pos, needle) >= count;
+    };
+    const std::string kAsked = "norns asked for a restart (SYSTEM > RESTART): starting it again";
+    chooseId(D);
+    size_t m0 = logMark();
+    CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
+    CHECK(waitFor(m0, "Verdandi is running", 1, 240, true), "restarts: running the first time");
+    CHECK(waitFor(m0, kAsked, 5, 420, true), "restarts: norns restarted itself five times in a row (%d)", logCountSince(m0, kAsked));
+    CHECK(waitFor(m0, "Verdandi is running", 6, 240, true), "restarts: running again after the fifth restart (%d)", logCountSince(m0, "Verdandi is running"));
+    CHECK(logCountSince(m0, "Output is silent") == 0, "restarts: the plug-in never said that Verdandi stopped");
+    CHECK(logCountSince(m0, "starting it once more") == 0, "restarts: none of them was counted as a crash");
+    CHECK(logCountSince(m0, "started ") == 6, "restarts: six starts in all (%d)", logCountSince(m0, "started "));
+    runFor(D, 5.0, false);
+    // two crashes: the plug-in stops and says so
+    setEnvVar("VERDANDI_P2C_PHASE", "crash");
+    D.proc->setProcessing(false);
+    D.comp->setActive(false);
+    sleepMs(5000);
+    size_t m1 = logMark();
+    D.comp->setActive(true);
+    D.proc->setProcessing(true);
+    CHECK(waitFor(m1, "Output is silent", 1, 360, true), "crash: the plug-in stopped after the retry, and says so");
+    // the device switch (off, on) starts it again
+    setEnvVar("VERDANDI_P2C_PHASE", "ok");
+    size_t m2 = logMark();
+    D.proc->setProcessing(false);
+    D.proc->setProcessing(true);
+    CHECK(waitFor(m2, "the companion is not running: starting it again", 1, 10, false), "recover 1: the device switch (off, on) starts it again");
+    CHECK(waitFor(m2, "Verdandi is running", 1, 240, true), "recover 1: Verdandi is running again");
+    // stopped once more, and deactivate / activate starts it again
+    setEnvVar("VERDANDI_P2C_PHASE", "crash");
+    D.proc->setProcessing(false);
+    D.comp->setActive(false);
+    sleepMs(5000);
+    size_t m3 = logMark();
+    D.comp->setActive(true);
+    D.proc->setProcessing(true);
+    CHECK(waitFor(m3, "Output is silent", 1, 360, true), "crash again: the plug-in stopped");
+    setEnvVar("VERDANDI_P2C_PHASE", "ok");
+    size_t m4 = logMark();
+    D.proc->setProcessing(false);
+    D.comp->setActive(false);
+    D.comp->setActive(true);
+    D.proc->setProcessing(true);
+    CHECK(waitFor(m4, "Verdandi is running", 1, 240, true), "recover 2: deactivate and activate starts it again and it runs");
+    runFor(D, 5.0, false);
+    shutdown(D);
+    std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 // stage P1 fix round 2, "full-fail" mode: the real companion on a PC whose SuperCollider extensions are missing (VERDANDI_COMPANION_NO_SEED, and a script class that needs MiPlaits): the plug-in must say "the sound engine
 // failed" with the NAME of the missing class within VERDANDI_P1_FAIL_WITHIN seconds (default 60), not after 150 s, and never "running".
 // usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> full-fail <seconds>
@@ -782,6 +921,7 @@ static int runFullFail(const VST3::Hosting::Module::Ptr &mod, HostApplication &h
     Inst D;
     CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
     if (!D.comp) return 1;
+    chooseId(D);
     CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
     D.ctx = ProcessContext{};
     D.ctx.state = ProcessContext::kPlaying | ProcessContext::kTempoValid | ProcessContext::kProjectTimeMusicValid | ProcessContext::kTimeSigValid;
@@ -878,6 +1018,10 @@ int main(int argc, char **argv) {
     if (argc > 7 && std::string(argv[6]) == "full-fail") {
         int rc = runFullFail(mod, host, audio, std::atoi(argv[7]));
         std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+        return rc;
+    }
+    if (argc > 7 && std::string(argv[6]) == "p2c") {
+        int rc = runP2c(mod, host, audio, argc, argv);
         return rc;
     }
     if (argc > 7 && std::string(argv[6]) == "full") {

@@ -6,7 +6,8 @@
 --   dust/data/system.display, system.favorites, system.kbd_layout, system.pset
 --   dust/data/<script>/*.pset and pset-last.txt  (the loaded script's saved parameters)
 --   audio.conf and ui.conf of the instance home
--- Format (the same as plugin comp_snap.h): "VSNAP1\n" then "@@ <length> <relative path>\n<bytes>\n" for every file. The home folder's path inside the text is written @HOME@.
+-- Format (the same as comp_snap.h): "VSNAP1\n" then "@@ <length> <relative path>\n<bytes>\n" for every file. The text of the files is kept as it is: norns writes the virtual path /home/we in them (virtual_home.lua), which
+-- is the same on every computer.
 -- @module companion_snapshot
 
 local M = {}
@@ -61,14 +62,11 @@ end
 
 --- the text of the snapshot now (nil when there is nothing to keep)
 function M.collect()
-  local h = home()
   local parts, size, n = {"VSNAP1\n"}, 7, 0
   M.skipped = {}
   for _, f in ipairs(M.files()) do
     local data = read_all(f[2])
     if data and not data:find("\0", 1, true) then
-      if h ~= "" then local pat = h:gsub("%p", "%%%0")
-      data = data:gsub(pat, "@HOME@") end
       local piece = "@@ " .. #data .. " " .. f[1] .. "\n" .. data .. "\n"
       if size + #piece <= LIMIT then
         parts[#parts + 1] = piece

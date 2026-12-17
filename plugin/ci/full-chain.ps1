@@ -62,13 +62,14 @@ if ($Mode -eq 'populated') {
     $companionBase = Join-Path $env:RUNNER_TEMP ("fresh-home-" + $Mode)
     Remove-Item -Recurse -Force $companionBase -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $companionBase | Out-Null
-    $env:VERDANDI_HOME = $companionBase   # the companion makes its home below this (companion\instance-1\home), the standalone's folders do not exist
+    $env:VERDANDI_HOME = $companionBase   # the companion makes its home below this (companion\id-00c0ffee\home), the standalone's folders do not exist
     Write-Host "fresh profile: VERDANDI_HOME = $companionBase (empty), no standalone has run on this machine"
 }
 
 $env:VERDANDI_COMPANION_DIR = $runtime
 $env:VERDANDI_COMPANION_HEADLESS = '1'
-$cHome = Join-Path $companionBase 'companion\instance-1'
+$env:VERDANDI_P2C_ID = '00c0ffee'   # P2c: the settings folder of an instance is named by its id: the test host gives this instance one, so the test knows the folder
+$cHome = Join-Path $companionBase 'companion\id-00c0ffee'
 Remove-Item -Recurse -Force $cHome -ErrorAction SilentlyContinue   # a first start of this instance
 $homeDir = Join-Path $cHome 'home'
 
@@ -162,6 +163,7 @@ Remove-Item Env:VERDANDI_P2A_SOURCE_SWITCH -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P1_EXPECT_SILENCE -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_OSC_REMAP -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P2B_RECORD -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P2C_ID -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'

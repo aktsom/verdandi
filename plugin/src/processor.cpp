@@ -316,6 +316,7 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     const std::string oldRec = info_->getDevRecord(), oldSnap = info_->getSnapshot();
     const uint32_t oldId = info_->instanceId.load();
     std::string newRec = oldRec, newSnap = oldSnap;
+    const bool wasStarted = link_ && link_->started(); // (true: the host gives the state after the companion started)
     // chunks of a version 2 state: read what is known, skip the rest (a state written by a newer build must not fail)
     if (version >= 2) {
         uint32 tag = 0, len = 0;
@@ -361,10 +362,16 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     info_->setDevRecord(newRec);
     info_->setSnapshot(newSnap);
     info_->saveCount.store(count);
-    if (link_ && link_->started() && (newRec != oldRec || newSnap != oldSnap || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
+    if (wasStarted && (newRec != oldRec || newSnap != oldSnap || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
     char b[200];
     std::snprintf(b, sizeof b, "state RESTORED from the host (it had been saved %u times): test value %d, gain %.1f dB, tones %s, this instance is %08x", count, (int)test, gain, tones ? "on" : "off", id);
     logText(&tag_, b);
+    {   // P2c: what the project handed over about devices and settings (so that a project that comes back without them can be told from one that never had them), and whether the companion had started already
+        std::string one = newRec;
+        for (auto &c : one) if (c == '\n') c = ';';
+        std::string t = "state RESTORED: record of real grids and arcs: " + (one.empty() ? std::string("(none)") : one) + "; snapshot of settings: " + std::to_string(newSnap.size()) + " bytes; companion already started: " + (wasStarted ? "YES" : "no");
+        logText(&tag_, t.c_str());
+    }
     return kResultOk;
 }
 

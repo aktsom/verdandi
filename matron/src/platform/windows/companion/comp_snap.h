@@ -1,7 +1,7 @@
 /* P2c: the snapshot of one plug-in instance's settings (docs: plugin/docs/phase-p2c.md).
  * The text the companion makes (Lua: lua/core/companion_snapshot.lua) and the plug-in keeps in the project:
  *   "VSNAP1\n" then, for every file, "@@ <length> <relative path>\n" + <length> bytes + "\n".
- * Only settings: dust/data/system.* , the data folder of the loaded script (*.pset, pset-last.txt), audio.conf, ui.conf of the instance home. The home folder's path is written as @HOME@.
+ * Only settings: dust/data/system.* , the data folder of the loaded script (*.pset, pset-last.txt), audio.conf, ui.conf of the instance home. The text is kept as it is (norns writes the virtual path /home/we, the same on every computer).
  * csn_restore writes back the files that are MISSING in the instance home (a file that is there is never overwritten: it is newer than the project). Plain C interface, no dependency: it is tested on Linux. */
 #ifndef COMP_SNAP_H
 #define COMP_SNAP_H

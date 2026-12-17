@@ -66,11 +66,6 @@ bool make_parents(const std::string &path) {
     return true;
 }
 
-void replace_all(std::string &s, const std::string &from, const std::string &to) {
-    if (from.empty()) return;
-    for (size_t p = 0; (p = s.find(from, p)) != std::string::npos; p += to.size()) s.replace(p, from.size(), to);
-}
-
 } // namespace
 
 extern "C" int csn_path_ok(const char *rel) {
@@ -123,7 +118,6 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
             kept++;
             continue;
         }
-        replace_all(data, "@HOME@", home);
         if (make_parents(full) && write_all(full, data)) written++;
         else refused++;
     }
