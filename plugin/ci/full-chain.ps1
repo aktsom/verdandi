@@ -231,9 +231,10 @@ if ($Mode -eq 'missing') {
         if ($nt -notmatch 'osc: a script sent /nb_plyprc/init') { $bad += 'norns.log: /nb_plyprc/init was never sent to sclang' }
         if ($nt -notmatch 'osc: a script sent /nb_plyprc/trig') { $bad += 'norns.log: /nb_plyprc/trig (the note) was never sent to sclang' }
         $sclangGotInit = $st -match 'nb plyprc initialized'
+        ($st -split "`n") | Where-Object { $_ -match 'SVP-SC|nb plyprc' } | Select-Object -First 12 | ForEach-Object { Write-Host "  sclang.log: $_" }
         if ($st -notmatch 'SVP-SC spy ready') { $bad += 'sclang.log: the spy in sclang did not start ("SVP-SC spy ready")' }
-        $spyInit = $st -match 'SVP-SC got \[ /nb_plyprc/init'
-        $spyTrig = $st -match 'SVP-SC got \[ /nb_plyprc/trig'
+        $spyInit = $st -match 'SVP-SC got \[ ''?/nb_plyprc/init'
+        $spyTrig = $st -match 'SVP-SC got \[ ''?/nb_plyprc/trig'
         if ($Mode -eq 'mods') {
             if ($nt -notmatch "sent to this instance's sclang") { $bad += 'norns.log: the OSC was not sent to this instance''s sclang' }
             if (-not $sclangGotInit) { $bad += 'sclang.log: "nb plyprc initialized" is missing: sclang did not get /nb_plyprc/init' }

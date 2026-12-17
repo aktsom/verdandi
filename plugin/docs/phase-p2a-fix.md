@@ -61,3 +61,8 @@ ticks are used. I did not find a code path that fails to re-arm; the CI scenario
 - The fresh-mode scenario now also switches the clock source to internal and back to midi (3 s) while the host plays, and checks the CLOCK page's question and the tempo after.
 ## Not covered
 Ableton, a human clicking, other nb voices' own classes, a firewall prompt.
+
+## Result of the CI runs (real companion, Windows runner)
+- `mods-repro` (redirect off): reproduces the owner's failure: the mods load (hooks run, voice list has plyprc), the grid key reaches sidvagn's handler (`handler .../sidvagn/lib/mod.lua:1254`), the nb voice gets the note, `/nb_plyprc/init` and `/trig` leave for port 57120, and this instance's sclang (spy running) never receives them.
+- `mods` (redirect on): the same chain and sclang prints "nb plyprc initialized".
+- Note on the host's peak meter: the test host's main-bus peak is NOT a usable "sound or silence" check for this probe: the meter already reads 0.07 to 0.26 before the first MIDI note of every run (start-up noise of the engine while it boots), so the sound checks of the earlier modes only prove "not exactly silent". The mods modes therefore judge the hops (grid key, nb voice, OSC at the instance's sclang through a spy class that prints what arrives) and not the peak.
