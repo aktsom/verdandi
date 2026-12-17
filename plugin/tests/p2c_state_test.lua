@@ -56,7 +56,7 @@ function init()
   say("STATE amount=" .. params:get("p2c_amount"))
   for i = 1, 4 do say("STATE grid" .. i .. "=" .. grid.vports[i].name) end
   for i = 1, 4 do say("STATE arc" .. i .. "=" .. arc.vports[i].name) end
-  say("STATE mix.output=" .. norns.state.mix.output)
+  say("STATE mix.output=" .. string.format("%g", norns.state.mix.output))
   say("STATE ui.conf contrast=" .. tostring(slurp("/home/we/ui.conf"):match("contrast=[%d%.]+")))
   say("STATE mods=" .. slurp(_path.data .. "system.mods"))
   say("STATE script=" .. norns.state.script)
