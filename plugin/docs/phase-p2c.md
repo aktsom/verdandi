@@ -32,4 +32,9 @@ Unit: snapshot restore (C++), snapshot collection (Lua), plug-in state round tri
 See the report ("FOR THE OWNER") and `plugin/install/README-zip.txt`.
 
 ## Result of the CI runs
-(filled in at the end)
+Build c1cab8f, run 50125384362: all jobs green (plug-in unit tests, real-companion chain steps 1/3 to 2g and 3/3, all standalone jobs, publish).
+- Step 2f PERSIST (real companion, three sessions): script, params and pset, mods, system settings (screen contrast, mix output) and the grid and arc slots were identical after the reopen (B) and after the move to a fresh folder restored from the snapshot (C: 5 files restored).
+- Step 2g RESTARTS (real companion): five SYSTEM > RESTART in a row, two crashes, recovery by the device switch and by deactivate / activate.
+- Two earlier runs failed only because of mistakes in the CI script (PowerShell output captured into a variable; -7 vs -7.0 in a printout). No product code was changed for them.
+- Not covered by CI: real Ableton, real grids and arcs, the owner's mods, a project saved by 110a136.
+
