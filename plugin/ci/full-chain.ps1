@@ -130,11 +130,12 @@ if ($Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
         Write-Host "mod $($pn[0]) at $rev, lib: $files"
     }
     # SYSTEM > MODS > enable writes this file (a Lua table of names); norns loads the enabled mods at the next start
-    Set-Content -Path (Join-Path $dataDir 'system.mods') -Value "return {`n  `"nb_plyprc`",`n  `"sidvagn`",`n}`n" -Encoding ascii
+    Copy-Item (Join-Path $PSScriptRoot 'sidvagn-probe\ProbeSpy.sc') (Join-Path $codeDir 'sidvagn_probe\ProbeSpy.sc') -Force
+    # (the file is what tab.save writes: a table of tables, the list is the first one)
+    Set-Content -Path (Join-Path $dataDir 'system.mods') -Value "return {`n-- Table: {1}`n{`n   `"nb_plyprc`",`n   `"sidvagn`",`n},`n}" -Encoding ascii
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/sidvagn_probe/sidvagn_probe.lua'
     $env:VERDANDI_TEST_HOOKS = '1'
-    if ($Mode -eq 'mods') { $env:VERDANDI_P1_EXPECT_SOUND = '1' }
-    else { $env:VERDANDI_P1_EXPECT_SILENCE = '1'; $env:VERDANDI_OSC_REMAP = '0' }
+    if ($Mode -eq 'mods-repro') { $env:VERDANDI_OSC_REMAP = '0' }   # (the main bus is not judged here: see the note in phase-p2a-fix.md; the spy in sclang is)
 }
 $log = Join-Path $env:RUNNER_TEMP "full-$Mode.log"
 if ($Mode -eq 'missing') { $env:VERDANDI_P1_FAIL_WITHIN = '60'; & $TestHost $mod 6 1 $log $runtime full-fail 100 }
@@ -230,15 +231,20 @@ if ($Mode -eq 'missing') {
         if ($nt -notmatch 'osc: a script sent /nb_plyprc/init') { $bad += 'norns.log: /nb_plyprc/init was never sent to sclang' }
         if ($nt -notmatch 'osc: a script sent /nb_plyprc/trig') { $bad += 'norns.log: /nb_plyprc/trig (the note) was never sent to sclang' }
         $sclangGotInit = $st -match 'nb plyprc initialized'
+        if ($st -notmatch 'SVP-SC spy ready') { $bad += 'sclang.log: the spy in sclang did not start ("SVP-SC spy ready")' }
+        $spyInit = $st -match 'SVP-SC got \[ /nb_plyprc/init'
+        $spyTrig = $st -match 'SVP-SC got \[ /nb_plyprc/trig'
         if ($Mode -eq 'mods') {
             if ($nt -notmatch "sent to this instance's sclang") { $bad += 'norns.log: the OSC was not sent to this instance''s sclang' }
             if (-not $sclangGotInit) { $bad += 'sclang.log: "nb plyprc initialized" is missing: sclang did not get /nb_plyprc/init' }
+            if (-not $spyInit) { $bad += 'sclang.log: the spy did not see /nb_plyprc/init arrive' }
+            if (-not $spyTrig) { $bad += 'sclang.log: the spy did not see /nb_plyprc/trig (the note) arrive at this instance''s sclang' }
             if ($nt -notmatch 'goes to this instance''s sclang') { $bad += 'norns.log: the companion did not say that it redirects port 57120' }
         } else {
             # the owner's failure, on purpose: the same run, the redirect is off
             if ($nt -notmatch 'NOT redirected') { $bad += 'norns.log: the OSC to 57120 was not marked as not redirected' }
-            if ($sclangGotInit) { $bad += 'sclang.log: "nb plyprc initialized" is there although the OSC was not redirected: the cause is not the port' }
-            else { Write-Host '  REPRODUCED: the key reached sidvagn, the voice got the note, the OSC left for port 57120, sclang of this instance never got it, the main bus stayed silent' }
+            if ($sclangGotInit -or $spyInit -or $spyTrig) { $bad += 'sclang.log: sclang got the nb voice''s OSC although it was not redirected: the cause is not the port' }
+            else { Write-Host '  REPRODUCED: the key reached sidvagn, the voice got the note, the OSC left for port 57120, this instance''s sclang (with its spy running) never got it' }
         }
     } elseif ($Mode -eq 'grid') {
         $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }

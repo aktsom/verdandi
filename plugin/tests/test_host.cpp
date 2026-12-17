@@ -574,7 +574,8 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     const int n = 512;
     long long done = 0;
     bool running = false;
-    double runningAt = -1, peak = 0, soundPeak = 0;
+    double runningAt = -1, peak = 0, soundPeak = 0, preNotePeak = 0;
+    int firstSoundNote = -1;
     const bool expectSound = std::getenv("VERDANDI_P1_EXPECT_SOUND") != nullptr; // CI: a test script (VERDANDI_COMPANION_TEST_SCRIPT) plays PolyPerc on every MIDI note
     // fix round P2a-fix: the same run, but the check is the other way round: the probe that was started (a mod that sends OSC to sclang at port 57120) must stay SILENT because the redirect is switched off (CI: it
     // shows the owner's failure on the real companion, and that the redirect is what mends it). The notes are sent as for expectSound, nothing in the probe plays them.
@@ -664,6 +665,8 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
         for (float v : D.bufs[0]) {
             peak = std::max(peak, (double)std::fabs(v));
             if (notes > 0) soundPeak = std::max(soundPeak, (double)std::fabs(v));
+            else preNotePeak = std::max(preNotePeak, (double)std::fabs(v));
+            if (notes > 0 && firstSoundNote < 0 && std::fabs(v) > 0.001f) firstSoundNote = notes;
             if (afterOffAt >= 0) soundAfterOff = std::max(soundAfterOff, (double)std::fabs(v));
         }
         done += n;
@@ -681,6 +684,7 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     CHECK(!logHas("the companion program ended", 0), "the companion did not end by itself during the run");
     CHECK(!logHas("stopped unexpectedly", 0), "the companion was not restarted during the run");
     CHECK(!logHas("Verdandi stopped", 0), "Verdandi did not stop during the run");
+    std::printf("sound check: peak before the first note %.5f, the first sound came with note number %d\n", preNotePeak, firstSoundNote);
     std::printf("RUNNING after %.1f s; peak of the main bus %.5f (Verdandi plays nothing until a script makes sound); %d MIDI notes sent, peak after the first note %.5f\n", runningAt, peak, notes, soundPeak);
     if (offDone) {
         CHECK(soundAfterOff > 0.001, "after the offline render the same Verdandi plays again (peak %.5f)", soundAfterOff);
