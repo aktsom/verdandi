@@ -150,7 +150,7 @@ jobs:
       - name: Build norns-companion.exe (no PortAudio, no ASIO)
         timeout-minutes: 30
         run: plugin/ci/build-companion.sh
-      - name: Claim object of a real grid on a real Windows (P2b: two processes, held / released, a process that ends frees its claim)
+      - name: "Claim object of a real grid on a real Windows (P2b - two processes, held and released, a process that ends frees its claim)"
         run: |
           gcc -std=gnu11 -O1 -Wall -Wextra -Imatron/src plugin/tests/comp_claim_win_test.c matron/src/platform/windows/companion/comp_claim_win.c -o comp_claim_win_test.exe
           ./comp_claim_win_test.exe
