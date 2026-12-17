@@ -49,6 +49,10 @@ jobs:
           g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"
           "$RUNNER_TEMP/midi_push_clockin_test"
           lua5.3 plugin/tests/companion_log_test.lua
+          # P2b: the device manager against FAKE serial devices (claim, release, conflict between two instances, a port held by another program, unplug and reclaim, the thread) and its Lua side
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src plugin/tests/comp_real_test.cc matron/src/platform/windows/companion/comp_real.cc -x c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/comp_real_test"
+          "$RUNNER_TEMP/comp_real_test"
+          lua5.3 plugin/tests/companion_devices_test.lua
       - name: Steinberg validator
         run: |
           set -o pipefail
@@ -146,6 +150,10 @@ jobs:
       - name: Build norns-companion.exe (no PortAudio, no ASIO)
         timeout-minutes: 30
         run: plugin/ci/build-companion.sh
+      - name: Claim object of a real grid on a real Windows (P2b: two processes, held / released, a process that ends frees its claim)
+        run: |
+          gcc -std=gnu11 -O1 -Wall -Wextra -Imatron/src plugin/tests/comp_claim_win_test.c matron/src/platform/windows/companion/comp_claim_win.c -o comp_claim_win_test.exe
+          ./comp_claim_win_test.exe
       - name: Self-test of the fast failure, replaying the owner's sclang log (Class 'MiPlaits' not found)
         run: |
           VERDANDI_COMPANION_SELFTEST_LOG="$(cygpath -w "$PWD/plugin/tests/sclang-missing-class.log")" ./p1-companion/norns-companion.exe

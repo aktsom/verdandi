@@ -127,6 +127,21 @@ void vcomp_set_engine(int state, const char *text, unsigned ms) {
     if (state == CIPC_EN_UP) cipc_store(&C.sh->comp_engine_ms, ms);
     cipc_store(&C.sh->comp_engine, (uint64_t)state);
 }
+/* P2b: real grids and arcs of this instance (companion_host.h) */
+int vcomp_dev_wanted(char *buf, size_t n) {
+    if (!mapped || !cipc_load(&C.sh->want_dev_set)) return 0;
+    snprintf(buf, n, "%s", C.sh->want_dev);
+    return 1;
+}
+void vcomp_dev_set_choice(const char *text) {
+    if (mapped) cipc_text_put(&C.sh->have_dev_seq, C.sh->have_dev, CIPC_DEVTEXT, text);
+}
+void vcomp_dev_set_status(const char *text) {
+    if (mapped) cipc_text_put(&C.sh->comp_dev_text_seq, C.sh->comp_dev_text, CIPC_DEVTEXT, text);
+}
+static void (*stop_hook)(void);
+void vcomp_set_stop_hook(void (*fn)(void)) { stop_hook = fn; }
+
 int vcomp_get_engine(void) { return mapped ? (int)cipc_load(&C.sh->comp_engine) : 0; }
 void vcomp_set_engine_frames(unsigned frames) {
     if (mapped) cipc_store(&C.sh->comp_engine_frames, frames);
@@ -276,6 +291,7 @@ static void pump_loop(void) {
         run_block(&d, ev);
     }
     running = 0;
+    if (stop_hook) stop_hook(); /* P2b: the real grids and arcs are let go (LEDs off, claims given up) before the process ends */
     if (exit_fn) exit_fn(0);
 }
 

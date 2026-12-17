@@ -174,6 +174,15 @@ class CompanionView : public CPluginView {
                 if (va) std::snprintf(atx, sizeof atx, "open, %llu rings (turns in %llu, LED frames %llu)", (unsigned long long)va, (unsigned long long)si->devArcIn.load(), (unsigned long long)si->devArcLeds.load());
                 n += std::snprintf(buf + n, sizeof buf - n, "This instance's grid: virtual grid %s   virtual arc %s   real devices %llu\r\n", gtx, atx, (unsigned long long)si->devReal.load());
             }
+            {   // P2b: this instance's real grid and arc, or "none", and why a named one does not work
+                std::string dt = si->getDevText();
+                if (dt.empty()) dt = "Real grid: none\nReal arc: none\n";
+                for (char c : dt) {
+                    if (c == '\n') n += std::snprintf(buf + n, sizeof buf - n, "\r\n");
+                    else if (n + 3 < (int)sizeof buf) buf[n++] = c;
+                }
+                buf[n < (int)sizeof buf ? n : (int)sizeof buf - 1] = 0;
+            }
             uint32_t cnt = si->midiCount.load(std::memory_order_acquire);
             n += std::snprintf(buf + n, sizeof buf - n, "Last notes and controllers (last 6 of %u; value 0-127):\r\n", cnt);
             for (uint32_t i = 0; i < 6 && i < cnt; i++) {

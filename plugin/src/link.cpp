@@ -213,6 +213,16 @@ bool CompanionLink::spawn(std::string &err) {
     cipc_store(&s->desc_r, cipc_load(&s->desc_w));
     cipc_store(&s->midi_r, cipc_load(&s->midi_w));
     s->comp_text[0] = 0;
+    {   // P2b: what the project says about this instance's real grids and arcs (an empty record "v1": none), written before the companion starts; it is also what the companion gets after a restart
+        std::string rec = info_->getDevRecord();
+        if (rec.empty()) rec = "v1";
+        std::snprintf(s->want_dev, CIPC_DEVTEXT, "%s", rec.c_str());
+        cipc_store(&s->want_dev_set, 1);
+        s->have_dev[0] = 0;
+        s->comp_dev_text[0] = 0;
+        cipc_store(&s->have_dev_seq, 0);
+        cipc_store(&s->comp_dev_text_seq, 0);
+    }
     if (!launchProgram(exe_, args, proc_, err)) return false;
     log("started " + exe_ + " (instance " + ino + ", ports from " + pb + ")");
     return true;
@@ -300,6 +310,41 @@ void CompanionLink::logMidiSummary(double secs) {
     for (int i = 0; i < 8; i++) sumMidi_[i] = v[i];
 }
 
+// P2b: the companion's two texts about real grids and arcs: the choice (the record the project keeps) and the window's lines. Each change is one line in the log.
+void CompanionLink::publishDevices() {
+    cipc_shared *s = ipc_.sh;
+    if (!s) return;
+    uint64_t rq = cipc_load(&s->have_dev_seq);
+    if (rq != devRecSeq_ && !(rq & 1u)) {
+        char b[CIPC_DEVTEXT];
+        if (cipc_text_get(&s->have_dev_seq, s->have_dev, CIPC_DEVTEXT, b, sizeof b)) {
+            devRecSeq_ = rq;
+            std::string t = b;
+            if (!t.empty() && t != info_->getDevRecord()) {
+                info_->setDevRecord(t);
+                std::string one = t;
+                for (auto &c : one) if (c == '\n') c = ';';
+                log("real grids and arcs of this instance, as the project will keep them: " + one);
+            }
+        }
+    }
+    uint64_t tq = cipc_load(&s->comp_dev_text_seq);
+    if (tq != devTextSeq_ && !(tq & 1u)) {
+        char b[CIPC_DEVTEXT];
+        if (cipc_text_get(&s->comp_dev_text_seq, s->comp_dev_text, CIPC_DEVTEXT, b, sizeof b)) {
+            devTextSeq_ = tq;
+            std::string t = b;
+            if (t != info_->getDevText()) {
+                info_->setDevText(t);
+                std::string one = t;
+                while (!one.empty() && one.back() == '\n') one.pop_back();
+                for (auto &c : one) if (c == '\n') c = '|';
+                log("real devices: " + one);
+            }
+        }
+    }
+}
+
 // P2a: this instance's grids and arcs: a line when a virtual one opens or closes, and (at most every 10 s, when something moved) how many keys / turns went in and LED frames came out
 void CompanionLink::logDevices(double secs) {
     uint64_t v[7] = {info_->devVGrid.load(), info_->devVArc.load(), info_->devReal.load(), info_->devGridIn.load(), info_->devGridLeds.load(), info_->devArcIn.load(), info_->devArcLeds.load()};
@@ -345,6 +390,7 @@ void CompanionLink::loop() {
         cipc_shared *s = ipc_.sh;
         cipc_add(&s->plug_heartbeat, 1); // "the DAW is alive": the companion ends by itself when this stops
         publishStats();
+        publishDevices();
         double secs = std::chrono::duration<double>(clock::now() - t0).count();
         logTrouble(secs);
         logMidiSummary(secs);

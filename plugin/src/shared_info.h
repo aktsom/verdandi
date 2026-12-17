@@ -2,6 +2,8 @@
 #pragma once
 #include <atomic>
 #include <cstdint>
+#include <mutex>
+#include <string>
 #include "companion_config.h"
 
 namespace companion {
@@ -52,6 +54,15 @@ struct SharedInfo {
     // fix round 3: the host's MIDI by kind (what came), what the companion made of it, and the clock made from the host's transport
     std::atomic<uint64_t> midiNoteOn{0}, midiNoteOff{0}, midiPressure{0}, midiPressureMerged{0}, midiBad{0}, midiOverflow{0};
     std::atomic<uint64_t> devVGrid{0}, devVArc{0}, devReal{0}, devGridIn{0}, devGridLeds{0}, devArcIn{0}, devArcLeds{0}; // P2a: this instance's grids and arcs (0 = closed)
+    // P2b: real grids and arcs. devRecord = this instance's choice in the words of norns' slots ("v1", "grid1=monome 128 m1000123", ...): restored from the project, updated by the companion, saved in the project.
+    // devText = what the window shows about real devices. Not touched by the audio thread (a mutex is fine).
+    mutable std::mutex devMx;
+    std::string devRecord;       // "" = the project had none and the companion has told none yet
+    std::string devText;
+    std::string getDevRecord() const { std::lock_guard<std::mutex> g(devMx); return devRecord; }
+    void setDevRecord(const std::string &t) { std::lock_guard<std::mutex> g(devMx); devRecord = t; }
+    std::string getDevText() const { std::lock_guard<std::mutex> g(devMx); return devText; }
+    void setDevText(const std::string &t) { std::lock_guard<std::mutex> g(devMx); devText = t; }
     std::atomic<uint64_t> midiDropStarting{0}, midiDropOffline{0}; // P2a: what "MIDI dropped" is made of
     std::atomic<uint64_t> compDelivered{0}, compNoDev{0}, compTicks{0}, compStarts{0}, compStops{0}, compSpps{0}, compClockNoDev{0};
     std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so

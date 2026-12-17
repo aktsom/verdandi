@@ -48,6 +48,13 @@ void vcomp_set_engine_frames(unsigned frames);
 void vcomp_set_engine(int state, const char *text, unsigned ms);
 int vcomp_get_engine(void);
 
+/* P2b: real grids and arcs. wanted: the project's record of this instance's devices (1 = the plug-in handed one over; an empty record is "v1"). set_choice: the choice now, for the plug-in to save in the project.
+ * set_status: the lines for the plug-in window. set_stop_hook: called once when the plug-in tells the companion to end, before the process ends */
+int vcomp_dev_wanted(char *buf, size_t n);
+void vcomp_dev_set_choice(const char *text);
+void vcomp_dev_set_status(const char *text);
+void vcomp_set_stop_hook(void (*fn)(void));
+
 /* the latest host facts (thread safe: a seqlock inside) */
 void vcomp_get_host_state(vcomp_host_state *out);
 

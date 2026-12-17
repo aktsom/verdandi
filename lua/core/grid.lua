@@ -53,6 +53,9 @@ function Grid.new(id, serial, name, dev)
   g.cols = _norns.grid_cols(dev)
   g.port = nil
 
+  -- the plug-in's norns (P2b): a slot that holds the placeholder of this real device takes its name, before the autofill below looks at the slots
+  if _norns.companion_dev_slots then require('core/companion_devices').adopt("grid", g.name, serial) end
+
   -- autofill next postiion
   local connected = {}
   for i=1,4 do
@@ -187,6 +190,7 @@ function Grid.update_devices()
     end
   end
   if Grid.publish_peer then Grid.publish_peer() end
+  if _norns.companion_dev_slots then require('core/companion_devices').changed() end -- the plug-in's norns (P2b): the real devices this instance opens are the ones its slots name
 end
 
 _norns.grid = {}

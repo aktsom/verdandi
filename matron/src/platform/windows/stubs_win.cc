@@ -92,15 +92,26 @@ void guid_to_string(uint16_t *guid, char *guidstr) {
 #ifdef VERDANDI_COMPANION
 #include "audio/companion_host.h"
 #define COMPANION_NO_GRID (vcomp_is_companion()) /* plugin stage P1: the companion opens no grid, no Push 2, no MIDI hardware */
+extern "C" void ccg_init(void);   /* plugin stage P2b: the companion's device manager (companion/comp_real_glue.cc): real grids and arcs only when a slot of this instance names them */
+extern "C" void ccg_start(void);
+extern "C" void ccg_stop(void);
 #else
 #define COMPANION_NO_GRID 0
 #endif
 void dev_monitor_init(void) {
     vmidi_win_monitor_init();
     if (!COMPANION_NO_GRID) vgrid_win_monitor_init();
-    else vgrid_win_install_serial_hook(); /* plugin stage P2a: no port scan, but libmonome must be able to open the virtual grid and arc (pipes) */
+    else {
+        vgrid_win_install_serial_hook(); /* plugin stage P2a: no port scan, but libmonome must be able to open the virtual grid and arc (pipes) */
+#ifdef VERDANDI_COMPANION
+        ccg_init(); /* P2b: and the real ones, which are opened only when a slot names them */
+#endif
+    }
 }
 void dev_monitor_deinit(void) {
+#ifdef VERDANDI_COMPANION
+    if (COMPANION_NO_GRID) ccg_stop();
+#endif
     if (!COMPANION_NO_GRID) vgrid_win_monitor_deinit();
     vmidi_win_monitor_deinit();
 }
@@ -110,6 +121,9 @@ int dev_monitor_scan(void) {
     // the MIDI devices: the first scan and the thread that looks again
     vmidi_win_monitor_start();
     if (!COMPANION_NO_GRID) vgrid_win_monitor_start();
+#ifdef VERDANDI_COMPANION
+    else ccg_start();
+#endif
     return 0;
 }
 

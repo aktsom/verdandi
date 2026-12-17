@@ -930,6 +930,36 @@ int main(int argc, char **argv) {
         MemoryStream bad(junk, 7);
         CHECK(B.comp->setState(&bad) != kResultOk, "garbage state refused");
     }
+    // ---- P2b: the record of the real grids and arcs goes into the project and comes back to the companion of the next load. A project without a record hands the companion "v1" (no real device)
+    {
+        const std::string choice = "v1\ngrid1=monome 128 m1000123\narc2=monome arc 4 m1000444";
+        setEnvVar("STUB_DEV_CHOICE", choice.c_str());
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "create instance D (real devices)");
+        CHECK(prepare(D, kRealtime, 1), "prepare D");
+        CHECK(logHas("Real grid: stub got v1", 8000), "a project without a record hands the companion v1 (no real device)");
+        CHECK(logHas("as the project will keep them: v1;grid1=monome 128 m1000123;arc2=monome arc 4 m1000444", 8000), "the companion's choice is logged by the plug-in");
+        uint32_t idD = 0, cntD = 0;
+        int32_t testD = 0;
+        std::string stD = stateBytes(D, idD, cntD, testD);
+        CHECK(stD.size() == 40 + choice.size(), "the state carries the record (%zu bytes)", stD.size());
+        CHECK(stD.find(choice) != std::string::npos, "the record is in the saved state");
+        shutdown(D);
+        setEnvVar("STUB_DEV_CHOICE", nullptr);
+        Inst E;
+        CHECK(createInst(mod, host, E, audio, nullptr), "create instance E (the project is loaded)");
+        {
+            MemoryStream ms((void *)stD.data(), (TSize)stD.size());
+            CHECK(E.comp->setState(&ms) == kResultOk, "setState with the record");
+        }
+        CHECK(prepare(E, kRealtime, 1), "prepare E");
+        CHECK(logHas("Real grid: stub got v1;grid1=monome 128 m1000123;arc2=monome arc 4 m1000444", 8000), "the companion gets the project's record at its start");
+        uint32_t idE = 0, cntE = 0;
+        int32_t testE = 0;
+        std::string stE = stateBytes(E, idE, cntE, testE);
+        CHECK(stE.size() == stD.size() && stE.find(choice) != std::string::npos, "saved again: the record survives a load and a save");
+        shutdown(E);
+    }
     // ---- two instances at once, independent
     Inst C;
     CHECK(createInst(mod, host, C, audio, nullptr), "create instance C");

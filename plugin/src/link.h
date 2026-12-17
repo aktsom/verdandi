@@ -43,6 +43,7 @@ class CompanionLink {
     void logTrouble(double secs);
     void logMidiSummary(double secs);
     void logDevices(double secs);
+    void publishDevices(); // P2b: the choice (project record) and the window lines about real grids and arcs, from the companion
 
     SharedInfo *info_;
     InstanceTag *tag_;
@@ -60,6 +61,7 @@ class CompanionLink {
     // what the supervisor remembers to say why something happened (fix round 3)
     uint64_t lastUnder_ = 0, lastDrop_ = 0, hbSeen_ = 0, sumMidi_[8] = {0};
     int64_t lastTroubleMs_ = 0, hbAtMs_ = 0, lastSummaryMs_ = 0, lastDevMs_ = 0;
+    uint64_t devRecSeq_ = 0, devTextSeq_ = 0; // P2b: the sequence numbers of the last device texts taken
     uint64_t devSeen_[7] = {0}; // P2a: the device numbers of the last log line
 };
 

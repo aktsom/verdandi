@@ -214,6 +214,12 @@ static int _adc_rev(lua_State *l);
 static int _osc_send(lua_State *l);
 #ifdef VERDANDI_COMPANION
 static int _companion_note(lua_State *l);
+static int _companion_dev_wanted(lua_State *l);
+static int _companion_dev_choice(lua_State *l);
+static int _companion_dev_slots(lua_State *l);
+static int _companion_dev_candidates(lua_State *l);
+static int _companion_dev_note(lua_State *l);
+static int _companion_dev_status(lua_State *l);
 #endif
 static int _osc_send_crone(lua_State *l);
 
@@ -785,6 +791,12 @@ void w_init(void) {
     lua_register_norns("osc_send", &_osc_send);
 #ifdef VERDANDI_COMPANION
     lua_register_norns("companion_note", &_companion_note); // plug-in fix round: a line for norns.log (stderr) from Lua; only in the companion
+    lua_register_norns("companion_dev_wanted", &_companion_dev_wanted);       // P2b: real grids and arcs of this plug-in instance (lua/core/companion_devices.lua); only in the companion
+    lua_register_norns("companion_dev_choice", &_companion_dev_choice);
+    lua_register_norns("companion_dev_slots", &_companion_dev_slots);
+    lua_register_norns("companion_dev_candidates", &_companion_dev_candidates);
+    lua_register_norns("companion_dev_note", &_companion_dev_note);
+    lua_register_norns("companion_dev_status", &_companion_dev_status);
 #endif
     lua_register_norns("osc_send_crone", &_osc_send_crone);
 
@@ -1825,6 +1837,65 @@ int _companion_note(lua_State *l) {
     fprintf(stderr, "%s\n", t);
     fflush(stderr);
     return 0;
+}
+
+// plugin stage P2b (docs: plugin/docs/phase-p2b.md): the real grids and arcs of this instance. The Lua side is lua/core/companion_devices.lua. The C side is companion/comp_real_glue.cc and the shared memory with the plug-in.
+extern "C" {
+int vcomp_dev_wanted(char *buf, size_t n);
+void vcomp_dev_set_choice(const char *text);
+void ccg_set_wanted(const char *kind, const char *names);
+int ccg_candidates(char *buf, size_t n);
+int ccg_note_for(const char *name, char *buf, size_t n);
+int ccg_status(char *buf, size_t n);
+}
+/*** the project's record of the real devices of this instance (a string), or nil when the plug-in handed none over
+ * @function companion_dev_wanted */
+int _companion_dev_wanted(lua_State *l) {
+    char buf[1024];
+    if (!vcomp_dev_wanted(buf, sizeof buf)) {
+        lua_pushnil(l);
+        return 1;
+    }
+    lua_pushstring(l, buf);
+    return 1;
+}
+/*** the choice of this instance (the record), for the plug-in to keep in the project
+ * @function companion_dev_choice */
+int _companion_dev_choice(lua_State *l) {
+    vcomp_dev_set_choice(luaL_checkstring(l, 1));
+    return 0;
+}
+/*** the names of the four slots of a kind ("grid" or "arc"), separated by newlines: the real devices these name are the ones this instance opens
+ * @function companion_dev_slots */
+int _companion_dev_slots(lua_State *l) {
+    const char *kind = luaL_checkstring(l, 1);
+    const char *names = luaL_checkstring(l, 2);
+    ccg_set_wanted(kind, names);
+    return 0;
+}
+/*** the real devices that are plugged in and free: lines "label<TAB>serial<TAB>port<TAB>friendly name"
+ * @function companion_dev_candidates */
+int _companion_dev_candidates(lua_State *l) {
+    char buf[2048];
+    ccg_candidates(buf, sizeof buf);
+    lua_pushstring(l, buf);
+    return 1;
+}
+/*** why the device a slot names does not work ("in use by instance 2"), "" when it works
+ * @function companion_dev_note */
+int _companion_dev_note(lua_State *l) {
+    char buf[400];
+    ccg_note_for(luaL_checkstring(l, 1), buf, sizeof buf);
+    lua_pushstring(l, buf);
+    return 1;
+}
+/*** the window's lines about real devices
+ * @function companion_dev_status */
+int _companion_dev_status(lua_State *l) {
+    char buf[1024];
+    ccg_status(buf, sizeof buf);
+    lua_pushstring(l, buf);
+    return 1;
 }
 #endif
 

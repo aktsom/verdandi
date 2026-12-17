@@ -71,6 +71,9 @@ state.resume = function()
     state.clock.source = 2
   end
 
+  -- the plug-in's norns (P2b): the project's record of this instance's real grids and arcs decides the slots, not the home's system.state (the home is named by the order the instances were made in, which moves)
+  if _norns.companion_dev_wanted then require('core/companion_devices').apply_project() end
+
   -- Linux desktop and Windows (M50 stage 4): the slot the virtual grid takes, and no virtual grid among the saved slots (an older version could save its name)
   if grid.clean_virtual_names then grid.clean_virtual_names() end
   if grid.load_virtual_slot then grid.load_virtual_slot() end

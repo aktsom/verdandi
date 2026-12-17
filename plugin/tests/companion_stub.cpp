@@ -3,6 +3,7 @@
 //   norns-companion --companion <shm name> --instance <n> --id <hex> --rate <r> --max-block <n> --port-base <p> --plugin-pid <pid>
 // test switches (environment): STUB_START_MS (delay before ready, default 200), STUB_NEVER_READY=1, STUB_FAIL_TEXT=<text> (state failed), STUB_CRASH_AFTER=<blocks> (exit 3),
 // STUB_CRASH_ONCE_FILE=<file> (crash on the first run only: the file is made), STUB_HANG_AFTER=<blocks> (stops answering), STUB_SINE_HZ (default 440),
+// STUB_DEV_CHOICE=<text> (P2b: the choice of real grids and arcs this instance tells the plug-in to keep in the project; the window text always says what the project handed over),
 // STUB_ENGINE=up|fail|never (the sound engine: up after STUB_ENGINE_MS (default 300) / failed with STUB_ENGINE_TEXT / starting for ever; default up)
 #include <chrono>
 #include <cmath>
@@ -82,6 +83,13 @@ int main(int argc, char **argv) {
         }
     }
     cipc_store(&s->comp_engine_frames, 256);
+    {   // P2b: say what the project handed over (the plug-in logs the window's lines), and the choice to keep
+        std::string one = cipc_load(&s->want_dev_set) ? s->want_dev : "(nothing handed over)";
+        for (auto &ch : one) if (ch == '\n') ch = ';';
+        std::string tx = "Real grid: stub got " + one + "\nReal arc: none\n";
+        cipc_text_put(&s->comp_dev_text_seq, s->comp_dev_text, CIPC_DEVTEXT, tx.c_str());
+        if (const char *choice = std::getenv("STUB_DEV_CHOICE")) cipc_text_put(&s->have_dev_seq, s->have_dev, CIPC_DEVTEXT, choice);
+    }
     cipc_set_text(&c, "stub: ready");
     cipc_store(&s->comp_state, CIPC_ST_READY);
     cipc_set_engine_text(&c, "stub: the sound engine is starting");

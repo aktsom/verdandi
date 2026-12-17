@@ -33,12 +33,13 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 4u
+#define CIPC_VERSION 5u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
 #define CIPC_MAX_BLOCK 8192u
 #define CIPC_TEXT 160
+#define CIPC_DEVTEXT 640 /* P2b: the device record and the window lines about real grids and arcs */
 
 /* the companion's state, as it tells it */
 enum { CIPC_ST_NONE = 0, CIPC_ST_STARTING = 1, CIPC_ST_READY = 2, CIPC_ST_RUNNING = 3, CIPC_ST_FAILED = 4, CIPC_ST_STOPPED = 5 };
@@ -104,7 +105,14 @@ typedef struct {
     volatile uint64_t comp_dev_varc;       /* the virtual arc: number of rings or 0 */
     volatile uint64_t comp_dev_real;       /* real grids and arcs this instance holds (P2b) */
     volatile uint64_t comp_dev_grid_in, comp_dev_grid_leds, comp_dev_arc_in, comp_dev_arc_leds; /* keys / turns into norns, LED frames out of it */
+    /* P2b (version 5): real grids and arcs. have_dev = the choice of this instance in the words of norns' slots (the plug-in saves it in the project); comp_dev_text = the window's lines about real devices.
+       Both are written with a sequence number (odd while being written): cipc_text_put / cipc_text_get */
+    volatile uint64_t have_dev_seq, comp_dev_text_seq;
+    char have_dev[CIPC_DEVTEXT];
+    char comp_dev_text[CIPC_DEVTEXT];
     /* ---- written by the plug-in */
+    volatile uint64_t want_dev_set;      /* P2b: 1 once want_dev holds the project's record of this instance's real devices (an empty record "v1" is a record: no real device) */
+    char want_dev[CIPC_DEVTEXT];         /* plug-in -> companion: the project's record, written before the companion starts */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
@@ -323,6 +331,24 @@ static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r
 static inline void cipc_set_text(cipc_t *b, const char *text) {
     if (!b->sh) return;
     snprintf(b->sh->comp_text, CIPC_TEXT, "%s", text);
+}
+
+/* a text with a sequence number: the writer makes it odd while it copies, the reader tries again when it saw an odd number or a change. one writer per text */
+static inline void cipc_text_put(volatile uint64_t *seq, char *dst, size_t cap, const char *text) {
+    uint64_t q = cipc_load(seq);
+    cipc_store(seq, q | 1u);
+    snprintf(dst, cap, "%s", text ? text : "");
+    cipc_store(seq, (q | 1u) + 1u);
+}
+static inline int cipc_text_get(volatile uint64_t *seq, const char *src, size_t cap, char *out, size_t n) {
+    for (int i = 0; i < 8; i++) {
+        uint64_t a = cipc_load(seq);
+        if (a & 1u) continue;
+        snprintf(out, n < cap ? n : cap, "%s", src);
+        if (cipc_load(seq) == a) return 1;
+    }
+    if (n) out[0] = 0;
+    return 0;
 }
 
 static inline void cipc_set_engine_text(cipc_t *b, const char *text) {

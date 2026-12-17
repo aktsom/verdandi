@@ -165,6 +165,12 @@ function m.refresh()
   for _, device in pairs(arc.devices) do
     add_unique(m.options.arc, device.name)
   end
+  -- the plug-in's norns (P2b): the real grids and arcs that are plugged in and free are listed too (a device is opened when a slot names it, not before)
+  if _norns.companion_dev_candidates then
+    local cd = require 'core/companion_devices'
+    for _, label in ipairs(cd.candidates(m.options.grid)) do add_unique(m.options.grid, label) end
+    for _, label in ipairs(cd.candidates(m.options.arc)) do add_unique(m.options.arc, label) end
+  end
   for _, device in pairs(hid.devices) do
     table.insert(m.options.hid, device.name)
   end
@@ -204,7 +210,7 @@ local MARK_MARGIN = 8 -- pixels kept free at the right: the drawn text is a litt
 local function entry_name(vp, room)
   if not marks_on() then return clip(vp.name, room) end -- (the Mac and the device: as before)
   if vp.name ~= "none" and vp.device == nil then
-    local mark = " " .. (shared_names()[vp.name] and SHARED or NOT_CONNECTED)
+    local mark = " " .. (shared_names()[vp.name] and SHARED or ((_norns.companion_dev_note and require('core/companion_devices').mark(vp.name)) or NOT_CONNECTED))
     local avail = room - MARK_MARGIN
     local name = tostring(vp.name)
     -- the name is shortened, never the mark: measured on the whole text, so that what is drawn is what was measured

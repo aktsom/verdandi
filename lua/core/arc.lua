@@ -49,6 +49,9 @@ function Arc.new(id, serial, name, dev)
   device.remove = nil -- device unplug callback
   device.port = nil
 
+  -- the plug-in's norns (P2b): a slot that holds the placeholder of this real device takes its name, before the autofill below looks at the slots
+  if _norns.companion_dev_slots then require('core/companion_devices').adopt("arc", device.name, serial) end
+
   -- autofill next postiion
   local connected = {}
   for i=1,4 do
@@ -198,6 +201,7 @@ function Arc.update_devices()
       end
     end
   end
+  if _norns.companion_dev_slots then require('core/companion_devices').changed() end -- the plug-in's norns (P2b)
 end
 
 _norns.arc = {}

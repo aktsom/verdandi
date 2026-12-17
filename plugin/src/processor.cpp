@@ -269,8 +269,13 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
     s.writeInt32u(info_->instanceId.load());
     s.writeInt32u(n);
     // chunks (version 2): the state of Verdandi itself will live here (P1 writes an empty one: the place is reserved, nothing is stored yet)
-    s.writeInt32u(kChunkScript);
-    s.writeInt32u(0);
+    // P2b: the record of this instance's real grids and arcs (text; empty while nothing is known, as in P1)
+    {
+        std::string rec = info_->getDevRecord();
+        s.writeInt32u(kChunkScript);
+        s.writeInt32u((uint32_t)rec.size());
+        if (!rec.empty()) s.writeRaw(rec.data(), (int32)rec.size());
+    }
     char b[160];
     std::snprintf(b, sizeof b, "state SAVED by the host (save number %u): test value %d, gain %.1f dB, tones %s", n, (int)info_->testValue.load(), info_->gainDb.load(), info_->tonesOn.load() ? "on" : "off");
     logText(&tag_, b);
@@ -297,8 +302,11 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
         uint32 tag = 0, len = 0;
         while (s.readInt32u(tag) && s.readInt32u(len)) {
             if (len > kMaxChunk) break;
-            if (tag == kChunkScript) {
-                // (nothing to restore yet)
+            if (tag == kChunkScript && len > 0 && len <= 4096) { // P2b: the record of the real grids and arcs
+                std::string rec(len, '\0');
+                if (s.readRaw(&rec[0], (int32)len) != (int32)len) break;
+                info_->setDevRecord(rec);
+                continue;
             }
             if (len && !s.skip((TSize)len)) break;
         }

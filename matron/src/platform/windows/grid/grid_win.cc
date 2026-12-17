@@ -244,3 +244,11 @@ int vgrid_win_status(char *buf, size_t n) { return vgrid_monitor_status(buf, n);
 
 // the LEDs of every grid off, before the process ends in a way that skips the orderly shutdown (restart, shutdown, window close): bounded, best effort
 void vgrid_win_leds_off(void) { dev_list_monome_all_off(800); }
+
+#ifdef VERDANDI_COMPANION
+// plugin stage P2b: the companion uses the SAME port list, probe and device list as the standalone's monitor (above), but decides itself which grids it opens (companion/comp_real.cc). These three only hand out what is
+// already here; nothing in the standalone's build or path changes.
+extern "C" const vgrid_backend *vgrid_win_backend(void) { return &BACKEND; }
+extern "C" const vgrid_sink *vgrid_win_sink(void) { return &SINK; }
+extern "C" void vgrid_win_conf(const char *key, char *buf, size_t n) { snprintf(buf, n, "%s", conf_value(key).c_str()); }
+#endif
