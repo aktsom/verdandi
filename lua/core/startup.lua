@@ -171,6 +171,9 @@ print("start_audio(): ")
 -- start the process of syncing with crone boot
 _norns.start_audio()
 
+-- plug-in companion only: lines in norns.log for what nb voices and grid keys do (core/companion_log.lua; _norns.companion_note exists only in norns-companion.exe)
+if _norns.companion_note then require 'core/companion_log' end
+
 -- load matron mods and invoke system hooks
 local mods = require 'core/mods'
 mods.load_enabled()

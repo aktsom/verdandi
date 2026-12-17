@@ -112,6 +112,20 @@ Windows are titled with the instance number (no track name: the VST3 API does no
 ## D-P2A-3 The OFFLINE text ends with the pass; "MIDI dropped" is two numbers (P2a)
 The window's "OFFLINE ... real-time only" text is cleared when the host sets the instance up in real-time again (the old code cleared it only inside a block of the same activation) and the end of the pass is logged. The counter "MIDI dropped at start" is split into "while starting" and "during offline passes" (the 8 events around the freeze were most probably the second kind). Reversible: yes.
 
+## D-P2AF-1 OSC from scripts to port 57120 goes to the instance's sclang (P2a fix round)
+Cause of "sidvagn is silent": mods (nb voices) send OSC straight to sclang at port 57120 (`osc.send({"localhost", 57120}, "/nb_plyprc/init", ...)`); the companion's sclang listens at `VERDANDI_PORT_SC` (D-P1-5), so the init never arrived and the voice stayed silent.
+Options: (A) redirect in `osc_send`: a message to 57120 on this computer goes to this instance's sclang (chosen: scripts and mods unchanged, several instances do not collide, nothing else changes); (B) give instance 1 the port 57120 (collides with a running standalone, other instances still broken); (C) patch mods (no).
+Made default because without it no nb voice works in the plug-in. Only the companion does it (it needs `VERDANDI_PORT_SC`); `VERDANDI_OSC_REMAP=0` switches it off. Reversible: delete the `osc_remap_on` branch in `matron/src/osc.cc`.
+
+## D-P2AF-2 The companion logs what a mod does with a grid key, an nb voice and OSC (P2a fix round)
+`osc: a script sent ...` (matron), `grid: key ... handler ...` (core/grid.lua) and `nb: voice ... note on ...` (core/companion_log.lua) in norns.log, thinned out (first few, then every 100th or 200th). Only in the companion (`_norns.companion_note`). Nothing is changed for the script.
+
+## D-P2AF-3 The CLOCK page asks the monotonic clock for a port without a backend (P2a fix round)
+`vmidi_port_tick_age_us` answered "no tick" for the port of "Verdandi host" (fed by the pump, no backend clock), so the page always said "midi: no clock coming in" in the plug-in. Now a port without a backend uses the monotonic clock. No change for real devices.
+
+## Open question Q10 (P2a fix round)
+- Q10: Do mods you use send OSC to anything else than port 57120 of sclang (for example to matron's 10111 or another sclang port)? The redirect covers 57120 only.
+
 ## Open question Q9 (P2a)
 - Q9: Does any script of yours run `git` itself inside the plug-in (not through maiden or the standalone's installer)? If yes, the runtime gets MinGit back (+94 MB, +375 files, a longer first scan).
 

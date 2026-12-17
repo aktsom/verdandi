@@ -12,6 +12,7 @@ local last_note = "-"
 local last_press = "-"
 local last_cc = "-"
 local last_other = "-"
+local source_switched = false
 local counts = {note_on = 0, note_off = 0, pressure = 0, cc = 0, other = 0, clock = 0, start = 0, stop = 0, cont = 0, spp = 0}
 local run_state = "stopped"
 local tick_times = {}
@@ -60,7 +61,23 @@ local function on_event(port, data)
   elseif t == "clock" then
     counts.clock = counts.clock + 1
     measure(util.time())
-    if counts.clock % 96 == 0 then print(string.format("VPT tempo bpm=%.2f norns=%.2f", bpm, clock.get_tempo())) end
+    -- CI only (VERDANDI_P2A_SOURCE_SWITCH=1): the owner's case, the clock source goes to internal and back to midi while the host plays; the clock must follow the host again
+    if counts.clock >= 150 and not source_switched and os.getenv("VERDANDI_P2A_SOURCE_SWITCH") == "1" then
+      source_switched = true
+      params:set("clock_source", 1)
+      print("VPT source internal")
+      clock.run(function()
+        clock.sleep(3)
+        params:set("clock_source", 2)
+        print("VPT source back to midi")
+      end)
+    end
+    if counts.clock % 96 == 0 then
+      print(string.format("VPT tempo bpm=%.2f norns=%.2f", bpm, clock.get_tempo()))
+      -- what the CLOCK page says it is driven by (fix round P2a-fix: with ticks coming in it must not say "no clock coming in")
+      local st = _norns.midi_status and _norns.midi_status() or ""
+      print("VPT clockpage " .. (st:match("\nclock_in=([^\n]*)") and "clock_in=yes" or "clock_in=NO"))
+    end
   elseif t == "start" then
     counts.start = counts.start + 1
     run_state = "RUNNING"

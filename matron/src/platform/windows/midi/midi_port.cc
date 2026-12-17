@@ -31,12 +31,18 @@ struct vmidi_port {
 
     /* the interval of the clock ticks: Welford over the window */
     double last_tick_us;
+    double last_tick_wall_us; /* when the last tick came in, on this computer's monotonic clock (a port that is fed by the plug-in's pump has no backend clock) */
     unsigned long long n, ticks;
     double mean, m2, mn, mx;
     unsigned long long dropped, bytes;
 };
 
 static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us);
+static double wall_now_us(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+}
 static void rx(void *user, const uint8_t *d, size_t n) {
     vmidi_port *p = (vmidi_port *)user;
     vmidi_probe_fn probe = p->probe;
@@ -71,6 +77,7 @@ static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double
                             }
                         }
                         p->last_tick_us = t;
+                        p->last_tick_wall_us = wall_now_us();
                         p->ticks++;
                         pthread_mutex_unlock(&p->lock);
                     }
@@ -251,7 +258,12 @@ double vmidi_port_now_us(vmidi_port *p) {
 double vmidi_port_tick_age_us(vmidi_port *p) {
     pthread_mutex_lock(&p->lock);
     double last = p->last_tick_us;
+    double wall = p->last_tick_wall_us;
     pthread_mutex_unlock(&p->lock);
-    if (last <= 0 || !p->be || !p->be->now_us) return -1;
-    return p->be->now_us() - last;
+    if (last <= 0) return -1;
+    if (p->be && p->be->now_us) return p->be->now_us() - last;
+    /* a port without a backend (the plug-in companion's device "Verdandi host", fed by the pump) has no clock of its own: the age is measured on the monotonic clock. Until this was added the answer was always "no
+     * tick" for such a port, and the CLOCK page of the plug-in said "midi: no clock coming in" while the clock was running */
+    if (wall <= 0) return -1;
+    return wall_now_us() - wall;
 }

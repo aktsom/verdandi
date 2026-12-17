@@ -27,7 +27,7 @@ jobs:
       - name: packages for the SDK's hosting samples (the validator is one of them)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libgtk-3-dev libgtkmm-3.0-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-x11-dev libfontconfig1-dev
+          sudo apt-get install -y -qq ninja-build libgtk-3-dev libgtkmm-3.0-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-x11-dev libfontconfig1-dev lua5.3
       - name: fetch the pinned VST3 SDK
         run: plugin/ci/fetch-sdk.sh "$RUNNER_TEMP/vst3sdk"
       - name: build
@@ -45,6 +45,10 @@ jobs:
           "$RUNNER_TEMP/clockgen_test"
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
           "$RUNNER_TEMP/clock_host_test"
+          # fix round P2a-fix: the CLOCK page's question "do ticks come in?" for the port of the device "Verdandi host" (a port without a backend clock)
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"
+          "$RUNNER_TEMP/midi_push_clockin_test"
+          lua5.3 plugin/tests/companion_log_test.lua
       - name: Steinberg validator
         run: |
           set -o pipefail
@@ -248,6 +252,16 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: plugin/ci/full-chain.ps1 -Mode grid -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 200
+      - name: "full chain 2c - REPRO (P2a fix round): sidvagn and nb_plyprc (pinned, from GitHub), the OSC to port 57120 NOT redirected: the key reaches the mod, sclang gets nothing, silence"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode mods-repro -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 120
+      - name: "full chain 2d - MODS (P2a fix round): the same, the OSC to port 57120 goes to this instance's sclang: the grid key plays PolyPerc-like sound through sidvagn and the nb voice plyprc"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode mods -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 120
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

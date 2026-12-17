@@ -432,9 +432,33 @@ guarded_key = function(what, fn, x, y, s)
   if _menu and _menu.handler_error then pcall(_menu.handler_error, what, err) end
 end
 
+-- plug-in companion only (_norns.companion_note exists only there): a line in norns.log when a grid key arrives, with the port it is on and where the handler that gets it is defined (a mod's file, the script's file),
+-- or that nothing gets it. the first twelve keys, then every hundredth, so that a long session does not fill the log
+local companion_keys = 0
+local function companion_key_note(g, x, y, s)
+  companion_keys = companion_keys + 1
+  if companion_keys > 12 and companion_keys % 100 ~= 0 then return end
+  local where = "no handler"
+  if not g.port then
+    where = "NOT ASSIGNED to a port: no script gets this key (SYSTEM > DEVICES > GRID)"
+  else
+    local fn = Grid.vports[g.port] and Grid.vports[g.port].key
+    local fn2 = g.key
+    local f = fn or fn2
+    if f then
+      local info = debug.getinfo(f, "S")
+      where = "handler " .. tostring(info and info.short_src or "?") .. ":" .. tostring(info and info.linedefined or 0)
+    else
+      where = "port " .. g.port .. " has no key handler (no script or mod set one)"
+    end
+  end
+  _norns.companion_note(string.format("grid: key %s,%s %s on '%s' #%d: %s", tostring(x), tostring(y), s == 1 and "down" or "up", tostring(g.name), companion_keys, where))
+end
+
 -- redefine global grid key input handler
 _norns.grid.key = function(id, x, y, s)
   local g = Grid.devices[id]
+  if g ~= nil and _norns.companion_note then companion_key_note(g, x, y, s) end
   if g ~= nil and switching then
     local h = held[id]
     if s == 1 then

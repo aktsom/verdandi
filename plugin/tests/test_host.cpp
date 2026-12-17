@@ -576,6 +576,9 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     bool running = false;
     double runningAt = -1, peak = 0, soundPeak = 0;
     const bool expectSound = std::getenv("VERDANDI_P1_EXPECT_SOUND") != nullptr; // CI: a test script (VERDANDI_COMPANION_TEST_SCRIPT) plays PolyPerc on every MIDI note
+    // fix round P2a-fix: the same run, but the check is the other way round: the probe that was started (a mod that sends OSC to sclang at port 57120) must stay SILENT because the redirect is switched off (CI: it
+    // shows the owner's failure on the real companion, and that the redirect is what mends it). The notes are sent as for expectSound, nothing in the probe plays them.
+    const bool expectSilence = std::getenv("VERDANDI_P1_EXPECT_SILENCE") != nullptr;
     double nextNote = 0, noteOffAt = -1;
     int notes = 0, lastPitch = 60;
     // round 3: a transport scenario (VERDANDI_P1_SCENARIO=transport): the host stops and starts, changes tempo and locates, sends a controller and a burst of poly pressure, so that a norns that follows MIDI clock can be checked
@@ -633,7 +636,7 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
                 }
             }
         }
-        if (expectSound && running && el >= nextNote) { // one note every 2 s from the time Verdandi says it is running
+        if ((expectSound || expectSilence) && running && el >= nextNote) { // one note every 2 s from the time Verdandi says it is running
             Event e{};
             e.type = Event::kNoteOnEvent;
             e.noteOn.channel = 0;
@@ -684,6 +687,7 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
         CHECK(!logHas("starting it once more", 0), "the offline render did not restart the companion");
         CHECK(logHas("is used again", 0), "the companion that was held was used again");
     }
+    if (expectSilence) CHECK(soundPeak < 0.001, "the probe stays silent while the redirect is off (peak %.5f after %d notes)", soundPeak, notes);
     if (expectSound) CHECK(soundPeak > 0.001, "a MIDI note through the plug-in made sound on the main bus (peak %.5f after %d notes)", soundPeak, notes);
     shutdown(D);
     CHECK(logHas("companion", 1000), "the log has companion lines");

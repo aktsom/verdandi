@@ -212,6 +212,9 @@ static int _adc_rev(lua_State *l);
 
 // osc
 static int _osc_send(lua_State *l);
+#ifdef VERDANDI_COMPANION
+static int _companion_note(lua_State *l);
+#endif
 static int _osc_send_crone(lua_State *l);
 
 // midi
@@ -780,6 +783,9 @@ void w_init(void) {
 
     // osc
     lua_register_norns("osc_send", &_osc_send);
+#ifdef VERDANDI_COMPANION
+    lua_register_norns("companion_note", &_companion_note); // plug-in fix round: a line for norns.log (stderr) from Lua; only in the companion
+#endif
     lua_register_norns("osc_send_crone", &_osc_send_crone);
 
     // midi
@@ -1808,6 +1814,19 @@ int _adc_rev(lua_State *l) {
     lua_pushinteger(l, (lua_Integer)rev);
     return 1;
 }
+
+#ifdef VERDANDI_COMPANION
+/***
+ * the plug-in companion only: one line of text into norns.log (stderr), for what a script or a mod does that the plug-in cannot see from outside (a grid key at a handler)
+ * @function companion_note
+ */
+int _companion_note(lua_State *l) {
+    const char *t = luaL_checkstring(l, 1);
+    fprintf(stderr, "%s\n", t);
+    fflush(stderr);
+    return 0;
+}
+#endif
 
 /***
  * osc: send to arbitrary address

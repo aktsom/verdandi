@@ -44,7 +44,14 @@ VIRTUAL GRID AND ARC OF EACH INSTANCE
 FIRST START AND WINDOWS DEFENDER (optional tip)
   The first start copies and starts many new files; Windows Defender may scan each of them, which can take a minute or more (the plug-in window says "First start: Windows may scan new files, please wait").
   Later starts take a few seconds (this build leaves the Git tools of the standalone out of the runtime: 375 files fewer to scan). If you want, add the runtime folder (%ProgramData%\Verdandi Companion Test\runtime) and %USERPROFILE%\Verdandi\companion to Windows Security > Virus & threat protection > Exclusions.
+  SuperCollider's own log says the same thing about its sound server: Windows Defender can delay the start of scsynth.exe by about a minute. If the engine start is slow on every start, not only the first, you can add a
+  PROCESS exclusion for scsynth.exe (Windows Security > Virus & threat protection > Manage settings > Exclusions > Add an exclusion > Process).
   This is only a tip: nothing in the plug-in changes your security settings.
+
+MODS AND OSC (sidvagn, nb voices)
+  Mods that talk to SuperCollider directly (the nb voices such as nb_plyprc send OSC to port 57120) work in the plug-in: its SuperCollider listens on another port per instance, so the plug-in sends what a
+  script or mod sends to port 57120 on this computer to the instance's own SuperCollider. norns.log lists the first messages of every path ("osc: a script sent /nb_plyprc/trig ..."), the first grid keys and what
+  handler gets them ("grid: key 8,6 down ... handler ...mod.lua"), and every nb voice's notes ("nb: voice 'plyprc' note on ..."). Mods and their settings are per instance (dust\data of the instance), the code is shared.
 
 UNINSTALL
   Double-click uninstall.cmd. It removes exactly what install.cmd copied (the list is in

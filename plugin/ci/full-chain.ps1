@@ -7,11 +7,15 @@
 #              owner's PC (empty real extension folders made by an earlier start, which kept the old junctions from being made).
 #   grid       (P2a) the same fresh PC, the built-in test script runs its self-test: the virtual grid and arc of the instance are opened like the window's buttons do, a click reaches the script, the script's LED is
 #              lit in the window, the slot is chosen like the devices menu does, the sizes 64/128/256 and the arc are driven, the pictures are saved (VERDANDI_TEST_HOOKS=1, VERDANDI_P2A_SELFTEST=1)
+#   mods       (fix round P2a-fix) the same fresh PC, with the real mods sidvagn and nb_plyprc from their public repositories (pinned commits) in dust\code and enabled in dust\data\system.mods, as SYSTEM > MODS does.
+#              A probe script opens the virtual grid, gives it to slot 2, chooses the nb voice plyprc and presses a note key of sidvagn's layout: the grid key reaches sidvagn's handler, the nb voice gets the note, the OSC
+#              reaches this instance's sclang (sclang.log: "nb plyprc initialized") and PolyPerc-like sound (NB_plyprc) is on the main bus.
+#   mods-repro the same, with VERDANDI_OSC_REMAP=0 (the OSC to port 57120 is not redirected, as before the fix): everything up to the OSC is the same, sclang gets nothing and the main bus stays silent: the owner's failure
 # What fresh and populated prove: norns-companion.exe starts at activation, the companion installs its packs itself, sclang compiles with MiPlaits (a class check line in sclang.log), scsynth.exe starts and the engine answers,
 # the plug-in sees "running" only after that, a MIDI note makes non-silent sound on the main bus (a test script plays PolyPerc), the stop ends all of the companion's programs and leaves the standalone alone.
 # What none proves: anything in Ableton, the firewall question of a first start, an antivirus program.
 param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [Parameter(Mandatory = $true)][string]$Zip, [int]$Seconds = 150,
-      [ValidateSet('fresh', 'missing', 'populated', 'grid')][string]$Mode = 'populated')
+      [ValidateSet('fresh', 'missing', 'populated', 'grid', 'mods', 'mods-repro')][string]$Mode = 'populated')
 $ErrorActionPreference = 'Stop'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
 $runtime = Join-Path $Pkg 'runtime'
@@ -76,7 +80,7 @@ if ($Mode -eq 'populated') {
     # the stale state of the owner's PC: the companion's home has EMPTY REAL folders where the links to the extensions belong
     foreach ($d in 'extensions', '.local\share\SuperCollider\Extensions') { New-Item -ItemType Directory -Force -Path (Join-Path $homeDir $d) | Out-Null }
     Write-Host "stale state made: empty real folders extensions and .local\share\SuperCollider\Extensions in $homeDir"
-} elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid') {
+} elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
     $tsd = Join-Path $homeDir 'dust\code\p1_sound_test'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Copy-Item $scriptSrc (Join-Path $tsd 'p1_sound_test.lua') -Force
@@ -98,11 +102,39 @@ if ($Mode -eq 'grid') {
     # play again, locate), sends a controller and a burst of poly pressure, then an OFFLINE setup of longer than the keep time (a freeze / an export) and back to real-time
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/verdandi plug-in test/verdandi plug-in test.lua'
     $env:VERDANDI_P1_SCENARIO = 'transport'
+    $env:VERDANDI_P2A_SOURCE_SWITCH = '1'
     $env:VERDANDI_COMPANION_KEEP_SECONDS = '3'
     $env:VERDANDI_P1_EXPECT_SOUND = '1'
-} elseif ($Mode -ne 'missing') {
+} elseif ($Mode -ne 'missing' -and $Mode -ne 'mods' -and $Mode -ne 'mods-repro') {
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/p1_sound_test/p1_sound_test.lua'
     $env:VERDANDI_P1_EXPECT_SOUND = '1'
+}
+if ($Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
+    # the probe, and the two mods at pinned commits (the public repositories of their authors)
+    $codeDir = Join-Path $homeDir 'dust\code'
+    $dataDir = Join-Path $homeDir 'dust\data'
+    New-Item -ItemType Directory -Force -Path (Join-Path $codeDir 'sidvagn_probe') | Out-Null
+    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'sidvagn-probe\sidvagn_probe.lua') (Join-Path $codeDir 'sidvagn_probe\sidvagn_probe.lua') -Force
+    $pins = @(@('sidvagn', 'https://github.com/sonocircuit/sidvagn', 'd896b47b0ae5ee03e9745ffa132d6e43b434f603'),
+              @('nb_plyprc', 'https://github.com/sonocircuit/nb_plyprc', 'eb9ea9219ae3a8002434ca8934d0455bbfd73968'))
+    foreach ($pn in $pins) {
+        $dst = Join-Path $codeDir $pn[0]
+        Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
+        & git clone --quiet $pn[1] $dst
+        if ($LASTEXITCODE -ne 0) { Fail ("could not clone " + $pn[1] + " (no GitHub from this runner?)") }
+        & git -C $dst checkout --quiet $pn[2]
+        if ($LASTEXITCODE -ne 0) { Fail ("could not check out " + $pn[2] + " of " + $pn[0]) }
+        $rev = (& git -C $dst rev-parse HEAD)
+        $files = (Get-ChildItem (Join-Path $dst 'lib') -File | ForEach-Object { $_.Name }) -join ' '
+        Write-Host "mod $($pn[0]) at $rev, lib: $files"
+    }
+    # SYSTEM > MODS > enable writes this file (a Lua table of names); norns loads the enabled mods at the next start
+    Set-Content -Path (Join-Path $dataDir 'system.mods') -Value "return {`n  `"nb_plyprc`",`n  `"sidvagn`",`n}`n" -Encoding ascii
+    $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/sidvagn_probe/sidvagn_probe.lua'
+    $env:VERDANDI_TEST_HOOKS = '1'
+    if ($Mode -eq 'mods') { $env:VERDANDI_P1_EXPECT_SOUND = '1' }
+    else { $env:VERDANDI_P1_EXPECT_SILENCE = '1'; $env:VERDANDI_OSC_REMAP = '0' }
 }
 $log = Join-Path $env:RUNNER_TEMP "full-$Mode.log"
 if ($Mode -eq 'missing') { $env:VERDANDI_P1_FAIL_WITHIN = '60'; & $TestHost $mod 6 1 $log $runtime full-fail 100 }
@@ -115,6 +147,9 @@ Remove-Item Env:VERDANDI_P1_SCENARIO -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_COMPANION_KEEP_SECONDS -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_TEST_HOOKS -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P2A_SELFTEST -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P2A_SOURCE_SWITCH -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P1_EXPECT_SILENCE -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_OSC_REMAP -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'
@@ -164,7 +199,7 @@ if ($Mode -eq 'missing') {
     foreach ($need in 'SuperCollider answered', 'the sound engine is up', 'scsynth.exe started', 'sclang printed its first line', 'plug-in packs:', 'extensions ready in') {
         if ($nt -notmatch [regex]::Escape($need)) { $bad += "norns.log lacks: $need" }
     }
-    if (($Mode -eq 'fresh' -or $Mode -eq 'grid') -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
+    if (($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro') -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
     if ($nt -match 'the sound engine did not answer') { $bad += 'norns.log: the sound engine did not answer' }
     if ($nt -match 'linked into the home: NO') { $bad += 'the extension folders could not be linked into the home' }
     if (-not $st -or $st.Length -lt 200) { $bad += 'sclang.log is empty (sclang printed nothing)' }
@@ -177,7 +212,35 @@ if ($Mode -eq 'missing') {
     }
     if (Test-Path (Join-Path $cl1 'engine-reason.txt')) { $bad += 'engine-reason.txt exists: ' + (Get-Content (Join-Path $cl1 'engine-reason.txt') -Raw) }
     $no = Join-Path $cl1 'norns-out.log'
-    if ($Mode -eq 'grid') {
+    if ($Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
+        $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }
+        if ($ot -notmatch 'SVP init') { $bad += 'the probe script did not start (no SVP init in norns-out.log)' }
+        ($ot -split "`n") | Where-Object { $_ -match 'SVP |loading mod|calling: |mod found|grid added' } | Select-Object -First 80 | ForEach-Object { Write-Host "  $_" }
+        foreach ($m in [regex]::Matches($ot, 'SVP FAIL[^\r\n]*')) { $bad += $m.Value }
+        $np = ([regex]::Matches($ot, 'SVP PASS')).Count
+        Write-Host "probe: $np checks passed"
+        if ($np -lt 6) { $bad += "the probe passed only $np of 6 checks" }
+        if ($ot -notmatch 'SVP done') { $bad += 'the probe did not finish (no "SVP done")' }
+        if ($ot -notmatch 'calling: nb_plyprc pre init') { $bad += 'the hook "nb_plyprc pre init" did not run' }
+        if ($ot -notmatch 'calling: sidvagn post init') { $bad += 'the hook "sidvagn post init" did not run' }
+        ($nt -split "`n") | Where-Object { $_ -match '^(osc|grid|nb): ' } | Select-Object -First 60 | ForEach-Object { Write-Host "  $_" }
+        # the hops, in the order a note takes them: the grid key at sidvagn's handler, the nb voice, the OSC to sclang
+        if ($nt -notmatch "grid: key 8,6 down on 'virtual grid[^']*' #\d+: handler [^\r\n]*mod\.lua") { $bad += "norns.log: the grid key 8,6 did not reach sidvagn's handler (no 'grid: key 8,6 down ... handler ...mod.lua')" }
+        if ($nt -notmatch "nb: voice 'plyprc' note on") { $bad += "norns.log: the nb voice plyprc got no note ('nb: voice 'plyprc' note on')" }
+        if ($nt -notmatch 'osc: a script sent /nb_plyprc/init') { $bad += 'norns.log: /nb_plyprc/init was never sent to sclang' }
+        if ($nt -notmatch 'osc: a script sent /nb_plyprc/trig') { $bad += 'norns.log: /nb_plyprc/trig (the note) was never sent to sclang' }
+        $sclangGotInit = $st -match 'nb plyprc initialized'
+        if ($Mode -eq 'mods') {
+            if ($nt -notmatch "sent to this instance's sclang") { $bad += 'norns.log: the OSC was not sent to this instance''s sclang' }
+            if (-not $sclangGotInit) { $bad += 'sclang.log: "nb plyprc initialized" is missing: sclang did not get /nb_plyprc/init' }
+            if ($nt -notmatch 'goes to this instance''s sclang') { $bad += 'norns.log: the companion did not say that it redirects port 57120' }
+        } else {
+            # the owner's failure, on purpose: the same run, the redirect is off
+            if ($nt -notmatch 'NOT redirected') { $bad += 'norns.log: the OSC to 57120 was not marked as not redirected' }
+            if ($sclangGotInit) { $bad += 'sclang.log: "nb plyprc initialized" is there although the OSC was not redirected: the cause is not the port' }
+            else { Write-Host '  REPRODUCED: the key reached sidvagn, the voice got the note, the OSC left for port 57120, sclang of this instance never got it, the main bus stayed silent' }
+        }
+    } elseif ($Mode -eq 'grid') {
         $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }
         if ($ot -notmatch 'VPT init') { $bad += 'the built-in script did not start (no VPT init in norns-out.log)' }
         ($ot -split "`n") | Where-Object { $_ -match 'VPT (SELFTEST|grid|arc)' } | Select-Object -First 80 | ForEach-Object { Write-Host "  $_" }
@@ -211,6 +274,16 @@ if ($Mode -eq 'missing') {
         if ((& $cnt 'VPT note_off') -lt 2) { $bad += 'norns received fewer than 2 note offs through the device' }
         if ($ot -notmatch 'VPT cc 74 = 64 ch 1') { $bad += 'the controller (CC 74 = 64) did not reach the script' }
         if ($ot -match 'VPT BAD') { $bad += 'a pressure value outside 0..127 reached the script' }
+        if ((& $cnt 'VPT clockpage clock_in=yes') -lt 2) { $bad += "the CLOCK page's own question (midi_status clock_in) never said that ticks come in (VPT clockpage clock_in=yes x $(& $cnt 'VPT clockpage clock_in=yes'))" }
+        if ($ot -notmatch 'VPT source internal') { $bad += 'the clock source switch to internal did not happen' }
+        elseif ($ot -notmatch 'VPT source back to midi') { $bad += 'the clock source did not go back to midi' }
+        else {
+            $after = $ot.Substring($ot.IndexOf('VPT source back to midi'))
+            if ($after -notmatch 'VPT clockpage clock_in=yes') { $bad += 'after the clock source went back to midi the CLOCK page never saw ticks again' }
+            $okAfter = $false
+            foreach ($mm in [regex]::Matches($after, 'VPT tempo bpm=([0-9.]+) norns=([0-9.]+)')) { if ([math]::Abs([double]$mm.Groups[1].Value - [double]$mm.Groups[2].Value) -lt 4) { $okAfter = $true } }
+            if (-not $okAfter) { $bad += 'after the clock source went back to midi norns never followed the host tempo again (no VPT tempo line with norns = bpm)' }
+        }
         if ((& $cnt 'VPT clock start') -lt 2) { $bad += "the script saw fewer than 2 MIDI clock starts (VPT clock start x $(& $cnt 'VPT clock start'))" }
         if ((& $cnt 'VPT clock stop') -lt 2) { $bad += "the script saw fewer than 2 MIDI clock stops (x $(& $cnt 'VPT clock stop'))" }
         if ((& $cnt 'VPT clock continue') -lt 1) { $bad += 'no MIDI clock continue (the host started from the middle: song position + continue expected)' }
