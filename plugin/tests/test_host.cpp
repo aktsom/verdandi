@@ -562,6 +562,20 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
     Inst D;
     CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
     if (!D.comp) return 1;
+    // P2b (CI mode "devices"): a project that already has a record of real grids and arcs (VERDANDI_P2B_RECORD, '|' for a new line) is loaded BEFORE the plug-in is activated, as a DAW does
+    if (const char *rec = std::getenv("VERDANDI_P2B_RECORD")) {
+        MemoryStream ms0;
+        D.comp->getState(&ms0);
+        std::string st(ms0.getData(), (size_t)ms0.getSize());
+        std::string text = rec;
+        for (auto &ch : text) if (ch == '|') ch = '\n';
+        st.resize(st.size() - 4); // the length of the empty chunk at the end
+        uint32_t len = (uint32_t)text.size();
+        st.append((const char *)&len, 4);
+        st += text;
+        MemoryStream ms((void *)st.data(), (TSize)st.size());
+        CHECK(D.comp->setState(&ms) == kResultOk, "setState with the project's record of real devices");
+    }
     CHECK(prepare(D, kRealtime, 1), "prepare (starts the companion)");
     std::printf("latency reported: %u frames\n", D.proc->getLatencySamples());
     D.ctx = ProcessContext{};

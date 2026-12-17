@@ -152,8 +152,9 @@ jobs:
         run: plugin/ci/build-companion.sh
       - name: "Claim object of a real grid on a real Windows (P2b - two processes, held and released, a process that ends frees its claim)"
         run: |
-          gcc -std=gnu11 -O1 -Wall -Wextra -Imatron/src plugin/tests/comp_claim_win_test.c matron/src/platform/windows/companion/comp_claim_win.c -o comp_claim_win_test.exe
-          ./comp_claim_win_test.exe
+          mkdir -p p1-companion
+          gcc -std=gnu11 -O1 -Wall -Wextra -Imatron/src plugin/tests/comp_claim_win_test.c matron/src/platform/windows/companion/comp_claim_win.c -o p1-companion/comp_claim_win_test.exe
+          ./p1-companion/comp_claim_win_test.exe
       - name: Self-test of the fast failure, replaying the owner's sclang log (Class 'MiPlaits' not found)
         run: |
           VERDANDI_COMPANION_SELFTEST_LOG="$(cygpath -w "$PWD/plugin/tests/sclang-missing-class.log")" ./p1-companion/norns-companion.exe
@@ -270,6 +271,11 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: plugin/ci/full-chain.ps1 -Mode mods -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -Seconds 120
+      - name: "full chain 2e - DEVICES (P2b): the project's record names real grids and an arc: claimed through the real claim object, one held by another instance, none plugged in; released when the instance ends"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/full-chain.ps1 -Mode devices -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe" -Zip "$PWD\m1zip" -ClaimTool "$PWD\comp\comp_claim_win_test.exe" -Seconds 90
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

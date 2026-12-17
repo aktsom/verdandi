@@ -39,6 +39,15 @@ static int run_child(const char *self, const char *mode, const char *key, char *
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 5 && strcmp(argv[1], "child") == 0 && strcmp(argv[2], "hold") == 0) { /* child hold <key> <seconds>: claims as "instance 7" and keeps it (CI: another instance that holds a grid) */
+        char holder[160] = "";
+        ccl_init(7, GetCurrentProcessId());
+        int r = ccl_claim(NULL, argv[3], holder, sizeof holder);
+        printf("hold %s: %s\n", argv[3], r == 0 ? "claimed" : holder);
+        fflush(stdout);
+        Sleep((DWORD)atoi(argv[4]) * 1000u);
+        return r;
+    }
     if (argc >= 4 && strcmp(argv[1], "child") == 0) { /* child <claim|peek> <key>: exit 0 = claimed / free, 1 = held */
         char holder[160] = "";
         ccl_init(7, GetCurrentProcessId());

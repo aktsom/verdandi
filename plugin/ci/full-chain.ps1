@@ -15,7 +15,7 @@
 # the plug-in sees "running" only after that, a MIDI note makes non-silent sound on the main bus (a test script plays PolyPerc), the stop ends all of the companion's programs and leaves the standalone alone.
 # What none proves: anything in Ableton, the firewall question of a first start, an antivirus program.
 param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [Parameter(Mandatory = $true)][string]$Zip, [int]$Seconds = 150,
-      [ValidateSet('fresh', 'missing', 'populated', 'grid', 'mods', 'mods-repro')][string]$Mode = 'populated')
+      [ValidateSet('fresh', 'missing', 'populated', 'grid', 'mods', 'mods-repro', 'devices')][string]$Mode = 'populated', [string]$ClaimTool = '')
 $ErrorActionPreference = 'Stop'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
 $runtime = Join-Path $Pkg 'runtime'
@@ -80,7 +80,7 @@ if ($Mode -eq 'populated') {
     # the stale state of the owner's PC: the companion's home has EMPTY REAL folders where the links to the extensions belong
     foreach ($d in 'extensions', '.local\share\SuperCollider\Extensions') { New-Item -ItemType Directory -Force -Path (Join-Path $homeDir $d) | Out-Null }
     Write-Host "stale state made: empty real folders extensions and .local\share\SuperCollider\Extensions in $homeDir"
-} elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
+} elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro' -or $Mode -eq 'devices') {
     $tsd = Join-Path $homeDir 'dust\code\p1_sound_test'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Copy-Item $scriptSrc (Join-Path $tsd 'p1_sound_test.lua') -Force
@@ -105,6 +105,16 @@ if ($Mode -eq 'grid') {
     $env:VERDANDI_P2A_SOURCE_SWITCH = '1'
     $env:VERDANDI_COMPANION_KEEP_SECONDS = '3'
     $env:VERDANDI_P1_EXPECT_SOUND = '1'
+} elseif ($Mode -eq 'devices') {
+    # P2b: the built-in script (it needs no grid); the project is loaded with a record of real devices, one of which another instance (a process of the claim tool) holds
+    $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/verdandi plug-in test/verdandi plug-in test.lua'
+    $env:VERDANDI_P2B_RECORD = 'v1|grid1=monome 128 m1000123|grid2=monome 256 m1000555|arc1=monome arc 4 m1000999'
+    if (-not (Test-Path $ClaimTool)) { Fail "no claim tool at $ClaimTool" }
+    $holder = Start-Process -FilePath $ClaimTool -ArgumentList 'child', 'hold', 'm1000555', '300' -PassThru -WindowStyle Hidden
+    Start-Sleep -Seconds 2
+    & $ClaimTool child peek m1000555 | Out-Null
+    if ($LASTEXITCODE -ne 1) { Fail "the claim holder did not take m1000555 (peek said $LASTEXITCODE)" }
+    Write-Host 'another instance (the claim tool, as instance 7) holds m1000555'
 } elseif ($Mode -ne 'missing' -and $Mode -ne 'mods' -and $Mode -ne 'mods-repro') {
     $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/p1_sound_test/p1_sound_test.lua'
     $env:VERDANDI_P1_EXPECT_SOUND = '1'
@@ -151,6 +161,7 @@ Remove-Item Env:VERDANDI_P2A_SELFTEST -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P2A_SOURCE_SWITCH -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_P1_EXPECT_SILENCE -ErrorAction SilentlyContinue
 Remove-Item Env:VERDANDI_OSC_REMAP -ErrorAction SilentlyContinue
+Remove-Item Env:VERDANDI_P2B_RECORD -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'
@@ -200,7 +211,7 @@ if ($Mode -eq 'missing') {
     foreach ($need in 'SuperCollider answered', 'the sound engine is up', 'scsynth.exe started', 'sclang printed its first line', 'plug-in packs:', 'extensions ready in') {
         if ($nt -notmatch [regex]::Escape($need)) { $bad += "norns.log lacks: $need" }
     }
-    if (($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro') -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
+    if (($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro' -or $Mode -eq 'devices') -and $nt -notmatch 'plug-in pack mi-UGens copied') { $bad += 'fresh profile: mi-UGens was not copied by the companion' }
     if ($nt -match 'the sound engine did not answer') { $bad += 'norns.log: the sound engine did not answer' }
     if ($nt -match 'linked into the home: NO') { $bad += 'the extension folders could not be linked into the home' }
     if (-not $st -or $st.Length -lt 200) { $bad += 'sclang.log is empty (sclang printed nothing)' }
@@ -269,6 +280,30 @@ if ($Mode -eq 'missing') {
         $pl = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
         if ($pl -notmatch 'grids/arcs of this instance .*virtual grid \d+ keys') { $bad += 'companion-test.log (the plug-in log) does not say the virtual grid opened' }
         if ($pl -notmatch 'grid keys into norns [1-9]') { $bad += 'companion-test.log does not count grid keys into norns' }
+    } elseif ($Mode -eq 'devices') {
+        $ot = if (Test-Path $no) { Get-Content $no -Raw } else { '' }
+        $pl = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+        ($ot -split "`n") | Where-Object { $_ -match 'devices:' } | Select-Object -First 10 | ForEach-Object { Write-Host "  out: $_" }
+        ($nt -split "`n") | Where-Object { $_ -match 'devices:' } | Select-Object -First 30 | ForEach-Object { Write-Host "  err: $_" }
+        ($pl -split "`n") | Where-Object { $_ -match 'real devices|real grids and arcs' } | Select-Object -First 10 | ForEach-Object { Write-Host "  plug-in: $_" }
+        if ($ot -notmatch "devices: the project's record sets the slots of this instance: v1; grid1=monome 128 m1000123; grid2=monome 256 m1000555; arc1=monome arc 4 m1000999") { $bad += "norns did not apply the project's record to its slots" }
+        if ($nt -notmatch 'devices: m1000123 is claimed for instance \d+') { $bad += 'the free device m1000123 was not claimed' }
+        if ($nt -notmatch 'devices: m1000999 is claimed for instance \d+') { $bad += 'the arc m1000999 was not claimed' }
+        if ($nt -notmatch 'devices: m1000123: not plugged in') { $bad += 'norns.log does not say that m1000123 is not plugged in (kept)' }
+        if ($nt -notmatch 'devices: m1000555: in use by instance 7 \(process \d+\)') { $bad += 'norns.log does not say that m1000555 is in use by instance 7 (the claim of another process)' }
+        if ($nt -match 'devices: m1000555 is claimed') { $bad += 'the device another instance holds was claimed too' }
+        if ($nt -match 'is opened for') { $bad += 'a port was opened (nothing is plugged in)' }
+        if ($pl -notmatch 'real devices: Real grid: none\|Real arc: none\|Real device m1000123: not plugged in[^\r\n]*\|Real device m1000555: in use by instance 7') { $bad += 'the plug-in log (the window) lacks the lines about real devices (none, not plugged in, in use by instance 7)' }
+        if ($pl -notmatch 'as the project will keep them: v1;grid1=monome 128 m1000123;grid2=monome 256 m1000555;arc1=monome arc 4 m1000999') { $bad += 'the plug-in did not get the choice back (the record it will save)' }
+        if ($nt -notmatch 'devices: the real grids and arcs of this instance are let go') { $bad += 'the companion did not let the devices go at its end' }
+        # the claims are free after the instance ended (a claim never outlives its process), the other instance still holds its own
+        & $ClaimTool child peek m1000123 | Out-Null
+        if ($LASTEXITCODE -ne 0) { $bad += 'm1000123 is still claimed after the companion ended' }
+        & $ClaimTool child peek m1000999 | Out-Null
+        if ($LASTEXITCODE -ne 0) { $bad += 'm1000999 is still claimed after the companion ended' }
+        & $ClaimTool child peek m1000555 | Out-Null
+        if ($LASTEXITCODE -ne 1) { $bad += 'the other instance lost its claim on m1000555 (the companion must not touch it)' }
+        if ($holder) { Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue }
     } elseif ($Mode -ne 'fresh') {
         if (-not (Test-Path $no) -or -not (Select-String -Path $no -Pattern 'P1_SOUND_TEST init' -Quiet)) { $bad += 'the test script did not start (no P1_SOUND_TEST init in norns-out.log)' }
         elseif (-not (Select-String -Path $no -Pattern 'P1_SOUND_TEST note' -Quiet)) { $bad += 'norns never received a MIDI note through the plug-in (no P1_SOUND_TEST note in norns-out.log)' }
