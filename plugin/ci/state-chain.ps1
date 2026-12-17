@@ -44,7 +44,7 @@ function Run-Session($tag, $seconds, $stIn, $stOut) {
     $log = Join-Path $env:RUNNER_TEMP "$Mode-$tag-plugin.log"
     Remove-Item $log -ErrorAction SilentlyContinue
     Write-Host "=== session $tag ($seconds s)"
-    & $TestHost $mod 6 1 $log $runtime p2c session $seconds $stIn $stOut
+    & $TestHost $mod 6 1 $log $runtime p2c session $seconds $stIn $stOut | Out-Host
     $rc = $LASTEXITCODE
     Start-Sleep -Seconds 3
     Keep-Logs $tag
@@ -115,7 +115,7 @@ if ($Mode -eq 'persist') {
     $env:VERDANDI_COMPANION_TEST_SCRIPT = $script
     $log = Join-Path $env:RUNNER_TEMP 'restarts-plugin.log'
     Remove-Item $log -ErrorAction SilentlyContinue
-    & $TestHost $mod 6 1 $log $runtime p2c restarts
+    & $TestHost $mod 6 1 $log $runtime p2c restarts | Out-Host
     $rc = $LASTEXITCODE
     Start-Sleep -Seconds 3
     Keep-Logs 'R'
