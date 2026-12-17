@@ -112,6 +112,7 @@ void CompanionLink::stop() {
         cipc_signal(&ipc_);
     }
     if (th_.joinable()) th_.join();
+    info_->setDevText(""); // P2b: no companion, no real devices (the choice stays: it is what the project keeps)
     running_.store(false, std::memory_order_release);
     active_.store(false, std::memory_order_release);
     released_.store(false);
@@ -214,6 +215,7 @@ bool CompanionLink::spawn(std::string &err) {
     cipc_store(&s->midi_r, cipc_load(&s->midi_w));
     s->comp_text[0] = 0;
     {   // P2b: what the project says about this instance's real grids and arcs (an empty record "v1": none), written before the companion starts; it is also what the companion gets after a restart
+        info_->setDevText("");
         std::string rec = info_->getDevRecord();
         if (rec.empty()) rec = "v1";
         std::snprintf(s->want_dev, CIPC_DEVTEXT, "%s", rec.c_str());
@@ -320,11 +322,12 @@ void CompanionLink::publishDevices() {
         if (cipc_text_get(&s->have_dev_seq, s->have_dev, CIPC_DEVTEXT, b, sizeof b)) {
             devRecSeq_ = rq;
             std::string t = b;
-            if (!t.empty() && t != info_->getDevRecord()) {
+            if (!t.empty()) { // (every time the companion tells its choice, also when it is what the project had: it shows that the two agree)
+                bool same = t == info_->getDevRecord();
                 info_->setDevRecord(t);
                 std::string one = t;
                 for (auto &c : one) if (c == '\n') c = ';';
-                log("real grids and arcs of this instance, as the project will keep them: " + one);
+                log("real grids and arcs of this instance, as the project will keep them: " + one + (same ? "  (the same as the project had)" : ""));
             }
         }
     }
