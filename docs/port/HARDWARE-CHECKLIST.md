@@ -1133,3 +1133,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## M64: Push 2 touch trail feel (owner, by hand, Windows)
 - Flick an encoder at ARC TRAIL 31 and 64: the ring should start moving at once at the lift (no still gap), an easy flick should trail every time, and a very hard flick should not run away. Read the new `arc trail: touch off` line in norns.log (speed used, catch-up, speed at start). If it still feels slow to start, `ARC_TRAIL_CATCHUP_TIME` is the number; if hard flicks are too tame or too wild, `ARC_TRAIL_TOUCH_CAP`; if easy flicks sometimes miss, `ARC_TRAIL_TOUCH_STRETCH`.
+
+## P2b (plug-in): real grids and arcs per instance (owner, by hand, Windows, Ableton Live)
+- The list of hands-on checks is `plugin/docs/phase-p2b.md` ("Hands-on checks for the owner"): choose a real grid for an instance in SYSTEM > DEVICES, two instances and two grids, a held grid, unplug and replug, the standalone running, the project closed and opened again, rotation and size, an arc. The CI proves the logic with fake devices and the claim object on a real Windows; it cannot prove a real COM port, a real grid or Ableton.

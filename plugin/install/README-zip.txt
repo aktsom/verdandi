@@ -53,6 +53,15 @@ MODS AND OSC (sidvagn, nb voices)
   script or mod sends to port 57120 on this computer to the instance's own SuperCollider. norns.log lists the first messages of every path ("osc: a script sent /nb_plyprc/trig ..."), the first grid keys and what
   handler gets them ("grid: key 8,6 down ... handler ...mod.lua"), and every nb voice's notes ("nb: voice 'plyprc' note on ..."). Mods and their settings are per instance (dust\data of the instance), the code is shared.
 
+REAL GRIDS AND ARCS (monome)
+  Each plug-in instance can use one real grid and an arc. Nothing is opened until you choose it: in the instance's norns, SYSTEM > DEVICES > GRID (or ARC), the grids that are plugged in and free are listed as
+  "monome <serial>"; choose one for a slot and the instance opens it (its name then reads like "monome 128 m1000123"). Choose "none" for the slot and the instance lets it go again.
+  One grid belongs to one instance: another instance that wants it shows "(in use by instance 2)" in the slot and in the plug-in window and keeps using its virtual grid. A grid that the standalone Verdandi (or serialosc, or
+  a serial program) has open reads "(held by another program)": close it there, and the instance takes it within a few seconds. A grid that is unplugged reads "(not plugged in)" and comes back by itself.
+  Which grid an instance uses is saved in the project (not in the instance's home): open the project and the same instance takes the same grid again when it is free. The plug-in window shows "Real grid: ..." and
+  "Real arc: ..." (name, port, size) or "none". Rotation (ROT) and the size (64/128/256) are norns'. The virtual grid and arc stay available on every instance.
+  A grid is let go when its slot is cleared, when the plug-in is deleted, when the host has deactivated it for more than 30 seconds, or when the program ends. norns.log has the "devices: ..." lines of every step.
+
 UNINSTALL
   Double-click uninstall.cmd. It removes exactly what install.cmd copied (the list is in
   %ProgramData%\Verdandi Companion Test\installed.txt) and that list. Nothing else is touched.

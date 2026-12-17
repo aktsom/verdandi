@@ -49,3 +49,19 @@ Real grids, a real COM port, Ableton, two real instances opening one port. CI pr
 
 ## Push 2
 Design only, in `design-next.md` (section B3). Nothing is built; the P2b choices that keep the door open are listed there.
+
+## Hands-on checks for the owner (real grids, Ableton Live)
+1. Close the standalone Verdandi (it opens every grid it finds). Install the new zip, rescan, load the plug-in on two tracks (instance 1 and 2). Look at both plug-in windows: "Real grid: none", "Real arc: none". Nothing may have opened: the grids' LEDs stay as they are.
+2. Instance 1: SYSTEM > DEVICES > GRID, slot 1: the free grids are listed as "monome <serial>". Choose the 128. Expect: the grid lights as norns draws, the window says "Real grid: monome 128 m... on COM6 (16x8, 128 keys)", norns.log has "devices: m... is claimed for instance 1" and "is opened for instance 1".
+3. Instance 2: the 128 is not in its list (held); choose the 256 for its slot 1. Both grids work at the same time, each with its own track's script.
+4. Instance 2: choose "none" for its slot: the 256 goes dark, norns.log says it is released; the 256 is listed again in instance 1's list.
+5. Instance 2 again: name the 128 (type it by choosing it in a slot after instance 1 released it) - or do it the other way: a second instance that names a held grid shows "(in use by instance 1)" in the slot and in its window, norns.log has "devices: m...: in use by instance 1", no freeze.
+6. Pull the 128's USB cable: instance 1's window says "not plugged in (kept for this instance)"; the virtual grid still works; plug it into another USB socket: it comes back (maybe another COM port) without touching norns.
+7. Start the standalone Verdandi while instance 1 holds the 128: the standalone says that another program has the port; the instance is not disturbed.
+8. Save the project, close Live, open it again: instance 1 takes the 128 and instance 2 the 256 again (the window and norns.log say so). Delete a track first: the other track still gets its own grid.
+9. Rotation (ROT) and the size 64/128/256 on the real grid as in the standalone; an arc if you have one (ARC list).
+10. Delete an instance or stop the host: the grid goes dark and the standalone can open it at once. Close the plug-in's track for more than 30 s: the same.
+Logs to paste back: `%USERPROFILE%\Verdandi\logs\companion-test.log`, and for each instance `%USERPROFILE%\Verdandi\companion\instance-N\logs\norns.log` (the "devices:" lines).
+
+## Result of the CI runs
+(see STATUS.md)

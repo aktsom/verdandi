@@ -123,6 +123,38 @@ Made default because without it no nb voice works in the plug-in. Only the compa
 ## D-P2AF-3 The CLOCK page asks the monotonic clock for a port without a backend (P2a fix round)
 `vmidi_port_tick_age_us` answered "no tick" for the port of "Verdandi host" (fed by the pump, no backend clock), so the page always said "midi: no clock coming in" in the plug-in. Now a port without a backend uses the monotonic clock. No change for real devices.
 
+## D-P2B-1 A real grid or arc is opened only when a slot of the instance names it (P2b) - differs from the standalone, asked for by the owner
+The standalone opens every grid it finds and puts it in the first free slot. The owner's rule for the plug-in: nothing is opened at scan or start without a selection, and one device belongs to one instance. Built: an instance opens exactly the devices whose serial is the last word of one of its four grid slots or four arc slots (chosen in SYSTEM > DEVICES, or restored from the project).
+Options: (A) built: the slots decide; (B) like the standalone, every free device is taken by the first instance that starts (two grids, three instances: a race the owner cannot steer; against the owner's rule 1); (C) A plus a per-instance switch "take any free grid" (more to maintain; asked for by nobody). Reversible: the rule is in `comp_real.cc` (`wanted`) and `lua/core/companion_devices.lua`.
+
+## D-P2B-2 A device is released when its slot is cleared or changed (P2b) - differs from the standalone
+In the standalone a grid stays open whatever the slots say. In the plug-in the owner wants a device to be free for another instance (or the standalone) when the instance no longer uses it, so a slot set to `none` or to another device closes the device and gives up its claim at once.
+Options: (A) built; (B) like the standalone: the device stays open until the instance ends (then a second instance cannot take it before the first one is deleted or the project closed: needs a restart to move a grid between tracks). Reversible: `creal_scan` ("no slot names it any more").
+
+## D-P2B-3 Where the choice is kept (P2b)
+Norns keeps the four slot names in `dust\data\system.state` of its home. The home of an instance is `instance-N` where N is the order the instances were made in Live's process, which moves when tracks are added or deleted: a `system.state` there would give a track the grid of another track. Built: the choice is a small text record in the project (the plug-in's state, the Verdandi chunk: `v1`, `grid1=<name>`, `arc2=<name>`), applied to the slots at start before norns reads them; `system.state` is still written as in the standalone. A project from before P2b has no record: the instance starts with no real device, never with another track's.
+Options: (A) built; (B) only `system.state` as norns does (unstable, as said); (C) the instance's home named by its saved instance id instead of N (a bigger change: the home, mods enabled, data would then follow the project too, which is probably what the owner wants for mods as well: see Q12). Reversible: A can be switched off by ignoring the record in `apply_project`.
+
+## D-P2B-4 What the DEVICES list shows for a device that is not open yet (P2b)
+A free device is listed as `monome <serial>` (from the port list: nothing is opened to learn more), and it becomes `monome 128 <serial>` (its real name) once opened; the slot takes the real name. A device that is chosen in the GRID list but is an arc is moved to the ARC list's slot by itself (the kind is only known after opening). A slot whose device cannot be used reads `(in use by instance 2)`, `(held by another program)`, `(not plugged in)` or `(does not answer)` in place of `(not connected)`.
+Options: (A) built; (B) probe each port briefly to show the real name and size in the list (opens every port: against rule 1). Reversible.
+
+## D-P2B-5 The claim is a named Windows object; the standalone does not know it (P2b)
+`Local\VerdandiDevice-<serial>`: atomic, freed with the process (crash, kill), no file. The standalone is unchanged, so it ignores claims: it and an instance are kept apart by the COM port itself (exclusive open) and each says so ("another program has this port open" in the plug-in; the standalone's own message in the standalone). If the plug-in runs first, the standalone's monitor finds the port busy and says so; if the standalone runs first, the instance says so and tries again every 3 s.
+Options: (A) built; (B) the standalone also takes the claim object (a change to the standalone's grid monitor: needs the owner's approval; gives "held by the Verdandi plug-in, instance 2" in the standalone's words); (C) a file registry (stale files after a crash). Reversible: yes.
+
+## D-P2B-6 The grid rules (monome_serial, monome_ignore) are read from the instance's own audio.conf (P2b)
+As in the standalone (`HOME/audio.conf`), but the plug-in's HOME is the instance's home, so entries in the standalone's `audio.conf` do not reach it. Grids with the current id (CAFE:1110) and FTDI grids with a monome serial (m...) need nothing. See Q11.
+
+## D-P2B-7 One real device per kind of claim, no SHARE, no serialosc (P2b)
+Only libmonome's serial path of the standalone is used (the owner's rule). A grid that serialosc holds is "held by another program". Unchanged.
+
+## Open questions (P2b)
+- Q11: Do your two grids appear in the plug-in's DEVICES list with their serials (the 256 on COM4, the 128 on COM6)? If one is a older grid with a serial that does not look like a monome's, tell me the serial from the Device Manager (USB serial number) so that it is added to the rules.
+- Q12: Should an instance's home (mods enabled, data, system.state) follow the project through the instance id instead of the order number (D-P2B-3 option C)? Today a mod enabled in instance 1 is enabled in "whatever instance is made first", not in the track where you enabled it.
+- Q13: Should the standalone also take the claim (D-P2B-5 option B), so that the standalone says "held by the Verdandi plug-in, instance 2"?
+- Q14: Release on clearing a slot (D-P2B-2): acceptable, or do you want the device kept until the instance ends?
+
 ## Open question Q10 (P2a fix round)
 - Q10: Do mods you use send OSC to anything else than port 57120 of sclang (for example to matron's 10111 or another sclang port)? The redirect covers 57120 only.
 
