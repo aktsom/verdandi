@@ -495,6 +495,17 @@ int vcomp_engine_prepare(void) {
     join(g_logs, MAX_PATH * 2, root, L"logs");
     int folder_was_there = exists(g_home);
     make_dirs(g_home);
+    {   /* P2c: when this settings folder was last used (nothing is ever deleted by the program; a person or a later, confirmed clean-up can tell old folders from the ones in use) */
+        wchar_t lu[MAX_PATH * 2];
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        join(lu, MAX_PATH * 2, root, L"last-used.txt");
+        FILE *f = _wfopen(lu, L"wb");
+        if (f) {
+            fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d\r\nThe settings folder of a Verdandi plug-in instance (id %08x). Last used: the date above.\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, vcomp_id());
+            fclose(f);
+        }
+    }
     make_dirs(g_logs);
     { /* norns's own messages (stderr, stdout) go to the log of this instance: the plug-in starts this program without a console */
         wchar_t lp[MAX_PATH * 2];

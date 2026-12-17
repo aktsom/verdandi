@@ -15,7 +15,7 @@ Approach note, written before the code (CLAUDE.md rule). Branch `plugin` only. T
 ## 2. What is built
 
 1. **Folder by id.** `companion\id-<8 hex>\{home,logs}`. `instance-N` folders stay where they are, are never read, moved or deleted. A project from 110a136 starts in a fresh id folder (its settings were in the number folder, which cannot be matched to an id).
-2. **Snapshot in the project.** The companion makes a text snapshot of settings only: `dust/data/system.state`, `system.mods`, `system.display`, `system.favorites`, `system.kbd_layout`, `system.pset`, the loaded script's `*.pset` and `pset-last.txt`, and `audio.conf`, `ui.conf` of the instance home. Size limit 192 KB. The plug-in keeps the newest one in the state chunk (new tag, old builds skip it). The home path inside is stored as `@HOME@`. On start the plug-in hands the snapshot to the companion, which writes back every file that is **missing** locally (so a fresh folder is filled completely; a file that is there is never overwritten, because it is newer than the project).
+2. **Snapshot in the project.** The companion makes a text snapshot of settings only: `dust/data/system.state`, `system.mods`, `system.display`, `system.favorites`, `system.kbd_layout`, `system.pset`, the loaded script's `*.pset` and `pset-last.txt`, and `audio.conf`, `ui.conf` of the instance home. Size limit 192 KB. The plug-in keeps the newest one in the state chunk (new tag, old builds skip it). The text is kept as it is (norns writes the virtual `/home/we`, the same on every computer). On start the plug-in hands the snapshot to the companion, which writes back every file that is **missing** locally (so a fresh folder is filled completely; a file that is there is never overwritten, because it is newer than the project).
 3. **Script on start.** In the plug-in's norns the script that was loaded is loaded again at start (also after a close without SLEEP). A sequencer that was running does not resume unless the script saves that itself.
 4. **Restart.** Exit code 42 restarts at once, every time, not counted as a crash (a guard stops a loop of more than 10 in 30 s). A crash keeps one automatic retry; the counter is cleared after a start that stayed up 60 s. A companion that ended, failed or stopped is started again by `setActive(true)` **and** `setProcessing(true)`.
 5. **State after start.** If the host gives the state after the companion was started and it differs (id, device record, snapshot), the companion is restarted once with the right state. The log says so.
@@ -29,7 +29,7 @@ Held devices in the GRID list, one shared audio folder, auto-saving live paramet
 Unit: snapshot restore (C++), snapshot collection (Lua), plug-in state round trip with stand-in companion (snapshot, id collision, 42-restart policy). Real companion on the Windows runner: mode `persist` (script, params, mods, system settings and grid slots survive save/close/reopen; fresh folder restored from the snapshot), mode `restarts` (6 restarts in a row, then deactivate/activate). Not covered by CI: real Ableton, real grids, the owner's mods.
 
 ## Hands-on checks for the owner
-(see the report; filled in at the end)
+See the report ("FOR THE OWNER") and `plugin/install/README-zip.txt`.
 
 ## Result of the CI runs
 (filled in at the end)

@@ -59,5 +59,12 @@ The standalone code path is unchanged (three accessors in `grid_win.cc` under `V
 Tested here: the manager against fake serial devices (51 checks: nothing opened without a slot, claim, conflict between two instances, a port held by another program, release, unplug and replug on another port, an arc, the thread), the Lua side (23 checks), the plug-in with the stand-in companion (453 checks: the record goes into the state and back to the companion). CI: the claim object on a real Windows (two processes), the real companion with a project record that names three devices (one held by another process), no stale claim after the end.
 NOT testable here and not proved: a real grid or arc on a real COM port, the 128 and the 256 at the same time, Ableton, two Lives.
 
+## P2c (after the owner's test of 110a136 in Ableton: the project did not come back, restart stopped at the second time, LEDs froze)
+Approach and hands-on checks: `docs/phase-p2c.md`. Decisions D-P2C-1..7, questions Q11, Q13, Q14, Q15.
+Built: the settings folder of an instance is `companion\id-<id>` (the id is in the project); a snapshot of the settings travels in the project and fills a missing folder (another computer); the script that was loaded is loaded again at start; exit code 42 restarts every time (a loop stops after ten in 30 s), a crash gets one retry, and a stopped companion is started by the device switch (setProcessing) and by deactivate / activate; the LEDs of a grid go off when its slot is cleared; a state that the host gives after the start restarts the companion with it; a duplicated track gets its own id.
+Item 2 (grid slots "none" after reopen): not proved from the logs (they are not here). The path was never tested end to end before; P2c tests the whole path with the real companion (CI mode `persist`) and logs what the project hands over ("state RESTORED: record of real grids and arcs ...; companion already started: ...").
+Tests here: snapshot (Lua 19, C++ 22), device manager (53), plug-in with stand-in companion (487: six restarts in a row, a loop, device switch, deactivate/activate, snapshot, duplicated id, late state). CI on the real companion: `persist` (save, reopen, move to a fresh folder) and `restarts` (five restarts, two crashes, two recoveries).
+NOT testable here and not proved: Ableton, real grids and arcs, the owner's own mods, a project from 110a136.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

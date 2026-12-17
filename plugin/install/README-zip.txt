@@ -85,7 +85,15 @@ SUPERCOLLIDER EXTENSIONS (mi-UGens such as MiPlaits, sc3-plugins, NamAmp)
 THE LOG
   The plug-in writes what the host does to   %USERPROFILE%\Verdandi\logs\companion-test.log
   (the file is cut at 2 MB; the older part is kept as companion-test.log.1). Paste the relevant lines back when asked.
-  The companion's own logs: %USERPROFILE%\Verdandi\companion\instance-<n>\logs\
+  The companion's own logs: %USERPROFILE%\Verdandi\companion\id-<id>\logs\   (<id> is the 8 characters shown in the plug-in window under "Settings folder")
     norns.log (every line starts with the seconds since the start), sclang.log (SuperCollider's own output), norns-out.log,
     engine-diagnosis.txt (only when the engine was slow or failed: what sclang was doing), engine-reason.txt (why, in plain words, only when it failed).
   The log of the start before the last one is kept as norns.1.log, sclang.1.log.
+
+SAVED PROJECTS, RESTART (build of P2c)
+  Each plug-in instance keeps its norns settings in  %USERPROFILE%\Verdandi\companion\id-<id>\  (the id is saved in the project, so a reopened project finds the same folder). Folders named instance-<n> from
+  earlier builds are left alone: nothing is read from them, moved or deleted. You may delete them by hand when you are sure.
+  The project also carries a small snapshot of the settings (loaded script, saved parameter sets, enabled mods, screen and system settings, grid and arc slots, audio settings; no audio, tape or sample files and not
+  the scripts or mods themselves). If the folder is missing (another computer, a restore from a backup) it is filled from the snapshot at the start; a file that is there is never overwritten.
+  The script that was loaded is loaded again when the project opens. A sequencer that was running does not resume unless the script saves that itself.
+  SYSTEM > RESTART restarts norns inside the plug-in every time (a short silence). If Verdandi has stopped, turn the device off and on, or deactivate and activate the plug-in: it starts again.
