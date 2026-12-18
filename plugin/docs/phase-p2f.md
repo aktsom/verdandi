@@ -38,3 +38,9 @@ Keys the host could keep from a plug-in window: the norns window is the companio
 | keys | real norns: every key of the mapping goes through `keyboard.process`; `hardware_keys=true`, 1 2 3, enter, space, esc, backspace, Q W A S Z X, arrows, Shift |
 
 Not proved by CI: Ableton, a real keyboard and window (the key events are sent to norns' key function, not typed), a monitor that is gone (the standalone's `ws_place` is the code used; it has its own unit tests), real grids, the owner's own scripts.
+
+## CI results so far (run for 3e44287d)
+
+- Pset chains (awake, mlre; cases a/b/c): passed. Warning chain with several real concurrent companions: passed (each host with its own plug-in number).
+- Window files: the script of a fresh working folder reads all lines of main-window.conf (x=40, y=50, w=700, h=420) and grid-window.conf; one chain check was stale (old print format) and was removed.
+- Keys: `hardware_keys=true` reaches norns; the first probe read the key events too early (norns delivers them from its main loop a moment later). The probe now waits one tick per key.

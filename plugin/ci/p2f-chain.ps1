@@ -133,7 +133,6 @@ if ($Mode -eq 'keys') {
     # (the files in the folder are only shown: a window of the headless run may rewrite them after the start; what the script saw at its start is the proof)
     if ($o2 -notmatch 'P2F WINDOW grid line x=7') { $bad += 'B: the place of the grid window did not come back' }
     if ($o2 -notmatch 'P2F WINDOW main line w=700' -or $o2 -notmatch 'P2F WINDOW main line h=420' -or $o2 -notmatch 'P2F WINDOW main line x=40') { $bad += 'B: the size and place of the norns window did not come back in a fresh working folder' }
-    if ($o2 -notmatch 'P2F WINDOW main=[^\r\n]*x=40') { $bad += 'B: the script (norns) does not see the window file in its home' }
     Remove-Item Env:VERDANDI_P2F_PHASE -ErrorAction SilentlyContinue
 }
 else {
