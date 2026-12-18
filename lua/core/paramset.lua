@@ -509,6 +509,7 @@ function ParamSet:write(filename, name)
   local final_name = filename
   if _norns.companion_replace then filename = _norns.companion_claim(final_name .. ".tmp") end -- (a name no other instance has)
   local fd = io.open(filename, "w+")
+  if not fd and final_name ~= filename then print("pset: could not open the temporary file " .. filename .. ", writing " .. final_name .. " directly"); filename = final_name; fd = io.open(filename, "w+") end
   if fd then
     io.output(fd)
     if name then io.write("-- "..name.."\n") end

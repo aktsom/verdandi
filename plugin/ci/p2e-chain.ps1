@@ -49,6 +49,17 @@ function Wait-Folder($base, $id, $secs) {   # the folder that the instance with 
     }
     return $null
 }
+function Wait-Pool-Free($base) {   # the working folders are free again when the program that held them has ended (it may take a moment after the host has finished): the next session must find them free
+    for ($i = 0; $i -lt 60; $i++) {
+        $busy = 0
+        foreach ($d in (Get-ChildItem (Join-Path $base 'companion\instances') -Directory -ErrorAction SilentlyContinue)) {
+            try { $f = [IO.File]::Open((Join-Path $d.FullName '.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); $f.Close() } catch { $busy++ }
+        }
+        if ($busy -eq 0) { return }
+        Start-Sleep -Milliseconds 500
+    }
+}
+function List-Data($base, $tag) { Write-Host "--- companion\data after ${tag}:"; Get-ChildItem (Join-Path $base 'companion\data') -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_.FullName.Substring($base.Length)) ($($_.Length) bytes)" } }
 function Id-Of($n) { '{0:x8}' -f (0xe2e00000 + $n) }
 
 if ($Mode -eq 'pool') {
@@ -182,19 +193,22 @@ else {
     foreach ($id in $ids) {
         $env:VERDANDI_P2C_ID = $id
         $env:VERDANDI_P2D_ID = $id
+        Wait-Pool-Free $base
         $log = Join-Path $env:RUNNER_TEMP "p2e-session-$id-plugin.log"
         Write-Host "=== session of instance $id"
         & $TestHost $mod 6 1 $log $runtime p2c session 75 '-' (Join-Path $env:RUNNER_TEMP "p2e-session-$id.bin") | Out-Host
         if ($LASTEXITCODE -ne 0) { $bad += "session ${id}: the plug-in test host reported failures (exit $LASTEXITCODE)" }
         Start-Sleep -Seconds 3
         $lg = Join-Path $base 'companion\instances\norns 01\logs'
+        List-Data $base $id
+        (Slurp (Join-Path $env:RUNNER_TEMP "p2e-session-$id-norns.log")) -split "`n" | Where-Object { $_ -match 'working folder|previous tenant|snapshot:' } | ForEach-Object { Write-Host "    norns.log: $($_.TrimEnd())" }
         foreach ($f in 'norns.log', 'norns-out.log') { if (Test-Path (Join-Path $lg $f)) { Copy-Item (Join-Path $lg $f) (Join-Path $env:RUNNER_TEMP "p2e-session-$id-$f") -Force } }
     }
     $pool = Pool-Dirs $base
     if ($pool.Count -ne 1) { $bad += "two sessions one after the other made $($pool.Count) working folders, not 1" }
     foreach ($id in $ids) {
         $o = Slurp (Join-Path $env:RUNNER_TEMP "p2e-session-$id-norns-out.log")
-        ($o -split "`n") | Where-Object { $_ -match 'P2E FOLDERS|pset >>' } | ForEach-Object { Write-Host "  ${id}: $($_.TrimEnd())" }
+        ($o -split "`n") | Where-Object { $_ -match 'P2E FOLDERS|pset|data folder' } | ForEach-Object { Write-Host "  ${id}: $($_.TrimEnd())" }
         if ($o -notmatch 'P2E FOLDERS DONE') { $bad += "${id}: the test script did not finish" }
         if ($o -notmatch 'P2E FOLDERS system=/home/we/system/') { $bad += "${id}: _path.system is not the instance's own <home>/system/" }
         if ($o -notmatch 'P2E FOLDERS system.state-in-data=no') { $bad += "${id}: system.state is in the shared dust/data" }

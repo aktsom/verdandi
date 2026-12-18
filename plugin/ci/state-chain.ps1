@@ -44,7 +44,19 @@ function Keep-Logs($tag) {   # the logs of a session are rotated by the next sta
     foreach ($f in 'norns.log', 'norns-out.log') { if (Test-Path (Join-Path $l $f)) { Copy-Item (Join-Path $l $f) (Join-Path $env:RUNNER_TEMP "$Mode-$tag-$f") -Force } }
 }
 function State-Lines($t) { (($t -split "`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match '^P2C STATE ' }) -join "`n" }
+function Wait-Pool-Free($base) {   # the working folders are free again when the program that held them has ended (it may take a moment after the host has finished): the next session must find them free
+    for ($i = 0; $i -lt 60; $i++) {
+        $busy = 0
+        foreach ($d in (Get-ChildItem (Join-Path $base 'companion\instances') -Directory -ErrorAction SilentlyContinue)) {
+            try { $f = [IO.File]::Open((Join-Path $d.FullName '.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); $f.Close() } catch { $busy++ }
+        }
+        if ($busy -eq 0) { return }
+        Start-Sleep -Milliseconds 500
+    }
+}
+function List-Data($base, $tag) { Write-Host "--- companion\data after ${tag}:"; Get-ChildItem (Join-Path $base 'companion\data') -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_.FullName.Substring($base.Length)) ($($_.Length) bytes)" } }
 function Run-Session($tag, $seconds, $stIn, $stOut) {
+    Wait-Pool-Free $base
     $log = Join-Path $env:RUNNER_TEMP "$Mode-$tag-plugin.log"
     Remove-Item $log -ErrorAction SilentlyContinue
     Write-Host "=== session $tag ($seconds s)"
@@ -52,6 +64,8 @@ function Run-Session($tag, $seconds, $stIn, $stOut) {
     $rc = $LASTEXITCODE
     Start-Sleep -Seconds 3
     Keep-Logs $tag
+    List-Data $base $tag
+    (Slurp (Join-Path $env:RUNNER_TEMP "$Mode-$tag-norns.log")) -split "`n" | Where-Object { $_ -match 'working folder|previous tenant|snapshot:' } | ForEach-Object { Write-Host "    norns.log: $($_.TrimEnd())" }
     if ($rc -ne 0) { $script:bad += "session ${tag}: the plug-in test host reported failures (exit $rc)" }
     return $log
 }

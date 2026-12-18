@@ -280,6 +280,11 @@ Script.load = function(filename)
     if util.file_exists(norns.state.data) == false then
       print("### initializing data folder")
       util.make_dir(norns.state.data)
+      if _norns.companion_mkdir then
+        -- the plug-in (P2e): the data folder is made by the system call as well (the shell's mkdir -p did not make it inside a folder whose name has a blank); said in the log when it is not there
+        local made = _norns.companion_mkdir(norns.state.data)
+        print("### data folder " .. norns.state.data .. (made and " is there" or " could NOT be made"))
+      end
       if util.file_exists(norns.state.path.."/data") then
         if _norns.listdir then
           for _, name in ipairs(_norns.listdir(norns.state.path.."/data/") or {}) do

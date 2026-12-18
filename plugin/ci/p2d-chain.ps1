@@ -38,7 +38,19 @@ function Keep-Logs($base, $id, $tag) {   # the logs of a session are rotated by 
     $l = Join-Path (Inst-Dir $base $id) 'logs'
     foreach ($f in 'norns.log', 'norns-out.log') { if (Test-Path (Join-Path $l $f)) { Copy-Item (Join-Path $l $f) (Join-Path $env:RUNNER_TEMP "$tag0-$tag-$f") -Force } }
 }
+function Wait-Pool-Free($base) {   # the working folders are free again when the program that held them has ended (it may take a moment after the host has finished): the next session must find them free
+    for ($i = 0; $i -lt 60; $i++) {
+        $busy = 0
+        foreach ($d in (Get-ChildItem (Join-Path $base 'companion\instances') -Directory -ErrorAction SilentlyContinue)) {
+            try { $f = [IO.File]::Open((Join-Path $d.FullName '.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); $f.Close() } catch { $busy++ }
+        }
+        if ($busy -eq 0) { return }
+        Start-Sleep -Milliseconds 500
+    }
+}
+function List-Data($base, $tag) { Write-Host "--- companion\data after ${tag}:"; Get-ChildItem (Join-Path $base 'companion\data') -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 40 | ForEach-Object { Write-Host "    $($_.FullName.Substring($base.Length)) ($($_.Length) bytes)" } }
 function Run-Session($base, $id, $tag, $seconds, $stIn, $stOut) {
+    Wait-Pool-Free $base
     $env:VERDANDI_HOME = $base
     $env:VERDANDI_P2C_ID = $id
     $env:VERDANDI_P2D_ID = $id
@@ -49,6 +61,8 @@ function Run-Session($base, $id, $tag, $seconds, $stIn, $stOut) {
     $rc = $LASTEXITCODE
     Start-Sleep -Seconds 3
     Keep-Logs $base $id $tag
+    List-Data $base $tag
+    (Slurp (Join-Path $env:RUNNER_TEMP "$tag0-$tag-norns.log")) -split "`n" | Where-Object { $_ -match 'working folder|previous tenant|snapshot:' } | ForEach-Object { Write-Host "    norns.log: $($_.TrimEnd())" }
     if ($rc -ne 0) { $script:bad += "session ${tag}: the plug-in test host reported failures (exit $rc)" }
     Remove-Item Env:VERDANDI_P2C_ID, Env:VERDANDI_P2D_ID -ErrorAction SilentlyContinue
     return $log
@@ -95,7 +109,7 @@ if ($Mode -eq 'params') {
     $outA = Slurp (Join-Path $env:RUNNER_TEMP "$tag0-A-norns-out.log")
     $stateA = Lines $outA 'P2D STATE '
     Write-Host '--- values after the author (A)'; Write-Host $stateA
-    ($outA -split "`n") | Where-Object { $_ -match 'P2D |pset >> |project params' } | Select-Object -First 30 | ForEach-Object { Write-Host "  A: $($_.TrimEnd())" }
+    ($outA -split "`n") | Where-Object { $_ -match 'P2D |pset|data folder|project params' } | Select-Object -First 30 | ForEach-Object { Write-Host "  A: $($_.TrimEnd())" }
     if ($outA -notmatch 'P2D AUTHOR DONE') { $bad += 'A: the probe did not finish (no P2D AUTHOR DONE): the script did not start, or the mod was not loaded' }
     if ($outA -notmatch 'P2D pset 1 written: true') { $bad += 'A: the pset was not written' }
     if ($outA -notmatch 'P2D pset 1 loaded: true') { $bad += 'A: the pset was not loaded' }
@@ -123,7 +137,7 @@ if ($Mode -eq 'params') {
     $outB = Slurp (Join-Path $env:RUNNER_TEMP "$tag0-B-norns-out.log")
     $stateB = Lines $outB 'P2D STATE '
     Write-Host '--- values after the reopen (B)'; Write-Host $stateB
-    ($outB -split "`n") | Where-Object { $_ -match 'project params|pset >> read|last file loaded' } | Select-Object -First 20 | ForEach-Object { Write-Host "  B: $($_.TrimEnd())" }
+    ($outB -split "`n") | Where-Object { $_ -match 'project params|pset|data folder|last file loaded' } | Select-Object -First 20 | ForEach-Object { Write-Host "  B: $($_.TrimEnd())" }
     if ($outB -notmatch 'P2D CHECK DONE') { $bad += 'B: the probe did not finish' }
     if ($stateB -ne $stateA) { $bad += "B: the values after the reopen are not the ones before:`n--- A`n$stateA`n--- B`n$stateB" }
     if ($outB -notmatch "last file loaded: $([regex]::Escape($scriptPath))") { $bad += 'B: norns did not load the script again by itself' }

@@ -30,6 +30,17 @@ int cshare_claim(const char *path, char *out, size_t out_n) {
     to_wide(path, w, 1200);
     if (!w[0]) return 0;
     if (create_new(w)) return 1;
+    if (GetLastError() == ERROR_PATH_NOT_FOUND) { /* the folder is not there (yet): made, and the name is tried once more */
+        wchar_t *sl0 = wcsrchr(w, L'\\');
+        if (sl0) {
+            *sl0 = 0;
+            char dirn[1200];
+            to_utf8(w, dirn, sizeof dirn);
+            cshare_mkdirs(dirn);
+            *sl0 = L'\\';
+            if (create_new(w)) return 1;
+        }
+    }
     wchar_t ext[64] = L"";
     wchar_t *dot = wcsrchr(w, L'.'), *sl = wcsrchr(w, L'\\');
     if (dot && (!sl || dot > sl) && wcslen(dot) < 60) {
@@ -87,6 +98,21 @@ int cshare_claim_tape(const char *path, const char *owner, const wchar_t *owners
         owner_write(of, owner, out);
     }
     return r;
+}
+
+int cshare_mkdirs(const char *path) {
+    wchar_t w[1200];
+    to_wide(path, w, 1200);
+    for (wchar_t *p = w + 3; *p; p++) {
+        if (*p == L'\\') {
+            *p = 0;
+            CreateDirectoryW(w, NULL);
+            *p = L'\\';
+        }
+    }
+    CreateDirectoryW(w, NULL);
+    DWORD a = GetFileAttributesW(w);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
 }
 
 int cshare_replace(const char *from, const char *to) {
