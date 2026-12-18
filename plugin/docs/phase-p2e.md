@@ -50,4 +50,4 @@ Local: Lua suite (150), snapshot Lua test (65 checks), C++ restore test (28), cr
 Not covered by CI and not proved: Ableton, real grids and arcs, the owner's scripts, two real norns running at the same moment (the writes are tested with two processes, the pool with the real companion's start code), an antivirus program or Windows Defender holding a file, a network or synchronised profile folder.
 
 ## 8. CI results
-(filled in after the run)
+Run 50238694811 (commit ff466af), all jobs green. The standalone headless job failed once at the very start (scsynth stopped by itself, a standalone-only start-up problem, not touched by P2e) and passed on the one allowed re-run. Companion checks passed: pool (50 in a row use one folder, 12 at once use 12, reuse, kill frees the folder), shared data and tape claims, migration, standalone files untouched, full chains, state and p2d chains, mlre params. After two sessions one after the other only `norns 01` exists. Zip sha256 181e95b12cfd172a57acac27a3164485d3869fb028392afa0ed5bc1380cc2c20.
