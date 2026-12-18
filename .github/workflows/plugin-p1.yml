@@ -195,7 +195,7 @@ jobs:
   assemble:
     needs: [windows, wait-zip, companion]
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 170
     defaults:
       run:
         shell: bash
