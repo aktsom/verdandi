@@ -23,6 +23,8 @@ local last = nil
 M.skipped = {}
 M.pending = nil     -- the project's saved params while they wait for the script's start-up: {text, script, pset_read, pset_last, values = {{id, value}}, t0, ready_t, last}
 M.pset_read = nil   -- {script, n}: the pset number this run of the script has read (ParamSet.read, wrapped)
+M.pset_used = nil    -- {script, n}: the pset the owner LAST USED in this script, loaded or saved (P2f). Only what happens after the script's start-up counts: the script's own default read at start is not a use. Carried by the project
+M.inited = nil       -- the script whose start-up (init) is done; reset when a script is loaded (norns.companion_script_loading, called from core/script.lua)
 M.pset_carried = nil -- {script, n}: the pset the PROJECT says was loaded (from an earlier run of the script): kept until this run reads one itself, so a project that is reopened and saved again does not lose it (P2e)
 M.log = function(s) print("project params: " .. s) end
 
@@ -59,6 +61,8 @@ function M.files()
   for _, n in ipairs(fixed) do out[#out + 1] = {"dust/data/" .. n, sysd .. "/" .. n} end -- (the name in the snapshot stays dust/data/system.*: projects of earlier builds are read the same way)
   out[#out + 1] = {"audio.conf", h .. "/audio.conf"}
   out[#out + 1] = {"ui.conf", h .. "/ui.conf"}
+  -- P2f: where the owner left the norns window (size and place), the grid and the arc window: the standalone's own files, kept by the project so that a reopened project looks as it was left (the working folder is a borrowed one)
+  for _, n in ipairs({"main-window.conf", "grid-window.conf", "arc-window.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
   local name = norns and norns.state and norns.state.name or ""
   if type(name) == "string" and name ~= "" and not name:find("%.%.") and not name:find("[:\\]") then
     local sd = d .. "/" .. name
@@ -85,6 +89,7 @@ function M.params_text()
     "@script " .. script,
     "@pset_read " .. ((pr and pr.script == script and pr.n) and tostring(pr.n) or ""),
     "@pset_last " .. tostring(norns.state.pset_last or ""),
+    "@pset_used " .. ((M.pset_used and M.pset_used.script == script) and tostring(M.pset_used.n) or ""),
   }
   for _, p in ipairs(params.params) do
     if is_saved_param(p) then
@@ -136,6 +141,7 @@ local function parse_params(text)
     if k == "script" then P.script = v
     elseif k == "pset_read" then P.pset_read = tonumber(v)
     elseif k == "pset_last" then P.pset_last = tonumber(v)
+    elseif k == "pset_used" then P.pset_used = tonumber(v)
     else
       local id, value = line:match('^"(.-)"%s*:%s*(.*)$')
       if id and value then P.values[#P.values + 1] = {(id:gsub('\\"', '"')), value} end
@@ -145,6 +151,8 @@ local function parse_params(text)
   return P
 end
 
+local draw_banner -- (P2f, defined below)
+
 --- norns' ParamSet.read, wrapped once: it notes which pset number this run of the script has read (the menu's LOAD and params:default() both come through it). Nothing else changes.
 function M.install()
   if M.installed then return end
@@ -152,18 +160,43 @@ function M.install()
   norns.companion_script_ready = M.script_ready
   local ok, PS = pcall(require, "core/paramset")
   if not ok or type(PS) ~= "table" or type(PS.read) ~= "function" then return end
-  local orig = PS.read
-  PS.read = function(self, filename, silent)
-    local n = filename
-    if n == nil then n = norns.state.pset_last end
+  norns.companion_script_loading = function() M.inited = nil; M.warning = nil; M.banner = nil end
+  norns.companion_warn = M.warn
+  if type(_norns.screen_update) == "function" and not M.screen_wrapped then
+    M.screen_wrapped = true
+    local orig_su = _norns.screen_update
+    _norns.screen_update = function(...)
+      if M.banner then pcall(draw_banner) end
+      return orig_su(...)
+    end
+  end
+  local function number_of(self, n)
     if type(n) == "string" then
       -- P2e: a path (a script that reads "<data>/<name>-NN.pset" itself) counts when it is a numbered pset of this script's own data folder
       local dir, num = n:match("^(.*)/[^/]*%-(%d+)%.pset$")
       local mine = norns.state.data and tostring(norns.state.data):gsub("/+$", "")
       if dir and mine and slash(dir) == slash(mine) then n = tonumber(num) end
     end
-    if type(n) == "number" then M.pset_read = {script = norns.state.script, n = n}; M.pset_carried = nil end
+    return n
+  end
+  local function used(n)
+    -- P2f: the pset last used = the last one read or written after the script's start-up (the menu's LOAD and SAVE, a script's own buttons). The default the script reads in its init is not a use
+    if type(n) == "number" and M.inited == norns.state.script then M.pset_used = {script = norns.state.script, n = n} end
+  end
+  local orig = PS.read
+  PS.read = function(self, filename, silent)
+    local n = filename
+    if n == nil then n = norns.state.pset_last end
+    n = number_of(self, n)
+    if type(n) == "number" then M.pset_read = {script = norns.state.script, n = n}; M.pset_carried = nil; used(n) end
     return orig(self, filename, silent)
+  end
+  local orig_w = PS.write
+  if type(orig_w) == "function" then
+    PS.write = function(self, filename, name)
+      used(number_of(self, filename))
+      return orig_w(self, filename, name)
+    end
   end
 end
 
@@ -179,8 +212,9 @@ function M.begin_restore()
   if not P then M.log("the saved params file was not understood: ignored"); return false end
   P.t0 = util.time()
   if P.pset_read then M.pset_carried = {script = P.script, n = P.pset_read} end
+  if P.pset_used then M.pset_used = {script = P.script, n = P.pset_used} end
   M.pending = P
-  M.log("saved params of " .. P.script .. ": " .. #P.values .. " value(s), pset read: " .. tostring(P.pset_read or "none") .. "; they are applied when the script's start-up is done")
+  M.log("saved params of " .. P.script .. ": " .. #P.values .. " value(s), pset read: " .. tostring(P.pset_read or "none") .. ", pset last used: " .. tostring(P.pset_used or P.pset_last or "none") .. "; they are applied when the script's start-up is done")
   return true
 end
 
@@ -217,33 +251,39 @@ function M.apply()
   M.pending = nil
   if norns.state.script ~= P.script then M.log("not applied: another script is loaded now"); M.publish(true); return end
   local did_pset, set, same_n, failed = "none", 0, 0, 0
-  if P.pset_read then
+  local function pset_file(n) return norns.state.data .. norns.state.shortname .. "-" .. string.format("%02d", n) .. ".pset" end
+  -- P2f: the pset to bring back is the one LAST USED (loaded or saved), not the last one read. The project of an earlier build has no such record: then norns' own "last used" (pset-last.txt) wins when its file is there, else the pset the project had read
+  local want, why, recorded
+  if P.pset_used then want, why, recorded = P.pset_used, "the last one used", true
+  elseif P.pset_last and P.pset_read and P.pset_last ~= P.pset_read and util.file_exists(pset_file(P.pset_last)) then want, why = P.pset_last, "the last one used (the project of an earlier build had read " .. P.pset_read .. ")"
+  elseif P.pset_read then want, recorded = P.pset_read, true
+  elseif P.pset_last then want, why = P.pset_last, "the last one used: the project had no record of a load" end
+  if want then
     local pr = M.pset_read
-    if pr and pr.script == P.script and pr.n == P.pset_read then
-      did_pset = "read " .. P.pset_read .. " by the script itself"
-    else
-      local f = norns.state.data .. norns.state.shortname .. "-" .. string.format("%02d", P.pset_read) .. ".pset"
-      if util.file_exists(f) then
-        local ok, err = pcall(function() params:read(P.pset_read) end)
-        did_pset = "read " .. P.pset_read .. (ok and "" or (" (its callback failed: " .. tostring(err) .. ")"))
-        norns.state.pset_last = P.pset_read
-      else
-        did_pset = "pset " .. P.pset_read .. " is NOT FOUND (" .. f .. "): not loaded, the saved values below are still applied"
-        if _norns.companion_note then _norns.companion_note("project params: the pset " .. P.pset_read .. " of " .. norns.state.shortname .. " is not on this computer (" .. f .. "); only the saved parameter values are applied") end
+    local f = pset_file(want)
+    if not util.file_exists(f) then
+      if recorded then
+        did_pset = want .. " is NOT FOUND (" .. f .. "): not loaded, the saved values below are still applied"
+        if _norns.companion_note then _norns.companion_note("project params: the pset " .. want .. " of " .. norns.state.shortname .. " is not on this computer (" .. f .. "); only the saved parameter values are applied") end
       end
+    elseif pr and pr.script == P.script and pr.n == want then
+      did_pset = "read " .. want .. " by the script itself"
+    else
+      local ok, err = pcall(function() params:read(want) end)
+      did_pset = "read " .. want .. (why and (" (" .. why .. ")") or "") .. (ok and "" or (" (its callback failed: " .. tostring(err) .. ")"))
     end
-  elseif P.pset_last and not (M.pset_read and M.pset_read.script == P.script) then
-    -- the project has no record of a load (it was saved by a build that did not record it, or the pset was loaded in an earlier run): the pset last loaded or written (pset-last.txt) is read, as the script's own default would. Only the values saved in the project win over it
-    local f = norns.state.data .. norns.state.shortname .. "-" .. string.format("%02d", P.pset_last) .. ".pset"
     if util.file_exists(f) then
-      local ok, err = pcall(function() params:read(P.pset_last) end)
-      did_pset = "read " .. P.pset_last .. " (the last one used: the project had no record of a load)" .. (ok and "" or (" (its callback failed: " .. tostring(err) .. ")"))
+      norns.state.pset_last = want
+      M.pset_used = {script = P.script, n = want}
     end
   end
-  if P.pset_last and P.pset_last ~= norns.state.pset_last then
-    norns.state.pset_last = P.pset_last
+  local last = (want and util.file_exists(pset_file(want))) and want or P.pset_last
+  if last and last ~= tonumber(norns.state.pset_last) then
+    norns.state.pset_last = last
+  end
+  if last then
     local fd = io.open(norns.state.data .. "pset-last.txt", "w")
-    if fd then fd:write(tostring(P.pset_last)); fd:close() end
+    if fd then fd:write(tostring(last)); fd:close() end
   end
   local saved = {}
   for _, kv in ipairs(P.values) do saved[kv[1]] = kv[2] end
@@ -264,6 +304,7 @@ end
 
 --- Script.init of norns calls this when the script's own init has returned (the hook is set by install())
 function M.script_ready()
+  M.inited = norns.state.script -- (P2f) from now on a pset read or written is a "use"
   local P = M.pending
   if not P then return end
   if norns.state.script ~= P.script then return M.abandon("another script is loaded") end
@@ -297,10 +338,57 @@ function M.publish(force)
   return true
 end
 
+--- P2f: "this script already runs in another instance" on the norns screen. Set by core/script.lua (norns.companion_warn) when the main script is loaded and another instance runs the same one; shown over the screen for BANNER_S seconds once the script's start-up is done (or 6 s after the load when it never finishes), then the script's own screen is drawn again. The script still loads and runs: nothing here stops it
+local BANNER_S = 12
+function M.warn(name, others)
+  local plural = others == 1 and "INSTANCE:" or ("INSTANCES (" .. others .. "):")
+  M.warning = {script = norns.state.script, t0 = util.time(), lines = {"THIS SCRIPT ALREADY RUNS", "IN ANOTHER " .. plural, "SAVES MAY OVERWRITE"}}
+  M.banner = nil
+  M.log("WARNING: " .. tostring(name) .. " is already running in " .. others .. " other instance(s); it runs here too, what is saved last stays")
+end
+
+draw_banner = function()
+  local b = M.banner
+  if not (b and screen and screen.rect) then return end
+  screen.save()
+  screen.font_face(1)
+  screen.font_size(8)
+  screen.level(15)
+  screen.rect(0, 38, 128, 26)
+  screen.fill()
+  screen.level(0)
+  for i, t in ipairs(b.lines) do
+    screen.move(3, 38 + i * 8)
+    screen.text(t)
+  end
+  screen.restore()
+end
+
+local function redraw_script()
+  if _menu and _menu.mode then if _menu.redraw then _menu.redraw() end
+  elseif type(redraw) == "function" then redraw() end
+end
+
+function M.banner_step()
+  local W, t = M.warning, util.time()
+  if W and not M.banner then
+    if norns.state.script ~= W.script then M.warning = nil
+    elseif M.inited == W.script or t - W.t0 >= 6 then
+      M.banner = {lines = W.lines, t_end = t + BANNER_S}
+      M.warning = nil
+      pcall(redraw_script)
+    end
+  elseif M.banner and t >= M.banner.t_end then
+    M.banner = nil
+    pcall(redraw_script) -- the script's own picture is back
+  end
+end
+
 M.ticks = 0
 --- the tick (1 s): the saved params wait for the script; the snapshot is made every third tick
 function M.tick()
   M.ticks = M.ticks + 1
+  if M.warning or M.banner then pcall(M.banner_step) end
   if M.pending then pcall(M.step) end
   if M.ticks % 3 == 0 then M.publish() end
 end

@@ -90,6 +90,8 @@ function PS.read(self, filename, silent) -- (the real one parses the file and ru
   reads[#reads + 1] = n
   if self.on_read then self.on_read(n) end
 end
+local writes = {}
+function PS.write(self, filename, name) writes[#writes + 1] = filename end
 package.loaded["core/paramset"] = PS
 local function mkparams(sets)
   local ps = setmetatable({params = {}, lookup = {}, tTRIGGER = 6, tSEPARATOR = 7, tTEXT = 8, tBINARY = 5}, PS)
@@ -279,6 +281,105 @@ snap.begin_restore(); snap.script_ready(); now = now + 2.5; snap.step(); now = n
 check(#notes == 1 and notes[1]:find("is not on this computer", 1, true), "a missing pset is reported in norns.log")
 check(#reads == 0 and params.params[1].value == 140, "a missing pset: nothing read, the values applied")
 _norns.companion_note = nil
+
+
+-- 16. (P2f) the pset LAST USED comes back, loaded or saved; the script's own default read at start does not win over it
+local function reopen(project_text)
+  params = mkparams(sets); sets = {}; reads = {}
+  put(home .. "/project-params.txt", project_text)
+  snap.pset_read = nil; snap.pset_carried = nil; snap.pset_used = nil; snap.inited = nil
+  norns.state.pset_last = 1
+  snap.begin_restore()
+  params:read(1)                       -- the script's own start-up read of its default pset (mlre does this)
+  snap.script_ready()                  -- the script's init is done
+  now = now + 2.5; snap.step(); now = now + 1; snap.step()
+end
+local function last_read() return reads[#reads] end
+for _, n in ipairs({1, 2, 3}) do put(home .. "/dust/data/awake/awake-0" .. n .. ".pset", "-- pset\n") end
+-- (a) pset 2 is loaded by the owner (the menu's LOAD: params:read(2) and pset-last 2), the project is saved, reopened
+snap.pset_read = nil; snap.pset_carried = nil; snap.pset_used = nil; snap.inited = nil
+params = mkparams(sets); sets = {}; reads = {}
+snap.begin_restore(); params:read(1); snap.script_ready()   -- (a fresh run: start-up read of 1, then init is done)
+params:read(2); norns.state.pset_last = 2
+local text_a = snap.params_text()
+check(text_a:find("@pset_used 2\n", 1, true) ~= nil, "(a) the project records pset 2 as the last used (loaded)")
+reopen(text_a)
+check(last_read() == 2 and norns.state.pset_last == 2, "(a) after the reopen pset 2 is read (the script's own read of 1 does not win), pset_last 2 (last read " .. tostring(last_read()) .. ")")
+-- (b) only SAVED: pset 2 written, nothing loaded after the script's own read of 1
+snap.pset_read = nil; snap.pset_carried = nil; snap.pset_used = nil; snap.inited = nil
+params = mkparams(sets); sets = {}; reads = {}
+snap.begin_restore(); params:read(1); snap.script_ready()
+params:write(2, "saved only"); norns.state.pset_last = 2
+local text_b = snap.params_text()
+check(text_b:find("@pset_read 1\n", 1, true) ~= nil and text_b:find("@pset_used 2\n", 1, true) ~= nil, "(b) read 1, saved 2: the project records both and pset 2 as the last used")
+reopen(text_b)
+check(last_read() == 2 and norns.state.pset_last == 2, "(b) after the reopen pset 2 (the one that was only saved) is read (last read " .. tostring(last_read()) .. ")")
+-- (c) pset 1 loaded, then pset 2 saved
+snap.pset_read = nil; snap.pset_carried = nil; snap.pset_used = nil; snap.inited = nil
+params = mkparams(sets); sets = {}; reads = {}
+snap.begin_restore(); params:read(1); snap.script_ready()
+params:read(1); norns.state.pset_last = 1
+params:write(2, "after the load"); norns.state.pset_last = 2
+local text_c = snap.params_text()
+check(text_c:find("@pset_used 2\n", 1, true) ~= nil, "(c) load 1 then save 2: the last used is 2")
+reopen(text_c)
+check(last_read() == 2, "(c) after the reopen pset 2 is read (last read " .. tostring(last_read()) .. ")")
+-- a reopened project that is saved again keeps the last used pset without any new use
+check(snap.params_text():find("@pset_used 2\n", 1, true) ~= nil, "the last used pset is carried when the project is saved again")
+-- the script's own read at start-up alone is not a use: the project of a script that only reads its default records none
+snap.pset_read = nil; snap.pset_carried = nil; snap.pset_used = nil; snap.inited = nil
+params = mkparams(sets); sets = {}; reads = {}
+norns.companion_script_loading()
+params:read(1)
+check(snap.params_text():find("@pset_used \n", 1, true) ~= nil, "a start-up read of the default is not 'last used'")
+-- a project of build ff466af: read 1, norns' last used 2: the later one (2) comes back as the owner expects
+reopen((text_a:gsub("@pset_used 2", "@pset_used "):gsub("@pset_last %d", "@pset_last 2"):gsub("@pset_read %d", "@pset_read 1")))
+check(last_read() == 2, "a project of an earlier build (read 1, last used 2): pset 2 is read (last read " .. tostring(last_read()) .. ")")
+-- the used pset is gone from this computer: said so, nothing is read, the values are applied
+os.execute("rm -f '" .. home .. "/dust/data/awake/awake-02.pset'")
+local notes2 = {}
+_norns.companion_note = function(t) notes2[#notes2 + 1] = t end
+reopen(text_b)
+check(#notes2 == 1 and notes2[1]:find("pset 2", 1, true) ~= nil, "a used pset that is missing: said so in norns.log")
+_norns.companion_note = nil
+
+
+-- (P2f) the size and place of the windows are part of the project
+put(home .. "/main-window.conf", "x=40\ny=50\nw=700\nh=400\n"); put(home .. "/grid-window.conf", "x=5\ny=6\n")
+local tw = snap.collect()
+check(tw:find("@@ %d+ main%-window.conf\n") ~= nil and tw:find("@@ %d+ grid%-window.conf\n") ~= nil and tw:find("arc%-window.conf", 1) == nil, "main-window.conf and grid-window.conf are in the snapshot, an arc window file that is not there is not")
+
+-- 17. (P2f) the warning for a script that another instance runs: on the norns screen once the script's start-up is done, for 12 s, then the script's own picture comes back
+local calls, redraws, updates = {}, 0, 0
+screen = setmetatable({}, {__index = function(_, k) return function(...) calls[#calls + 1] = k end end})
+redraw = function() redraws = redraws + 1 end
+_norns.screen_update = function() updates = updates + 1 end
+snap.installed = false; snap.screen_wrapped = false; snap.install()  -- (wraps the screen update; the test's ParamSet stands in again)
+snap.inited = nil; snap.banner = nil
+norns.companion_script_loading()
+norns.companion_warn("awake", 2)
+check(snap.warning ~= nil and snap.banner == nil, "the warning waits for the script's start-up (the script draws its own screen first)")
+snap.banner_step()
+check(snap.banner == nil, "start-up not done: no banner yet")
+snap.script_ready()
+snap.banner_step()
+check(snap.banner ~= nil and redraws == 1, "start-up done: the banner is set and the screen is redrawn")
+_norns.screen_update()
+local rects = 0; for _, c in ipairs(calls) do if c == "rect" then rects = rects + 1 end end
+check(updates == 1 and rects == 1, "every screen update draws the banner over the script's picture (" .. rects .. " box)")
+now = now + 5; snap.banner_step()
+check(snap.banner ~= nil, "still there after 5 s")
+now = now + 8; snap.banner_step()
+check(snap.banner == nil and redraws == 2, "after 12 s the banner is gone and the script redraws")
+calls = {}; _norns.screen_update()
+check(#calls == 0 and updates == 2, "no banner: the screen update is norns' own, nothing drawn")
+-- a script that never finishes its start-up: the banner comes 6 s after the load
+norns.companion_script_loading(); norns.companion_warn("awake", 1)
+now = now + 5; snap.banner_step(); check(snap.banner == nil, "5 s after the load, no start-up yet: still waiting")
+now = now + 2; snap.banner_step(); check(snap.banner ~= nil, "6 s after the load the banner comes anyway")
+-- a new script is loaded: the banner of the old one goes
+norns.companion_script_loading()
+check(snap.banner == nil and snap.warning == nil, "loading a script takes the old warning away")
 
 if arg[2] then norns.state.name = "awake"; os.execute("rm -f '" .. dir .. "'/dust/data/awake/awake-[0-9][0-9].pset; true"); put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n"); put(arg[2], snap.collect()) end
 print(string.format("companion_snapshot_test: %d checks, %d failed", checks, fails))

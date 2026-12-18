@@ -76,5 +76,11 @@ Built: reusable working folders (`companion\instances\norns NN`, an OS-held lock
 Tests here: Lua suite 150, snapshot Lua 65, C++ restore 28, cross-compile of every changed C/C++ file. CI: `comp_share_test.exe`, `p2e-chain.ps1` pool and session, the P2d params chains (moved to the new layout), persist/restart chains.
 NOT testable here and not proved: Ableton, real grids, the owner's scripts, two real norns at the very same moment, antivirus, a synchronised profile folder. The local docs commit of P2d goes out with this push.
 
+## P2f (after the owner's test of ff466af in Ableton: layout, pool, tape, pset reload of a LOADED pset proved; a pset that was only SAVED, window size, no warning for the same script, the keys 1 2 3 / Q W A S Z X did not work)
+Approach and diagnosis: `docs/phase-p2f.md`. Decisions D-P2F-1..5. Push 2 plan (design only): `docs/design-next.md` G.
+Built: the project records the pset last USED, loaded or saved (`@pset_used`), a script's own start-up read does not count; the window files (norns, grid, arc: size and place) travel in the project; the warning "this script already runs in another instance" is drawn on the norns screen and logged, only for the main script, and the registry cannot stick (unload, failed load, dead or reused process number); `NORNS_HARDWARE_KEYS=1` for the companion (the standalone's own keys: the mapping was Lua code switched off in the plug-in).
+Tests here: snapshot Lua 86 checks, C++ restore 30, Lua suite 150, cross-compile of every changed C/C++ file. CI on the real companion (new): `p2d-chain.ps1 -Mode psets` (awake and mlre, cases a, b, c), `p2f-chain.ps1 -Mode keys` (every key of the mapping, the window files into a fresh working folder), `p2f-chain.ps1 -Mode warn` (several real instances at the same moment: same script, another script, ended, crashed, saved project), `comp_share_test.exe` (registry: dead program, reused number, unload).
+NOT testable here and not proved: Ableton, a real keyboard and window, a monitor that is gone, real grids, the owner's own scripts, Push 2.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

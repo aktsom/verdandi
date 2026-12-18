@@ -3,6 +3,10 @@
 --                            AFTER the load (the case that was lost), and print the values.
 -- VERDANDI_P2D_PHASE=check:  the project was reopened and the script loaded again by norns: print the values VERDANDI_P2D_WAIT seconds after the script's init (nothing is set by this mod).
 -- VERDANDI_P2D_SCRIPT: mlre or awake (the params this probe sets and watches). The lines "P2D STATE ..." are compared by the CI step. A metro does the timing (the clock of a plug-in follows the host).
+-- P2f: VERDANDI_P2D_PHASE=psets with VERDANDI_P2F_CASE = a | b | c: what the owner does with psets by hand, then the project is saved. The last USED pset must come back after the reopen (the CI reads the last "pset >> read:" line of the reopened run):
+--   a  save pset 1, save pset 2, LOAD pset 1                 (the last used is 1, a lower number than the highest one saved)
+--   b  save pset 1, save pset 2, never load anything         (the last used is 2: only saved)
+--   c  save pset 1, LOAD pset 1, edit, save pset 2           (loaded 1, then saved 2: the last used is 2, the project had read 1)
 local mod = require 'core/mods'
 local phase = os.getenv("VERDANDI_P2D_PHASE") or "check"
 local script = os.getenv("VERDANDI_P2D_SCRIPT") or "awake"
@@ -47,7 +51,29 @@ mod.hook.register("script_post_init", "p2d_mod", function()
   local m, done
   local function tick()
     local t = util.time() - t0
-    if phase == "author" then
+    if phase == "psets" then
+      -- the menu's SAVE is params:write(i, name) and then pset-last.txt and norns.state.pset_last = i; its LOAD is params:read(i) and the same
+      local function save(i) local ok, err = pcall(function() params:write(i, "p2f" .. i) end); local f = io.open(norns.state.data .. "pset-last.txt", "w"); if f then f:write(tostring(i)); f:close() end; norns.state.pset_last = i; say("pset " .. i .. " saved: " .. tostring(ok) .. (ok and "" or (" " .. tostring(err)))) end
+      local function load(i) local ok, err = pcall(function() params:read(i) end); local f = io.open(norns.state.data .. "pset-last.txt", "w"); if f then f:write(tostring(i)); f:close() end; norns.state.pset_last = i; say("pset " .. i .. " loaded: " .. tostring(ok) .. (ok and "" or (" " .. tostring(err)))) end
+      local case = os.getenv("VERDANDI_P2F_CASE") or "a"
+      if step == 0 and t >= 5 then
+        step = 1
+        for _, kv in ipairs(L.a) do setp(kv[1], kv[2]) end
+        save(1)
+      elseif step == 1 and t >= 8 then
+        step = 2
+        if case == "c" then load(1); for _, kv in ipairs(L.b) do setp(kv[1], kv[2]) end else for _, kv in ipairs(L.b) do setp(kv[1], kv[2]) end end
+      elseif step == 2 and t >= 11 then
+        step = 3
+        save(2)
+        if case == "a" then load(1) end
+      elseif step == 3 and t >= 14 then
+        step = 4
+        dump()
+        say("PSETS DONE case " .. case .. " last used " .. tostring(norns.state.pset_last))
+        done = true
+      end
+    elseif phase == "author" then
       if step == 0 and t >= 5 then
         step = 1
         for _, kv in ipairs(L.a) do setp(kv[1], kv[2]) end

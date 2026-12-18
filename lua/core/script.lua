@@ -269,11 +269,13 @@ Script.load = function(filename)
     norns.state.lib = path .. '/lib/'
     norns.state.data = _path.data .. name .. '/'
     norns.state.pset_last = 1
+    if norns.companion_script_loading then norns.companion_script_loading() end -- the plug-in's norns only (P2f): a script is loaded, its start-up is not done yet
     if _norns.companion_running then
-      -- the plug-in (P2e): script data is shared by every instance. say so when another instance runs the same script (the one that saves last wins, as on any norns)
+      -- the plug-in (P2e, P2f): script data is shared by every instance. say so when another instance runs the same main script (it stays allowed; the one that saves last wins, as on any norns)
       local ok, others = pcall(_norns.companion_running, norns.state.shortname)
       if ok and type(others) == "number" and others > 0 then
         _norns.companion_status("WARNING: " .. norns.state.shortname .. " is already running in " .. others .. " other instance(s): they share its data (psets, saved files); what is saved last stays")
+        if norns.companion_warn then norns.companion_warn(norns.state.shortname, others) end -- (P2f) the same on the norns screen
       end
     end
 
@@ -320,6 +322,7 @@ Script.load = function(filename)
       Script.run() -- load engine then run script-specified init function
     else
       Script.clear()
+      if _norns.companion_running then pcall(_norns.companion_running, "") end -- (P2f) the script did not load: it does not run here
     end
   end
 end

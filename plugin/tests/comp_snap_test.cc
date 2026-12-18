@@ -68,6 +68,12 @@ int main(int argc, char **argv) {
     CHECK(slurp(home + "/project-params.txt") == "@script x\n" && slurp(home + "/project-window.txt") == "pin=1\n", "the project entries are written over what was there");
     CHECK(slurp(home + "/audio.conf") == "monome_serial=newer\n", "audio.conf (a setting of the folder) is still kept");
     CHECK(std::string(rep).find("2 project entries") != std::string::npos, "the report names them");
+    // P2f: the window files (size and place) are project entries too: always written, only at the top of the home, nothing else with a similar name
+    CHECK(csn_path_ok("main-window.conf") && csn_path_ok("grid-window.conf") && csn_path_ok("arc-window.conf") && !csn_path_ok("other-window.conf") && !csn_path_ok("dust/main-window.conf"), "the three window files are fine, nothing else with a similar name");
+    put(home + "/main-window.conf", "x=1\ny=1\n");
+    std::string wsnap = "VSNAP1\n" + entry("main-window.conf", "x=40\ny=50\nw=700\nh=400\n") + entry("grid-window.conf", "x=5\ny=6\n");
+    csn_restore(wsnap.c_str(), home.c_str(), rep, sizeof rep);
+    CHECK(slurp(home + "/main-window.conf") == "x=40\ny=50\nw=700\nh=400\n" && slurp(home + "/grid-window.conf") == "x=5\ny=6\n", "the window files of the project are written over the ones that were there");
 
     // a text that is cut short: what is whole is written, nothing crashes
     std::string cut = snap.substr(0, snap.size() - 20);

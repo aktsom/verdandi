@@ -314,6 +314,26 @@ jobs:
         timeout-minutes: 30
         shell: pwsh
         run: plugin/ci/p2e-chain.ps1 -Mode session -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2l - PSETS (P2f): awake: the pset LAST USED comes back, saved or loaded (three cases a, b, c)"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: plugin/ci/p2d-chain.ps1 -Mode psets -Which awake -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2m - PSETS (P2f): mlre at a pinned commit, the same three cases"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: plugin/ci/p2d-chain.ps1 -Mode psets -Which mlre -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2n - KEYS and WINDOWS (P2f): the standalone's keys in a real norns of the plug-in; the size and place of the windows travel with the project"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        shell: pwsh
+        run: plugin/ci/p2f-chain.ps1 -Mode keys -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2o - WARN (P2f): the same script in two instances at the same moment: a warning on the norns screen, both run; other script, ended and crashed instances give none"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 60
+        shell: pwsh
+        run: plugin/ci/p2f-chain.ps1 -Mode warn -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

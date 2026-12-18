@@ -213,6 +213,24 @@ At migration the script data of the old folders is copied into the shared data w
 ## D-P2E-6 Two instances on one script (P2e)
 They share the script's data; the later save wins. The status window shows a warning when a script is loaded that another instance runs. No locking of script data (a norns script has none either).
 
+## D-P2F-1 The pset to bring back is the one last USED, loaded or saved (P2f)
+The project records the pset last used after the script's start-up (`@pset_used`); a script's own default read at start-up is not a use. Projects of earlier builds: norns' own last used (pset-last.txt) when its file exists and differs from the pset the project had read, else the pset it had read. Alternative (not built): always the highest number, or always what norns has in pset-last.txt without the project's own record. Recommendation: as built, because it is what the owner does by hand (save 2, reopen, 2 is back) and it cannot be fooled by a script's default read.
+
+## D-P2F-2 Window size and place travel with the project (P2f)
+The standalone's three window files are kept in the project. A window position that no screen shows now is not used and the window opens on the system's choice (a visible screen), the size is kept (standalone code, unchanged). Not built: a fixed default size for a new instance (a new instance keeps today's default).
+
+## D-P2F-3 The same script in two instances stays allowed, with a visible warning (the owner's decision)
+Built: a box on the norns screen for 12 s once the script is up, a log line, the script loads and runs. Two instances share the script's data folder; the later save of a file with the same name wins (as on any norns). Options for LATER, only if the owner needs them (nothing is built):
+- A. A named data set per instance (for example "mlre/instance 2"): a script's data folder is chosen by the owner per instance, so two instances never share saves. Needs a folder choice in the instance window and a rule for a project that moves to another computer. Would change where a script finds its psets, so it is the owner's call.
+- B. A capped backup of overwritten files: before a file in the shared data is replaced by another instance's write, the old one is copied to `companion\data-backup` (for example 5 versions per file, 200 MB in all, oldest removed first). Safety net without changing how scripts see their data; costs disk and a copy for every save.
+- C. A warning only (as built). Recommendation: C now; B if the owner loses a save once; A only if the owner wants two instances of one script with different data on purpose.
+
+## D-P2F-4 The standalone's keys in the plug-in (P2f)
+`NORNS_HARDWARE_KEYS=1` for the companion, the standalone's own value. The whole mapping of `lua/core/keyboard.lua` is then active in the norns window: 1 2 3 = K1 K2 K3, enter, keypad enter and space = K3, esc and backspace = K2, Q W / A S / Z X = E1 E2 E3 down and up, in a script the arrows are E2 (up and down) and E3 (left and right), Shift = 5 steps, and 5 6 / T Y / G H / B N turn the four rings of the virtual arc while its window is open and ARC KEYS is on. These keys are not passed on to scripts that read the keyboard themselves (a script that defines keyboard.code or keyboard.char gets the keys as on the standalone) and not while a text entry is open. Alternative: none needed. Question for the owner in the report: does any key now clash with what the owner types into a norns text entry or a script?
+
+## D-P2F-5 Push 2 in the plug-in is designed, not built (P2f)
+Staged plan in `design-next.md` section G. Nothing is built; the smallest first step needs an answer from the owner (whether Live passes the Push's MIDI OUT back, and the display question).
+
 ## Answers of the owner to the questions of the P2c report (recorded in P2d)
 The numbers are those of the P2c report to the owner.
 - Q11 (settings kept per project): per-project snapshot, as built. Approved.

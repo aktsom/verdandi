@@ -133,17 +133,38 @@ int cshare_replace(const char *from, const char *to) {
     return 0;
 }
 
+/* P2f: is the program whose number is in a registry file still the one that wrote it? A file of a program that ended without the system removing it (a power cut, a copied folder) must not be counted for ever. A number that another program has taken since is told by the time: the program started AFTER the file was made. */
+static int run_file_alive(const wchar_t *fname, const FILETIME *created) {
+    const wchar_t *us = wcsrchr(fname, L'_');
+    if (!us || us == fname || us[-1] != L'_') return 1; /* not a name of ours: counted as it was */
+    unsigned long pid = wcstoul(us + 1, NULL, 10);
+    if (pid == 0) return 1;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, (DWORD)pid);
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED ? 1 : 0; /* no such program */
+    int alive = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    if (alive) {
+        FILETIME c, e, k, u;
+        if (GetProcessTimes(h, &c, &e, &k, &u)) {
+            ULONGLONG pc = ((ULONGLONG)c.dwHighDateTime << 32) | c.dwLowDateTime, fc = ((ULONGLONG)created->dwHighDateTime << 32) | created->dwLowDateTime;
+            if (pc > fc + 20000000ULL) alive = 0; /* started more than 2 s after the file was made: the number was used again */
+        }
+    }
+    CloseHandle(h);
+    return alive;
+}
+
 int cshare_running(const wchar_t *dir, const char *name) {
     static HANDLE mine = INVALID_HANDLE_VALUE;
     if (!dir || !*dir) return -1;
-    wchar_t safe[80], pid[24], me[1300], pat[1300], mine_name[200];
-    size_t k = 0;
-    for (const char *c = name; *c && k < 60; c++) safe[k++] = (isalnum((unsigned char)*c) || *c == '_' || *c == '-') ? (wchar_t)*c : L'_';
-    safe[k] = 0;
     if (mine != INVALID_HANDLE_VALUE) {
         CloseHandle(mine); /* delete-on-close: the file of the script that ran before goes */
         mine = INVALID_HANDLE_VALUE;
     }
+    if (!name || !*name) return 0; /* P2f: no script runs any more in this instance (it failed to load): only the registration goes */
+    wchar_t safe[80], pid[24], me[1300], pat[1300], mine_name[200];
+    size_t k = 0;
+    for (const char *c = name; *c && k < 60; c++) safe[k++] = (isalnum((unsigned char)*c) || *c == '_' || *c == '-') ? (wchar_t)*c : L'_';
+    safe[k] = 0;
     _snwprintf(pid, 24, L"%lu", (unsigned long)GetCurrentProcessId());
     CreateDirectoryW(dir, NULL);
     _snwprintf(mine_name, 200, L"%ls__%ls.run", safe, pid);
@@ -155,7 +176,14 @@ int cshare_running(const wchar_t *dir, const char *name) {
     HANDLE h = FindFirstFileW(pat, &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
-            if (wcscmp(fd.cFileName, mine_name) != 0) others++;
+            if (wcscmp(fd.cFileName, mine_name) == 0) continue;
+            if (run_file_alive(fd.cFileName, &fd.ftCreationTime)) {
+                others++;
+            } else {
+                wchar_t dead[1300];
+                _snwprintf(dead, 1300, L"%ls\\%ls", dir, fd.cFileName);
+                DeleteFileW(dead); /* the registry never stays stuck */
+            }
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }

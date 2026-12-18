@@ -70,7 +70,8 @@ bool make_parents(const std::string &path) {
 
 // P2d: the two entries that are the project's own state and not a setting of the folder (the saved params of the running script, the window's PIN)
 extern "C" int csn_is_project_entry(const char *rel) {
-    return rel && (strcmp(rel, "project-params.txt") == 0 || strcmp(rel, "project-window.txt") == 0);
+    // P2f: and where the owner left the windows (the standalone's own files, size and place: main-window.conf, grid-window.conf, arc-window.conf)
+    return rel && (strcmp(rel, "project-params.txt") == 0 || strcmp(rel, "project-window.txt") == 0 || strcmp(rel, "main-window.conf") == 0 || strcmp(rel, "grid-window.conf") == 0 || strcmp(rel, "arc-window.conf") == 0);
 }
 
 extern "C" int csn_path_ok(const char *rel) {

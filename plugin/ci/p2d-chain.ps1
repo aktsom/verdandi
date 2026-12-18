@@ -6,8 +6,11 @@
 #                           check below could pass for a reason that has nothing to do with the new code (this is what the owner saw: the script is loaded again but its params are not)
 #              B   reopen   the same project: the script is loaded again by norns, the saved params are applied once its start-up is done; the values are the ones of A
 #              C   moved    the instance's settings folder is DELETED (another computer): the snapshot fills a fresh folder, the values are the ones of A again
+#   psets    -Which awake|mlre   (P2f) the pset that was LAST USED comes back, saved or loaded: three cases of what the owner does by hand with the menu (the probe mod, VERDANDI_P2F_CASE a, b, c), each in a project that is saved and reopened;
+#            the last "pset >> read:" line of the reopened run must name the pset that was last used, and norns' own pset_last must be that number
+#              a  save 1, save 2, LOAD 1 -> 1      b  save 1, save 2, no load -> 2      c  save 1, LOAD 1, edit, save 2 -> 2 (the project had READ 1: the case the owner lost)
 # What this does not prove: Ableton, real grids, the owner's own scripts (these two scripts are the public ones), an antivirus program.
-param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [ValidateSet('params')][string]$Mode = 'params', [ValidateSet('awake', 'mlre')][string]$Which = 'awake')
+param([Parameter(Mandatory = $true)][string]$Pkg, [Parameter(Mandatory = $true)][string]$TestHost, [ValidateSet('params', 'psets')][string]$Mode = 'params', [ValidateSet('awake', 'mlre')][string]$Which = 'awake')
 $ErrorActionPreference = 'Stop'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
 $runtime = Join-Path $Pkg 'runtime'
@@ -69,7 +72,7 @@ function Run-Session($base, $id, $tag, $seconds, $stIn, $stOut) {
 }
 function Lines($t, $prefix) { (($t -split "`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match "^$prefix" }) -join "`n" }
 
-if ($Mode -eq 'params') {
+if ($Mode -eq 'params' -or $Mode -eq 'psets') {
     $pins = @{ awake = @('https://github.com/tehn/awake', '19c68fef950e2d54bee5add49cd5612074a9a99e');
                mlre  = @('https://github.com/sonocircuit/mlre', 'ba88531bd31656ec33b54beee4f67c5438ae7d35') }
     $src = Join-Path $env:RUNNER_TEMP "p2d-src-$Which"
@@ -97,6 +100,41 @@ if ($Mode -eq 'params') {
             Set-Content -Path (Join-Path $dataDir 'system.mods') -Value "return {`n-- Table: {1}`n{`n   `"p2d_mod`",`n},`n}" -Encoding ascii
         }
     }
+    if ($Mode -eq 'psets') {
+        $expect = @{ a = 1; b = 2; c = 2 }
+        foreach ($case in 'a', 'b', 'c') {
+            $base = New-Base "$tag0-$case"
+            $stP = Join-Path $env:RUNNER_TEMP "$tag0-psets-$case.bin"; $stQ = Join-Path $env:RUNNER_TEMP "$tag0-psets-$case-after.bin"
+            Remove-Item $stP, $stQ -ErrorAction SilentlyContinue
+            $n = $expect[$case]
+            $env:VERDANDI_P2D_SCRIPT = $Which
+            $env:VERDANDI_P2F_CASE = $case
+            Put-Scripts $true
+            $env:VERDANDI_P2D_PHASE = 'psets'
+            $env:VERDANDI_COMPANION_TEST_SCRIPT = $scriptPath
+            $null = Run-Session $base $id "P$case-A" 100 '-' $stP
+            Remove-Item Env:VERDANDI_COMPANION_TEST_SCRIPT, Env:VERDANDI_P2E_SYSTEM_SEED -ErrorAction SilentlyContinue
+            $outA = Slurp (Join-Path $env:RUNNER_TEMP "$tag0-P$case-A-norns-out.log")
+            ($outA -split "`n") | Where-Object { $_ -match 'P2D (pset|PSETS)' } | ForEach-Object { Write-Host "  case ${case} A: $($_.TrimEnd())" }
+            if ($outA -notmatch "P2D PSETS DONE case $case") { $bad += "case ${case} A: the probe did not finish" }
+            if (-not (Test-Path $stP)) { $bad += "case ${case} A: the project state was not saved" }
+            $env:VERDANDI_P2D_PHASE = 'check'
+            $env:VERDANDI_P2D_WAIT = '30'
+            $null = Run-Session $base $id "P$case-B" 110 $stP $stQ
+            $outB = Slurp (Join-Path $env:RUNNER_TEMP "$tag0-P$case-B-norns-out.log")
+            $nlB = Slurp (Join-Path $env:RUNNER_TEMP "$tag0-P$case-B-norns.log")
+            $reads = @([regex]::Matches($outB, 'pset >> read: [^\r\n]*-(\d\d)\.pset') | ForEach-Object { [int]$_.Groups[1].Value })
+            Write-Host "case ${case}: the psets read in the reopened run, in order: $($reads -join ', '); expected last: $n"
+            ($outB -split "`n") | Where-Object { $_ -match 'project params|P2D STATE pset_last' } | ForEach-Object { Write-Host "  case ${case} B: $($_.TrimEnd())" }
+            if ($outB -notmatch 'P2D CHECK DONE') { $bad += "case ${case} B: the probe did not finish" }
+            if ($reads.Count -eq 0 -or $reads[-1] -ne $n) { $bad += "case ${case}: the last pset read after the reopen is $(if ($reads.Count) { $reads[-1] } else { 'none' }), not $n (the one last used)" }
+            if ($outB -notmatch "P2D STATE pset_last=$n") { $bad += "case ${case}: norns' pset_last after the reopen is not $n" }
+            if ($outB -notmatch "project params: applied to [^\r\n]*: pset read $n") { $bad += "case ${case}: norns.log does not say that pset $n was read when the saved params were applied" }
+            Remove-Item Env:VERDANDI_P2D_PHASE, Env:VERDANDI_P2D_WAIT -ErrorAction SilentlyContinue
+        }
+        Remove-Item Env:VERDANDI_P2F_CASE, Env:VERDANDI_P2D_SCRIPT -ErrorAction SilentlyContinue
+    }
+    else {
     $stA = Join-Path $env:RUNNER_TEMP "$tag0-state-A.bin"; $stB0 = Join-Path $env:RUNNER_TEMP "$tag0-state-B0.bin"; $stB = Join-Path $env:RUNNER_TEMP "$tag0-state-B.bin"; $stC = Join-Path $env:RUNNER_TEMP "$tag0-state-C.bin"
     Remove-Item $stA, $stB0, $stB, $stC -ErrorAction SilentlyContinue
     $env:VERDANDI_P2D_SCRIPT = $Which
@@ -156,6 +194,7 @@ if ($Mode -eq 'params') {
     if ($outC -notmatch 'project params: applied to [^\r\n]*: pset (read 1|read 1 by the script itself)') { $bad += 'C: the pset of the project (pset 1) was not read after the move (the project keeps which pset was loaded: P2e)' }
     if ($stateC -ne $stateA) { $bad += "C: the values in a fresh folder are not the ones before:`n--- A`n$stateA`n--- C`n$stateC" }
     Remove-Item Env:VERDANDI_P2D_PHASE, Env:VERDANDI_P2D_SCRIPT, Env:VERDANDI_P2D_WAIT -ErrorAction SilentlyContinue
+    }
 }
 # (the 'folders' mode of P2d is replaced by plugin/ci/p2e-chain.ps1: the sample library, the tape and the data are now shared and the working folders are a pool)
 Write-Host '--- programs of the runtime folder still running after the stop (must be none)'

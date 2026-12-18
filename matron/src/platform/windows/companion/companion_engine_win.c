@@ -858,6 +858,7 @@ int vcomp_engine_prepare(void) {
     venvW(L"HOME", home_f);
     venvW(L"NORNS_HOME", home_f);
     venvW(L"NORNS_PLATFORM", L"windows");
+    venvW(L"NORNS_HARDWARE_KEYS", L"1"); /* P2f: the computer keyboard acts as the norns keys and encoders, the same code and the same keys as the standalone's launcher gives (lua/core/keyboard.lua: 1 2 3 = K1-K3, Q W / A S / Z X = E1-E3, arrows, enter, space, esc, backspace) */
     {   /* each instance names its windows (norns, grid, arc, keys) with its number: "Verdandi plug-in 2" */
         wchar_t nm[48];
         char nma[48];

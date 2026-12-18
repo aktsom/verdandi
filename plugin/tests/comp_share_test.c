@@ -43,6 +43,10 @@ int main(int argc, char **argv) {
         const char *mode = argv[2], *dir = argv[3];
         int n = atoi(argv[4]);
         char path[1000], got[1100], tmp[1100];
+        if (!strcmp(mode, "hold")) { /* P2f: a program that only lives for n seconds */
+            Sleep(n * 1000);
+            return 0;
+        }
         if (!strcmp(mode, "claim")) {
             snprintf(path, sizeof path, "%s/0001.wav", dir);
             char list[1000];
@@ -173,6 +177,43 @@ int main(int argc, char **argv) {
         int after = cshare_running(wd, "mlre");
         CHECK(after == 0, "the program that was killed is not in the registry any more");
         printf("running: others seen %d, after the kill %d\n", others, after);
+        /* P2f: a file that a program left (a power cut, a copied folder) is not counted and goes; a number that was used again by another program is told by the time; unloading takes the registration away */
+        char stale[1000];
+        wchar_t ws[1100];
+        snprintf(stale, sizeof stale, "%s/mlre__4000000.run", d);
+        FILE *sf = fopen(stale, "wb");
+        if (sf) { fputs("x", sf); fclose(sf); }
+        CHECK(cshare_running(wd, "mlre") == 0, "a registry file of a program that is not there is not counted");
+        CHECK(GetFileAttributesA(stale) == INVALID_FILE_ATTRIBUTES, "and it is removed (the registry never stays stuck)");
+        HANDLE sleeper = spawn(self, "child hold x 20");
+        Sleep(300);
+        char reused[1100];
+        snprintf(reused, sizeof reused, "%s/mlre__%lu.run", d, (unsigned long)GetProcessId(sleeper));
+        sf = fopen(reused, "wb");
+        if (sf) { fputs("x", sf); fclose(sf); }
+        CHECK(cshare_running(wd, "mlre") == 1, "a file of a program that is running counts");
+        HANDLE fh = CreateFileA(reused, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (fh != INVALID_HANDLE_VALUE) {
+            FILETIME old; ULARGE_INTEGER u; GetSystemTimeAsFileTime(&old); u.LowPart = old.dwLowDateTime; u.HighPart = old.dwHighDateTime; u.QuadPart -= 864000000000ULL; old.dwLowDateTime = u.LowPart; old.dwHighDateTime = u.HighPart;
+            SetFileTime(fh, &old, NULL, NULL);
+            CloseHandle(fh);
+        }
+        CHECK(cshare_running(wd, "mlre") == 0, "a file made long BEFORE its program started (the number was used again) is not counted");
+        TerminateProcess(sleeper, 1);
+        CloseHandle(sleeper);
+        DeleteFileA(reused);
+        CHECK(cshare_running(wd, "mlre") == 0, "alone again");
+        CHECK(cshare_running(wd, "") == 0, "no script (the load failed): only the registration goes");
+        snprintf(cmd, sizeof cmd, "child running %s 5", d);
+        HANDLE b = spawn(self, cmd);
+        int seen = 0;
+        for (int i = 0; i < 100 && !seen; i++) { Sleep(100); seen = cshare_running(wd, "mlre"); }
+        CHECK(seen == 1, "again: the other program is seen");
+        CHECK(cshare_running(wd, "mlre") == 1, "the same script loaded again in the same instance does not count itself");
+        TerminateProcess(b, 1);
+        WaitForSingleObject(b, 5000);
+        CloseHandle(b);
+        (void)ws;
     }
     { /* tape: a file of this instance keeps its name, a file of another instance (or of an unknown writer) never */
         char d[900], own[1000], got[1100];

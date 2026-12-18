@@ -123,3 +123,9 @@ WORKING FOLDERS, SHARED DATA AND TAPE (build of P2e)
   Scripts and samples stay linked to your standalone's Verdandi\dust when it has them.
   Two instances that run the same script share its data (the later save wins); the plug-in window says so when you load a script that another instance already runs.
   If a project's pset is not on this computer, norns.log says "is not on this computer"; the saved parameter values are still applied.
+
+KEYS, WINDOW SIZE, PSETS, THE SAME SCRIPT TWICE (build of P2f)
+  The computer keyboard works in the norns window as in the standalone: 1 2 3 = K1 K2 K3, Enter and Space = K3, Esc and Backspace = K2, Q W / A S / Z X = E1 E2 E3, and in a script the arrows are E2 and E3 (Shift = 5 steps).
+  The size and place of the norns window (and the grid and arc windows) are kept in the project. A place that no screen shows any more is not used: the window opens on a visible screen.
+  The pset you used last (loaded OR saved) comes back after a reopen, before the saved parameter values are applied.
+  A script that another instance already runs still loads and runs. The norns screen shows a box for 12 seconds: the instances share the script's data, the later save of a file with the same name wins.
