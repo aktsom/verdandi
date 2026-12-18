@@ -13,7 +13,7 @@ m.key = function(n,z)
     _menu.redraw()
     if _norns.listdir then
       -- no rm in the Windows build
-      for _, f in ipairs({paths.dust.."data/system.pset", paths.dust.."data/system.state", paths.favorites, paths.enabled_mods, paths.display_settings}) do os.remove(f) end
+      for _, f in ipairs({paths.system.."system.pset", paths.system.."system.state", paths.favorites, paths.enabled_mods, paths.display_settings}) do os.remove(f) end
     else
     _norns.execute("rm ~/dust/data/system.pset")
     _norns.execute("rm ~/dust/data/system.state")

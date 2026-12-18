@@ -241,7 +241,7 @@ bool CompanionLink::spawn(std::string &err) {
         cipc_store(&s->have_snap_seq, 0);
         snapSeq_ = 0;
         char sb[200];
-        std::snprintf(sb, sizeof sb, "settings snapshot handed to the companion: %u bytes (this instance's settings folder is id-%08x)", (unsigned)snap.size(), info_->instanceId.load());
+        std::snprintf(sb, sizeof sb, "settings snapshot handed to the companion: %u bytes (id %08x)", (unsigned)snap.size(), info_->instanceId.load());
         log(sb);
         std::string one = info_->getDevRecord();
         if (one.empty()) one = "v1";
@@ -550,7 +550,7 @@ void CompanionLink::loop() {
                     info_->linkSeconds.store((uint32_t)((double)cipc_load(&s->comp_engine_ms) / 1000.0 + 0.5));
                     setState(kLinkRunning, b);
                 } else if (want == kLinkEngineFailed) {
-                    setState(kLinkEngineFailed, "norns is up, but the sound engine failed: " + (etext.empty() ? std::string("(no reason given; see sclang.log)") : etext) + "  No sound. Logs: %USERPROFILE%\\Verdandi\\companion\\id-" + hex8(info_->instanceId.load()) + "\\logs");
+                    setState(kLinkEngineFailed, "norns is up, but the sound engine failed: " + (etext.empty() ? std::string("(no reason given; see sclang.log)") : etext) + "  No sound. Logs: %USERPROFILE%\\Verdandi\\companion\\instances\\norns NN\\logs (the newest one; the instance id is " + hex8(info_->instanceId.load()) + ")");
                 } else {
                     std::snprintf(b, sizeof b, "norns is up (after %.1f s), the sound engine is starting ...", normsUpAt);
                     setState(kLinkEngineStarting, std::string(b) + (etext.empty() ? "" : "  " + etext));

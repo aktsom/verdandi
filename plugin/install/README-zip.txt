@@ -85,7 +85,7 @@ SUPERCOLLIDER EXTENSIONS (mi-UGens such as MiPlaits, sc3-plugins, NamAmp)
 THE LOG
   The plug-in writes what the host does to   %USERPROFILE%\Verdandi\logs\companion-test.log
   (the file is cut at 2 MB; the older part is kept as companion-test.log.1). Paste the relevant lines back when asked.
-  The companion's own logs: %USERPROFILE%\Verdandi\companion\id-<id>\logs\   (<id> is the 8 characters shown in the plug-in window under "Settings folder")
+  The companion's own logs: %USERPROFILE%\Verdandi\companion\instances\norns NN\logs\   (NN: the working folder this instance has borrowed; the newest log is the one of the instance you just used. Builds before P2e used id-<id>\logs)
     norns.log (every line starts with the seconds since the start), sclang.log (SuperCollider's own output), norns-out.log,
     engine-diagnosis.txt (only when the engine was slow or failed: what sclang was doing), engine-reason.txt (why, in plain words, only when it failed).
   The log of the start before the last one is kept as norns.1.log, sclang.1.log.
@@ -110,3 +110,16 @@ PARAMETERS AFTER A REOPEN, SAMPLES AND TAPE, PIN (build of P2d)
   audio folder with files keeps it (the log says so). The program never cleans up folders.
   PIN (always on top) of the norns window is saved in the project and set again when the project opens.
   On the norns screen a grid that another instance holds is marked "(in use by 1)".
+
+WORKING FOLDERS, SHARED DATA AND TAPE (build of P2e)
+  Everything is under  %USERPROFILE%\Verdandi\companion\
+    instances\norns 01, norns 02, ...   working folders. A running instance BORROWS one and gives it back when it ends (track deleted, project closed, Live closed or crashed). A new folder is made only
+                                        when all are in use, so the number of folders is the most instances you ever ran at the same moment. They hold logs and settings the project can always fill again.
+    data\      script data and psets of ALL plug-in instances (mlre sessions, awake psets, ...). Your standalone's data is never used or changed.
+    tape\      recordings of ALL plug-in instances. A recording name that is taken gets the date, the time and a counter; nothing is overwritten.
+    shared\    SuperCollider packs; the samples when there is no standalone (shared\audio) and the scripts when there is no standalone (shared\code)
+    old\       the id-... and instance-N folders of earlier builds, moved here the first time (nothing is deleted). Their script data was COPIED into data\ where the name was free.
+                Tape recordings of earlier builds stay in old\id-...\home\dust\tape: copy them to tape\ by hand if you want them in the TAPE page.
+  Scripts and samples stay linked to your standalone's Verdandi\dust when it has them.
+  Two instances that run the same script share its data (the later save wins); the plug-in window says so when you load a script that another instance already runs.
+  If a project's pset is not on this computer, norns.log says "is not on this computer"; the saved parameter values are still applied.

@@ -120,6 +120,8 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
             continue;
         }
         std::string full = home + "/" + rel;
+        if (rel.compare(0, 17, "dust/data/system.") == 0 && rel.find('/', 10) == std::string::npos) // P2e: the system's files (system.state, ...) are in this instance's own folder <home>/system/, dust/data is shared by every instance. The snapshot keeps its names (projects of earlier builds read the same way)
+            full = home + "/system/" + rel.substr(10);
         if (csn_is_project_entry(rel.c_str())) { // P2d: always written, a file of an earlier start is not newer than the project (it is taken away when norns has read it)
             if (make_parents(full) && write_all(full, data)) project++;
             else refused++;

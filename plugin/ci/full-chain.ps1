@@ -69,9 +69,10 @@ if ($Mode -eq 'populated') {
 $env:VERDANDI_COMPANION_DIR = $runtime
 $env:VERDANDI_COMPANION_HEADLESS = '1'
 $env:VERDANDI_P2C_ID = '00c0ffee'   # P2c: the settings folder of an instance is named by its id: the test host gives this instance one, so the test knows the folder
-$cHome = Join-Path $companionBase 'companion\id-00c0ffee'
+$cHome = Join-Path $companionBase 'companion\instances\norns 01'   # P2e: the working folder is borrowed from the pool: the first (only) instance gets norns 01
 Remove-Item -Recurse -Force $cHome -ErrorAction SilentlyContinue   # a first start of this instance
 $homeDir = Join-Path $cHome 'home'
+$sharedCode = Join-Path $companionBase 'companion\shared\code'   # (a PC without a standalone: the scripts of every instance)
 
 if ($Mode -eq 'populated') {
     # the test script goes into the (shared) dust\code of the standalone's home, which the companion's home links to
@@ -82,12 +83,12 @@ if ($Mode -eq 'populated') {
     foreach ($d in 'extensions', '.local\share\SuperCollider\Extensions') { New-Item -ItemType Directory -Force -Path (Join-Path $homeDir $d) | Out-Null }
     Write-Host "stale state made: empty real folders extensions and .local\share\SuperCollider\Extensions in $homeDir"
 } elseif ($Mode -eq 'fresh' -or $Mode -eq 'grid' -or $Mode -eq 'mods' -or $Mode -eq 'mods-repro' -or $Mode -eq 'devices') {
-    $tsd = Join-Path $homeDir 'dust\code\p1_sound_test'
+    $tsd = Join-Path $sharedCode 'p1_sound_test'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Copy-Item $scriptSrc (Join-Path $tsd 'p1_sound_test.lua') -Force
 } else {
     # missing: a script class whose StartUp function needs MiPlaits (the owner's trace: 'FunctionDef in Method Meta_Emplaitress:initClass'): an error in a StartUp function stops the rest of them, norns' start-up included, when it runs first: the probe puts its function at the FRONT of the list, and no packs installed
-    $tsd = Join-Path $homeDir 'dust\code\p1_missing_probe'
+    $tsd = Join-Path $sharedCode 'p1_missing_probe'
     New-Item -ItemType Directory -Force -Path $tsd | Out-Null
     Set-Content -Path (Join-Path $tsd 'P1MissingProbe.sc') -Value "P1MissingProbe { *initClass { StartUp.objects = [{ MiPlaits.ar(60) }] ++ (StartUp.objects ? []) } }" -Encoding ascii
     $env:VERDANDI_COMPANION_NO_SEED = '1'
@@ -122,8 +123,9 @@ if ($Mode -eq 'grid') {
 }
 if ($Mode -eq 'mods' -or $Mode -eq 'mods-repro') {
     # the probe, and the two mods at pinned commits (the public repositories of their authors)
-    $codeDir = Join-Path $homeDir 'dust\code'
-    $dataDir = Join-Path $homeDir 'dust\data'
+    $codeDir = $sharedCode
+    $dataDir = Join-Path $env:RUNNER_TEMP 'full-system-seed'   # P2e: the system files of the instance are in its borrowed working folder; a CI switch hands the companion this folder to start with
+    $env:VERDANDI_P2E_SYSTEM_SEED = $dataDir
     New-Item -ItemType Directory -Force -Path (Join-Path $codeDir 'sidvagn_probe') | Out-Null
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     Copy-Item (Join-Path $PSScriptRoot 'sidvagn-probe\sidvagn_probe.lua') (Join-Path $codeDir 'sidvagn_probe\sidvagn_probe.lua') -Force

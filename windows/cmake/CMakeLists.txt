@@ -137,6 +137,7 @@ if(VERDANDI_BUILD_COMPANION)
     ${REPO}/matron/src/platform/windows/companion/comp_real_glue.cc
     ${REPO}/matron/src/platform/windows/companion/comp_snap.cc
     ${REPO}/matron/src/platform/windows/companion/comp_claim_win.c
+    ${REPO}/matron/src/platform/windows/companion/comp_share.c
     ${REPO}/matron/src/platform/windows/companion/companion_engine_win.c
     ${REPO}/matron/src/clocks/clock_host.cc)
   add_executable(norns-companion ${COMPANION_SOURCES} ${VERDANDI_UTF8_RC})

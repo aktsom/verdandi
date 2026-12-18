@@ -269,6 +269,13 @@ Script.load = function(filename)
     norns.state.lib = path .. '/lib/'
     norns.state.data = _path.data .. name .. '/'
     norns.state.pset_last = 1
+    if _norns.companion_running then
+      -- the plug-in (P2e): script data is shared by every instance. say so when another instance runs the same script (the one that saves last wins, as on any norns)
+      local ok, others = pcall(_norns.companion_running, norns.state.shortname)
+      if ok and type(others) == "number" and others > 0 then
+        _norns.companion_status("WARNING: " .. norns.state.shortname .. " is already running in " .. others .. " other instance(s): they share its data (psets, saved files); what is saved last stays")
+      end
+    end
 
     if util.file_exists(norns.state.data) == false then
       print("### initializing data folder")

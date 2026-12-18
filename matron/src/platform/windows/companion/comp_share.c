@@ -1,0 +1,98 @@
+/* comp_share.c (plugin stage P2e): see comp_share.h */
+#include "comp_share.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <windows.h>
+
+static void to_wide(const char *u8, wchar_t *w, size_t n) {
+    int k = MultiByteToWideChar(CP_UTF8, 0, u8, -1, w, (int)n);
+    if (k <= 0) w[0] = 0;
+    for (wchar_t *p = w; *p; p++) if (*p == L'/') *p = L'\\';
+}
+static void to_utf8(const wchar_t *w, char *u8, size_t n) {
+    int k = WideCharToMultiByte(CP_UTF8, 0, w, -1, u8, (int)n, NULL, NULL);
+    if (k <= 0) u8[0] = 0;
+    for (char *p = u8; *p; p++) if (*p == '\\') *p = '/';
+}
+static int create_new(const wchar_t *path) {
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    CloseHandle(h);
+    return 1;
+}
+
+int cshare_claim(const char *path, char *out, size_t out_n) {
+    wchar_t w[1200], cand[1300], stamp[48], num[16];
+    snprintf(out, out_n, "%s", path);
+    to_wide(path, w, 1200);
+    if (!w[0]) return 0;
+    if (create_new(w)) return 1;
+    wchar_t ext[64] = L"";
+    wchar_t *dot = wcsrchr(w, L'.'), *sl = wcsrchr(w, L'\\');
+    if (dot && (!sl || dot > sl) && wcslen(dot) < 60) {
+        wcscpy(ext, dot);
+        *dot = 0;
+    }
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    _snwprintf(stamp, 48, L"-%04d%02d%02d-%02d%02d%02d-", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    for (int n = 1; n < 10000; n++) {
+        _snwprintf(num, 16, L"%d", n);
+        _snwprintf(cand, 1300, L"%ls%ls%ls%ls", w, stamp, num, ext);
+        if (create_new(cand)) {
+            to_utf8(cand, out, out_n);
+            return 2;
+        }
+    }
+    return 0;
+}
+
+int cshare_replace(const char *from, const char *to) {
+    wchar_t a[1200], b[1200];
+    to_wide(from, a, 1200);
+    to_wide(to, b, 1200);
+    for (int i = 0; i < 100; i++) { /* the target is open at this moment (another instance reads it, a virus scanner looks at it): the replace waits a moment and tries again, up to 2 s */
+        if (MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
+        DWORD e = GetLastError();
+        if (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION) break;
+        Sleep(20);
+    }
+    /* still refused: the new content is copied over the old (a pset is never lost), and the temporary file goes */
+    if (CopyFileW(a, b, FALSE)) {
+        DeleteFileW(a);
+        return 1;
+    }
+    return 0;
+}
+
+int cshare_running(const wchar_t *dir, const char *name) {
+    static HANDLE mine = INVALID_HANDLE_VALUE;
+    if (!dir || !*dir) return -1;
+    wchar_t safe[80], pid[24], me[1300], pat[1300], mine_name[200];
+    size_t k = 0;
+    for (const char *c = name; *c && k < 60; c++) safe[k++] = (isalnum((unsigned char)*c) || *c == '_' || *c == '-') ? (wchar_t)*c : L'_';
+    safe[k] = 0;
+    if (mine != INVALID_HANDLE_VALUE) {
+        CloseHandle(mine); /* delete-on-close: the file of the script that ran before goes */
+        mine = INVALID_HANDLE_VALUE;
+    }
+    _snwprintf(pid, 24, L"%lu", (unsigned long)GetCurrentProcessId());
+    CreateDirectoryW(dir, NULL);
+    _snwprintf(mine_name, 200, L"%ls__%ls.run", safe, pid);
+    _snwprintf(me, 1300, L"%ls\\%ls", dir, mine_name);
+    mine = CreateFileW(me, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    _snwprintf(pat, 1300, L"%ls\\%ls__*.run", dir, safe);
+    WIN32_FIND_DATAW fd;
+    int others = 0;
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(fd.cFileName, mine_name) != 0) others++;
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    return others;
+}

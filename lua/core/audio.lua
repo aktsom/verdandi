@@ -324,6 +324,8 @@ end
 --- open a tape recording file.
 -- @param file
 Audio.tape_record_open = function(file)
+  -- the plug-in (P2e): the tape folder is shared by every instance. the name is claimed in one atomic step, and when it is taken (another instance, an earlier take) the name gets the date, the time and a counter. Nothing is ever overwritten
+  if _norns.companion_claim and type(file) == "string" then file = _norns.companion_claim(file) end
   _norns.tape_record_open(file)
 end
 

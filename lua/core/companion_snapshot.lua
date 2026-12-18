@@ -23,6 +23,7 @@ local last = nil
 M.skipped = {}
 M.pending = nil     -- the project's saved params while they wait for the script's start-up: {text, script, pset_read, pset_last, values = {{id, value}}, t0, ready_t, last}
 M.pset_read = nil   -- {script, n}: the pset number this run of the script has read (ParamSet.read, wrapped)
+M.pset_carried = nil -- {script, n}: the pset the PROJECT says was loaded (from an earlier run of the script): kept until this run reads one itself, so a project that is reopened and saved again does not lose it (P2e)
 M.log = function(s) print("project params: " .. s) end
 
 local function slash(p) return (tostring(p):gsub("\\", "/")) end
@@ -52,10 +53,10 @@ end
 function M.files()
   local h = home()
   local d = slash(_path.data):gsub("/+$", "")
-  d = d
+  local sysd = slash(_path.system or _path.data):gsub("/+$", "") -- the system's files: this instance's own folder in the plug-in (P2e), dust/data elsewhere
   local fixed = {"system.state", "system.mods", "system.display", "system.favorites", "system.kbd_layout", "system.pset"}
   local out = {}
-  for _, n in ipairs(fixed) do out[#out + 1] = {"dust/data/" .. n, d .. "/" .. n} end
+  for _, n in ipairs(fixed) do out[#out + 1] = {"dust/data/" .. n, sysd .. "/" .. n} end -- (the name in the snapshot stays dust/data/system.*: projects of earlier builds are read the same way)
   out[#out + 1] = {"audio.conf", h .. "/audio.conf"}
   out[#out + 1] = {"ui.conf", h .. "/ui.conf"}
   local name = norns and norns.state and norns.state.name or ""
@@ -79,6 +80,7 @@ function M.params_text()
   local script = norns.state.script
   if type(script) ~= "string" or script == "" then return nil end
   local pr = M.pset_read
+  if not (pr and pr.script == script) and M.pset_carried and M.pset_carried.script == script then pr = M.pset_carried end
   local lines = {
     "@script " .. script,
     "@pset_read " .. ((pr and pr.script == script and pr.n) and tostring(pr.n) or ""),
@@ -154,7 +156,13 @@ function M.install()
   PS.read = function(self, filename, silent)
     local n = filename
     if n == nil then n = norns.state.pset_last end
-    if type(n) == "number" then M.pset_read = {script = norns.state.script, n = n} end
+    if type(n) == "string" then
+      -- P2e: a path (a script that reads "<data>/<name>-NN.pset" itself) counts when it is a numbered pset of this script's own data folder
+      local dir, num = n:match("^(.*)/[^/]*%-(%d+)%.pset$")
+      local mine = norns.state.data and tostring(norns.state.data):gsub("/+$", "")
+      if dir and mine and slash(dir) == slash(mine) then n = tonumber(num) end
+    end
+    if type(n) == "number" then M.pset_read = {script = norns.state.script, n = n}; M.pset_carried = nil end
     return orig(self, filename, silent)
   end
 end
@@ -170,6 +178,7 @@ function M.begin_restore()
   local P = parse_params(d)
   if not P then M.log("the saved params file was not understood: ignored"); return false end
   P.t0 = util.time()
+  if P.pset_read then M.pset_carried = {script = P.script, n = P.pset_read} end
   M.pending = P
   M.log("saved params of " .. P.script .. ": " .. #P.values .. " value(s), pset read: " .. tostring(P.pset_read or "none") .. "; they are applied when the script's start-up is done")
   return true
@@ -219,8 +228,16 @@ function M.apply()
         did_pset = "read " .. P.pset_read .. (ok and "" or (" (its callback failed: " .. tostring(err) .. ")"))
         norns.state.pset_last = P.pset_read
       else
-        did_pset = "pset " .. P.pset_read .. " is not in this folder (" .. f .. ")"
+        did_pset = "pset " .. P.pset_read .. " is NOT FOUND (" .. f .. "): not loaded, the saved values below are still applied"
+        if _norns.companion_note then _norns.companion_note("project params: the pset " .. P.pset_read .. " of " .. norns.state.shortname .. " is not on this computer (" .. f .. "); only the saved parameter values are applied") end
       end
+    end
+  elseif P.pset_last and not (M.pset_read and M.pset_read.script == P.script) then
+    -- the project has no record of a load (it was saved by a build that did not record it, or the pset was loaded in an earlier run): the pset last loaded or written (pset-last.txt) is read, as the script's own default would. Only the values saved in the project win over it
+    local f = norns.state.data .. norns.state.shortname .. "-" .. string.format("%02d", P.pset_last) .. ".pset"
+    if util.file_exists(f) then
+      local ok, err = pcall(function() params:read(P.pset_last) end)
+      did_pset = "read " .. P.pset_last .. " (the last one used: the project had no record of a load)" .. (ok and "" or (" (its callback failed: " .. tostring(err) .. ")"))
     end
   end
   if P.pset_last and P.pset_last ~= norns.state.pset_last then

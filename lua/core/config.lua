@@ -32,7 +32,11 @@ _path.tape = _path.audio..'tape/'
 -- the plug-in's norns (P2d): the samples (dust/audio) are shared by every instance, the tape recordings are the instance's own (dust/tape inside its own folder), so two instances never record into one folder
 if os.getenv('VERDANDI_COMPANION_ACTIVE') then _path.tape = _path.dust..'tape/' end
 _path.data = _path.dust..'data/'
-_path.favorites = _path.data..'system.favorites'
-_path.enabled_mods = _path.data..'system.mods'
-_path.keyboard_layout = _path.data..'system.kbd_layout'
-_path.display_settings = _path.data..'system.display'
+-- where the system's own files are (system.state, system.mods, ...). On norns and in the standalone: in dust/data, as always.
+-- In the plug-in (P2e) dust/data is ONE folder shared by every instance (script data and psets), so the system's files, which belong to ONE instance, are in that instance's own working folder: <home>/system/
+_path.system = _path.data
+if os.getenv('VERDANDI_COMPANION_ACTIVE') then _path.system = home..'/system/' end
+_path.favorites = _path.system..'system.favorites'
+_path.enabled_mods = _path.system..'system.mods'
+_path.keyboard_layout = _path.system..'system.kbd_layout'
+_path.display_settings = _path.system..'system.display'

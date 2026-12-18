@@ -241,6 +241,45 @@ check(snap.begin_restore() == false and snap.pending == nil, "no file: nothing w
 put(home .. "/project-params.txt", "garbage\n")
 check(snap.begin_restore() == false and snap.pending == nil and slurp(home .. "/project-params.txt") == nil, "an unknown file is ignored and removed")
 
+-- 12. (P2e) the pset of the project is carried: a reopened project that is saved again does not lose "pset read"
+put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n")
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil; snap.pset_carried = nil
+snap.begin_restore()
+check(snap.params_text():find("@pset_read 1\n", 1, true) ~= nil, "carried: the saved text still says pset 1 was read before the script has read anything")
+snap.pset_read = {script = norns.state.script, n = 2}
+check(snap.params_text():find("@pset_read 2\n", 1, true) ~= nil, "carried: a pset the script reads itself wins")
+snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+
+-- 13. (P2e) a pset read by a path of the script's own data folder counts (<data>/<name>-NN.pset)
+snap.pset_read = nil; snap.pset_carried = nil
+params:read(norns.state.data .. norns.state.shortname .. "-03.pset")
+check(snap.pset_read and snap.pset_read.n == 3, "a numbered pset read by its path is noted")
+snap.pset_read = nil
+params:read("/somewhere/else/awake-04.pset")
+check(snap.pset_read == nil, "a path outside the script's data folder is not noted")
+
+-- 14. (P2e) the project has no record of a load (an earlier build, or a load in an earlier run): the pset last used is read, the saved values win over it
+put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n")
+params = mkparams(sets); sets = {}; reads = {}
+put(home .. "/project-params.txt", (saved_text:gsub("@pset_read 1", "@pset_read ")))
+snap.pset_read = nil; snap.pset_carried = nil
+snap.begin_restore(); snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+check(#reads == 1 and params.params[1].value == 140, "no record of a load: the last pset is read and the saved values are applied (reads " .. #reads .. ")")
+
+-- 15. (P2e) the pset that the project read is not on this computer: said so, the values are applied
+os.execute("rm -f '" .. home .. "/dust/data/awake/awake-01.pset'")
+params = mkparams(sets); sets = {}; reads = {}
+local notes = {}
+_norns.companion_note = function(t) notes[#notes + 1] = t end
+put(home .. "/project-params.txt", saved_text)
+snap.pset_read = nil; snap.pset_carried = nil
+snap.begin_restore(); snap.script_ready(); now = now + 2.5; snap.step(); now = now + 1; snap.step()
+check(#notes == 1 and notes[1]:find("is not on this computer", 1, true), "a missing pset is reported in norns.log")
+check(#reads == 0 and params.params[1].value == 140, "a missing pset: nothing read, the values applied")
+_norns.companion_note = nil
+
 if arg[2] then norns.state.name = "awake"; os.execute("rm -f '" .. dir .. "'/dust/data/awake/awake-[0-9][0-9].pset; true"); put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n"); put(arg[2], snap.collect()) end
 print(string.format("companion_snapshot_test: %d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

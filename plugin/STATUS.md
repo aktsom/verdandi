@@ -71,5 +71,10 @@ Built: the saved params of the running script travel in the snapshot and are app
 Tests here: snapshot Lua 58 checks, C++ 27, device marks, standalone Lua suite 150. CI on the real companion: `p2d-chain.ps1` params (awake and mlre at pinned commits; control without the apply; reopen; move) and folders (two instances, standalone's audio folder, an old folder kept, PIN).
 NOT testable here and not proved: Ableton, real grids, the owner's own scripts, mlre's session files on a fresh computer.
 
+## P2e (after the owner's test of 2f4ae4d in Ableton: saved params, pin and colour came back; mlre's sample and grid buttons did not; id- folders pile up)
+Built: reusable working folders (`companion\instances\norns NN`, an OS-held lock per folder, freed by any end of the program), shared `data` and `tape`, per-instance system files in `<home>\system`, migration of the old folders into `old` (script data copied into the shared data), pset reload (path reads noted, the pset of the project carried, a guess from the last pset when there is no record, a clear message when the pset file is missing), tape names claimed atomically, psets written under a temporary name and replaced, a warning when two instances run one script. Design notes (F in `docs/design-next.md`): Push 2, Maiden, Live macros, folder topics, missing-file messages. Decisions D-P2E-1..6 (questions Q16, Q17). Approach and test list: `docs/phase-p2e.md`.
+Tests here: Lua suite 150, snapshot Lua 65, C++ restore 28, cross-compile of every changed C/C++ file. CI: `comp_share_test.exe`, `p2e-chain.ps1` pool and session, the P2d params chains (moved to the new layout), persist/restart chains.
+NOT testable here and not proved: Ableton, real grids, the owner's scripts, two real norns at the very same moment, antivirus, a synchronised profile folder. The local docs commit of P2d goes out with this push.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.

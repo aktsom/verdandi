@@ -463,6 +463,140 @@ static DWORD WINAPI early_guard(LPVOID unused) {
     }
 }
 
+
+/* ---- P2e: the pool of working folders (docs: plugin/docs/phase-p2e.md) --------------------------------------------------------------------------------------------------------------------------------
+ * %USERPROFILE%\Verdandi\companion\instances\norns 01, norns 02, ... Each running instance BORROWS the first free one; a new one is made only when all are in use, so the number of folders is the most instances that ever ran at once.
+ * "In use" is a lock the operating system holds for the program: <folder>\.lock is opened with no sharing and the handle is kept until the program ends. When the program ends in ANY way (closed, crashed, killed) the system
+ * closes the handle, so the folder is free again at once and no file says "in use" for ever. Nothing in a folder is the owner's data: the project holds an instance's state (it is written back at every start).
+ * What the previous tenant left (the files of its settings) is moved into <folder>\previous-state (one generation), never deleted. */
+static char g_early[3][700]; /* what the pool said before norns.log is open: said again when it is */
+static HANDLE g_pool_lock = INVALID_HANDLE_VALUE;
+static wchar_t g_pool_name[40];
+
+static int pool_try_lock(const wchar_t *dir) {
+    wchar_t lk[MAX_PATH * 2];
+    join(lk, MAX_PATH * 2, dir, L".lock");
+    HANDLE h = CreateFileW(lk, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    g_pool_lock = h;
+    return 1;
+}
+
+/* takes the first free working folder; root = its path. 1 = got one */
+static int pool_borrow(const wchar_t *comp, wchar_t *root, size_t n) {
+    wchar_t inst_dir[MAX_PATH * 2];
+    join(inst_dir, MAX_PATH * 2, comp, L"instances");
+    make_dirs(inst_dir);
+    for (int k = 1; k < 10000; k++) {
+        _snwprintf(g_pool_name, 40, L"norns %02d", k);
+        join(root, n, inst_dir, g_pool_name);
+        if (!exists(root)) CreateDirectoryW(root, NULL);
+        if (pool_try_lock(root)) return 1;
+    }
+    return 0;
+}
+
+/* files (not folders, not links) of <dir> go into <prev>: a file of the same name there is replaced (one generation). Nothing is deleted and no folder is entered, so no link can lead this anywhere */
+static int move_files_aside(const wchar_t *dir, const wchar_t *prev) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    int moved = 0;
+    join(pat, MAX_PATH * 2, dir, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (fd.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
+        join(a, MAX_PATH * 2, dir, fd.cFileName);
+        make_dirs(prev);
+        join(b, MAX_PATH * 2, prev, fd.cFileName);
+        if (MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED)) moved++;
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return moved;
+}
+
+/* the script data of an old folder is COPIED into the shared data folder where the name is still free (the old files stay where they are). Links are not entered, a file over 256 MB stays in old */
+static unsigned g_mg_files, g_mg_skipped_big;
+static void merge_tree(const wchar_t *from, const wchar_t *to, int depth) {
+    wchar_t pat[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    join(pat, MAX_PATH * 2, from, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+        wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
+        join(a, MAX_PATH * 2, from, fd.cFileName);
+        join(b, MAX_PATH * 2, to, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (depth < 12) {
+                make_dirs(b);
+                merge_tree(a, b, depth + 1);
+            }
+        } else {
+            if (depth == 0 && !_wcsnicmp(fd.cFileName, L"system.", 7)) continue; /* the system's files belong to one instance (they stay in old) */
+            unsigned long long sz = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            if (sz > 256ull * 1024 * 1024) {
+                g_mg_skipped_big++;
+                continue;
+            }
+            if (!exists(b) && CopyFileW(a, b, TRUE)) g_mg_files++;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+}
+
+typedef struct { wchar_t name[MAX_PATH]; FILETIME t; } mig_item;
+static int mig_cmp(const void *x, const void *y) { /* newest first */
+    const mig_item *a = (const mig_item *)x, *b = (const mig_item *)y;
+    return CompareFileTime(&b->t, &a->t);
+}
+
+/* the folders of the earlier layout (companion\id-XXXXXXXX, companion\instance-N) go into companion\old (a rename, nothing is deleted); the script data in them is copied into the shared data folder where the name is free,
+ * the newest folder first. A folder that is in use by a program of the earlier build cannot be moved: it is left and tried again at the next start */
+static void pool_migrate(const wchar_t *comp, const wchar_t *shared_data) {
+    wchar_t pat[MAX_PATH * 2], old_dir[MAX_PATH * 2];
+    WIN32_FIND_DATAW fd;
+    static mig_item items[2000];
+    int n = 0;
+    join(pat, MAX_PATH * 2, comp, L"*");
+    HANDLE h = FindFirstFileW(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+        if ((!wcsncmp(fd.cFileName, L"id-", 3) || !wcsncmp(fd.cFileName, L"instance-", 9)) && n < 2000) {
+            wcsncpy(items[n].name, fd.cFileName, MAX_PATH - 1);
+            items[n].name[MAX_PATH - 1] = 0;
+            items[n].t = fd.ftLastWriteTime;
+            n++;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    if (!n) return;
+    qsort(items, (size_t)n, sizeof items[0], mig_cmp);
+    join(old_dir, MAX_PATH * 2, comp, L"old");
+    make_dirs(old_dir);
+    int moved = 0, stuck = 0;
+    ULONGLONG t1 = GetTickCount64();
+    g_mg_files = 0;
+    g_mg_skipped_big = 0;
+    for (int i = 0; i < n; i++) {
+        wchar_t src[MAX_PATH * 2], dst[MAX_PATH * 2], dh[MAX_PATH * 2];
+        join(src, MAX_PATH * 2, comp, items[i].name);
+        join(dst, MAX_PATH * 2, old_dir, items[i].name);
+        for (int k = 2; exists(dst) && k < 1000; k++) _snwprintf(dst, MAX_PATH * 2, L"%ls\\%ls-%d", old_dir, items[i].name, k);
+        if (MoveFileExW(src, dst, 0)) {
+            moved++;
+            join(dh, MAX_PATH * 2, dst, L"home\\dust\\data");
+            if (exists(dh) && !is_link(dh)) merge_tree(dh, shared_data, 0);
+        } else stuck++;
+    }
+    snprintf(g_early[0], sizeof g_early[0], "folders of the earlier layout: %d moved into %ls (nothing deleted), %d could not be moved (in use); script data copied into %ls where the name was free: %u file(s), %u over 256 MB left in old; %.1f s", moved, old_dir, stuck, shared_data, g_mg_files, g_mg_skipped_big, (double)(GetTickCount64() - t1) / 1000.0);
+    say("%s", g_early[0]);
+}
+
 int vcomp_engine_prepare(void) {
     g_t0 = GetTickCount64();
     {
@@ -485,27 +619,77 @@ int vcomp_engine_prepare(void) {
         join(standalone_home, MAX_PATH * 2, prof, L"Verdandi");
     }
     (void)env;
-    wchar_t sub[64];
-    /* P2c: the settings folder is named by the instance's id (it is saved in the project and stays the same); the number of the instance is the order they were made in and moves from session to session.
-     * The older instance-N folders are not read, moved or deleted. Without an id (a test that starts the program by hand) the number names it as before. */
-    if (vcomp_id()) _snwprintf(sub, 64, L"companion\\id-%08x", vcomp_id());
-    else _snwprintf(sub, 64, L"companion\\instance-%u", vcomp_instance());
-    join(root, MAX_PATH * 2, standalone_home, sub);
+    wchar_t comp[MAX_PATH * 2], shared_data[MAX_PATH * 2], shared_tape[MAX_PATH * 2], old_dir[MAX_PATH * 2], running_dir[MAX_PATH * 2];
+    join(comp, MAX_PATH * 2, standalone_home, L"companion");
+    join(shared_data, MAX_PATH * 2, comp, L"data");
+    join(shared_tape, MAX_PATH * 2, comp, L"tape");
+    join(old_dir, MAX_PATH * 2, comp, L"old");
+    join(running_dir, MAX_PATH * 2, comp, L"running");
+    make_dirs(shared_data);
+    make_dirs(shared_tape);
+    {   /* P2e: a working folder is BORROWED from the pool (see pool_borrow). The earlier layout's folders are moved into old first (the same lock keeps two programs from doing it at once) */
+        HANDLE pmx = CreateMutexW(NULL, FALSE, L"Local\\VerdandiCompanionPool");
+        if (pmx) WaitForSingleObject(pmx, 60000);
+        pool_migrate(comp, shared_data);
+        int got = pool_borrow(comp, root, MAX_PATH * 2);
+        if (pmx) {
+            ReleaseMutex(pmx);
+            CloseHandle(pmx);
+        }
+        if (!got) {
+            say("no working folder could be taken in %ls\\instances", comp);
+            return 1;
+        }
+    }
     join(g_home, MAX_PATH * 2, root, L"home");
     join(g_logs, MAX_PATH * 2, root, L"logs");
     int folder_was_there = exists(g_home);
+    {   /* what the previous tenant left of its settings (the files in the home and in home\system) goes into previous-state: the project writes this instance's state back (csn_restore) */
+        wchar_t prev[MAX_PATH * 2], p1[MAX_PATH * 2], p2[MAX_PATH * 2], sy[MAX_PATH * 2];
+        join(prev, MAX_PATH * 2, root, L"previous-state");
+        join(p1, MAX_PATH * 2, prev, L"home");
+        join(p2, MAX_PATH * 2, prev, L"system");
+        join(sy, MAX_PATH * 2, g_home, L"system");
+        int a1 = move_files_aside(g_home, p1), a2 = move_files_aside(sy, p2);
+        snprintf(g_early[1], sizeof g_early[1], "working folder %ls taken (%ls); it had %d file(s) of a previous tenant: moved to %ls", g_pool_name, root, a1 + a2, prev);
+        say("%s", g_early[1]);
+    }
     make_dirs(g_home);
-    {   /* P2c: when this settings folder was last used (nothing is ever deleted by the program; a person or a later, confirmed clean-up can tell old folders from the ones in use) */
+    {
+        wchar_t sy[MAX_PATH * 2];
+        join(sy, MAX_PATH * 2, g_home, L"system"); /* this instance's own system files (system.state, system.mods, ...): lua/core/config.lua _path.system */
+        make_dirs(sy);
+        wchar_t seed[MAX_PATH * 2];
+        if (GetEnvironmentVariableW(L"VERDANDI_P2E_SYSTEM_SEED", seed, MAX_PATH * 2) > 0) { /* CI only: system files (system.mods) that a test wants this instance to start with, as if a person had set them up in SYSTEM > MODS before */
+            WIN32_FIND_DATAW fd;
+            wchar_t pat[MAX_PATH * 2];
+            join(pat, MAX_PATH * 2, seed, L"*");
+            HANDLE h = FindFirstFileW(pat, &fd);
+            if (h != INVALID_HANDLE_VALUE) {
+                do {
+                    if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                    wchar_t f1[MAX_PATH * 2], f2[MAX_PATH * 2];
+                    join(f1, MAX_PATH * 2, seed, fd.cFileName);
+                    join(f2, MAX_PATH * 2, sy, fd.cFileName);
+                    CopyFileW(f1, f2, FALSE);
+                } while (FindNextFileW(h, &fd));
+                FindClose(h);
+            }
+            say("VERDANDI_P2E_SYSTEM_SEED is set: system files copied from %ls (a test)", seed);
+        }
+    }
+    {   /* when this working folder was last used, and by which instance id (a person can tell which is which) */
         wchar_t lu[MAX_PATH * 2];
         SYSTEMTIME t;
         GetLocalTime(&t);
         join(lu, MAX_PATH * 2, root, L"last-used.txt");
         FILE *f = _wfopen(lu, L"wb");
         if (f) {
-            fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d\r\nThe settings folder of a Verdandi plug-in instance (id %08x). Last used: the date above.\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, vcomp_id());
+            fprintf(f, "%04d-%02d-%02d %02d:%02d:%02d\r\nid=%08x\r\nThe working folder %ls of a Verdandi plug-in instance. It is lent to one running instance at a time; the instance's own state is kept in its project.\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, vcomp_id(), g_pool_name);
             fclose(f);
         }
     }
+    SetEnvironmentVariableW(L"VERDANDI_COMPANION_RUNNING_DIR", running_dir); /* lua/core: which other instances run the same script (a file per script and program, gone when the program ends) */
     make_dirs(g_logs);
     { /* norns's own messages (stderr, stdout) go to the log of this instance: the plug-in starts this program without a console */
         wchar_t lp[MAX_PATH * 2];
@@ -517,6 +701,7 @@ int vcomp_engine_prepare(void) {
         _wfreopen(lp, L"wb", stdout);
         setvbuf(stderr, NULL, _IONBF, 0);
         setvbuf(stdout, NULL, _IONBF, 0); /* (a file is written in blocks of 4 KB otherwise, and the log looks empty while the program runs) */
+        for (int i = 0; i < 2; i++) if (g_early[i][0]) say("%s", g_early[i]); /* (said before this log was open) */
     }
     {   /* P2c: the project's snapshot of this instance's settings: every file that is missing in this folder is written back (a fresh folder, a project moved to another computer or restored from a backup) */
         const char *snap = vcomp_snap_wanted();
@@ -531,50 +716,71 @@ int vcomp_engine_prepare(void) {
     {   /* <home>\logs leads to this instance's logs: norns reads logs\sclang.log and engine-reason.txt there to tell WHY the engine is missing (the standalone's home has its logs in <home>\logs) */
         wchar_t ll[MAX_PATH * 2];
         join(ll, MAX_PATH * 2, g_home, L"logs");
-        link_folder(g_logs, ll);
+        link_to(g_logs, ll, old_dir, L"logs"); /* (a borrowed folder: the link is made again every start, so a program folder that moved is followed) */
     }
     {   /* <home>\norns leads to the program folder (norns reads $HOME/norns/lua, matronrc.lua and resources there), as the launcher makes it for the standalone */
         wchar_t nl[MAX_PATH * 2];
         join(nl, MAX_PATH * 2, g_home, L"norns");
-        link_folder(g_app, nl);
+        link_to(g_app, nl, old_dir, L"norns");
     }
     join(inst, MAX_PATH * 2, g_home, L"dust");
     make_dirs(inst);
     join(standalone_dust, MAX_PATH * 2, standalone_home, L"dust");
-    wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
-    /* the standalone's scripts and audio files are shown when the standalone has them (the owner's scripts); a PC without a standalone gets its own empty folders */
-    join(a, MAX_PATH * 2, standalone_dust, L"code");
-    join(b, MAX_PATH * 2, inst, L"code");
-    link_folder(a, b);
-    seed_scripts(b);
-    ensure_test_script(b);
-    {   /* P2d (Q13): ONE sample library for every instance: the standalone's dust\audio when it has one (as before), else the plug-in's shared folder companion\shared\audio (next to shared\extensions). Nothing is moved or
-         * deleted: an instance folder that already has a real, non-empty dust\audio (an earlier build, no standalone then) keeps it as its own library and says so in the log */
-        wchar_t lib[MAX_PATH * 2];
-        join(a, MAX_PATH * 2, standalone_dust, L"audio");
-        join(b, MAX_PATH * 2, inst, L"audio");
-        if (exists(a)) wcsncpy(lib, a, MAX_PATH * 2);
+    wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2], shared_code[MAX_PATH * 2], shared_audio[MAX_PATH * 2];
+    join(shared_code, MAX_PATH * 2, comp, L"shared\\code");
+    join(shared_audio, MAX_PATH * 2, comp, L"shared\\audio");
+    /* P2e: the home is borrowed and holds no data of its own: dust\code, dust\audio, dust\data and dust\tape are links, made again at every start
+     *   dust\code   the standalone's scripts when it has them (the owner's scripts), else companion\shared\code (seeded with the example scripts)
+     *   dust\audio  the standalone's samples when it has them, else companion\shared\audio
+     *   dust\data   companion\data   script data and psets, one folder for every instance (system.state and the like are per instance: <home>\system)
+     *   dust\tape   companion\tape   recordings of every instance (the name of each is claimed atomically, lua/core/audio.lua)  */
+    {
+        wchar_t code_t[MAX_PATH * 2], audio_t[MAX_PATH * 2];
+        join(a, MAX_PATH * 2, standalone_dust, L"code");
+        if (exists(a)) wcsncpy(code_t, a, MAX_PATH * 2);
         else {
-            join(lib, MAX_PATH * 2, standalone_home, L"companion\\shared\\audio");
-            make_dirs(lib);
+            wcsncpy(code_t, shared_code, MAX_PATH * 2);
+            make_dirs(shared_code);
         }
-        lib[MAX_PATH * 2 - 1] = 0;
-        link_folder(lib, b);
-        if (exists(b) && !is_link(b) && dir_has_entries(b)) say("samples: this instance's dust\\audio is a real folder with files in it (from an earlier build): kept as it is, it is this instance's own library (the shared one is %ls)", lib);
-        else say("samples: dust\\audio of this instance leads to the shared library %ls (%s)", lib, exists(a) ? "the standalone's folder" : "the plug-in's shared folder");
-        join(b, MAX_PATH * 2, inst, L"tape"); /* tape recordings are the instance's own (lua/core/config.lua: _path.tape): two instances never record into one folder */
-        make_dirs(b);
-        say("tape: this instance records into %ls", b);
+        code_t[MAX_PATH * 2 - 1] = 0;
+        join(a, MAX_PATH * 2, standalone_dust, L"audio");
+        if (exists(a)) wcsncpy(audio_t, a, MAX_PATH * 2);
+        else {
+            wcsncpy(audio_t, shared_audio, MAX_PATH * 2);
+            make_dirs(shared_audio);
+        }
+        audio_t[MAX_PATH * 2 - 1] = 0;
+        int lc = link_to(code_t, (join(b, MAX_PATH * 2, inst, L"code"), b), old_dir, L"code");
+        wchar_t code_dir[MAX_PATH * 2];
+        wcsncpy(code_dir, b, MAX_PATH * 2);
+        int la = link_to(audio_t, (join(b, MAX_PATH * 2, inst, L"audio"), b), old_dir, L"audio");
+        int ld = link_to(shared_data, (join(b, MAX_PATH * 2, inst, L"data"), b), old_dir, L"data");
+        int lt = link_to(shared_tape, (join(b, MAX_PATH * 2, inst, L"tape"), b), old_dir, L"tape");
+        if (!wcscmp(code_t, shared_code)) seed_scripts(code_t); /* (the real folder: the standalone's is left alone when it has scripts, shared\code is seeded once) */
+        ensure_test_script(code_dir);
+        say("working folder %ls: code -> %ls (%s), samples -> %ls (%s), data -> %ls (%s), tape -> %ls (%s)", g_pool_name, code_t, lc ? "linked" : "NOT linked", audio_t, la ? "linked" : "NOT linked", shared_data, ld ? "linked" : "NOT linked", shared_tape, lt ? "linked" : "NOT linked");
+        if (!ld || !lt) { /* no junction possible (a drive that does not allow them): this folder gets real folders, and the instance then keeps data and tape of its own */
+            say("cannot link data or tape: this working folder keeps its own dust\\data and dust\\tape (they are not shared with other instances)");
+            join(b, MAX_PATH * 2, inst, L"data");
+            make_dirs(b);
+            join(b, MAX_PATH * 2, inst, L"tape");
+            make_dirs(b);
+        }
     }
-    join(b, MAX_PATH * 2, inst, L"data"); /* the data of scripts (their saved parameters) is the companion's own: it never writes into the standalone's */
-    make_dirs(b);
+    {
+        wchar_t po[40];
+        if (GetEnvironmentVariableW(L"VERDANDI_P2E_POOL_ONLY", po, 40) > 0) { /* CI only: the working-folder pool and the links, no norns: hold the folder for the given seconds, then end (the test of the pool, the migration and a crash) */
+            say("VERDANDI_P2E_POOL_ONLY: holding %ls for %ls s", g_pool_name, po);
+            Sleep((DWORD)(_wtoi(po) * 1000));
+            ExitProcess(0);
+        }
+    }
     {   /* the SuperCollider extensions: seeded from extensions-seed into ONE shared folder per user, linked into this instance's home (see the comment above seed_packs) */
-        wchar_t shared[MAX_PATH * 2], sh_ext[MAX_PATH * 2], sh_user[MAX_PATH * 2], old_dir[MAX_PATH * 2], sh_dis[MAX_PATH * 2], h_ext[MAX_PATH * 2], h_user[MAX_PATH * 2];
+        wchar_t shared[MAX_PATH * 2], sh_ext[MAX_PATH * 2], sh_user[MAX_PATH * 2], sh_dis[MAX_PATH * 2], h_ext[MAX_PATH * 2], h_user[MAX_PATH * 2];
         join(shared, MAX_PATH * 2, standalone_home, L"companion\\shared");
         join(sh_ext, MAX_PATH * 2, shared, L"extensions");
         join(sh_user, MAX_PATH * 2, shared, L"user-extensions");
         join(sh_dis, MAX_PATH * 2, shared, L"disabled");
-        join(old_dir, MAX_PATH * 2, standalone_home, L"companion\\old");
         join(h_ext, MAX_PATH * 2, g_home, L"extensions");
         join(h_user, MAX_PATH * 2, g_home, L".local\\share\\SuperCollider\\Extensions");
         make_dirs(sh_ext);

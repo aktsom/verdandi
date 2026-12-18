@@ -135,7 +135,7 @@ class CompanionView : public CPluginView {
             n += std::snprintf(buf + n, sizeof buf - n, "No audio information: the host runs the audio part of this plug-in in another process.\r\nTest value: %d\r\n", (int)(ctl_->getParamNormalized(kParamTest) * kTestValueMax + 0.5));
         } else {
             uint32_t mask = si->busActiveMask.load();
-            n += std::snprintf(buf + n, sizeof buf - n, "Instance %u (id %08x)   host: %s\r\nSettings folder: companion\\id-%08x\r\n", si->instanceNo.load(), si->instanceId.load(), hostName().c_str(), si->instanceId.load());
+            n += std::snprintf(buf + n, sizeof buf - n, "Instance %u (id %08x)   host: %s\r\nWorking folder: one of companion\\instances (the log says which; the instance's state is in the project)\r\n", si->instanceNo.load(), si->instanceId.load(), hostName().c_str());
             n += std::snprintf(buf + n, sizeof buf - n, "Tempo: %.3f BPM   Time signature: %d/%d\r\n", si->tempo.load(), si->tsNum.load(), si->tsDen.load());
             uint32_t f = si->ctxFlags.load();
             n += std::snprintf(buf + n, sizeof buf - n, "Play state: %s%s%s\r\n", (f & ProcessContext::kPlaying) ? "PLAYING" : "stopped", (f & ProcessContext::kRecording) ? " RECORDING" : "", (f & ProcessContext::kCycleActive) ? " LOOP" : "");

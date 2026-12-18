@@ -23,11 +23,15 @@ $env:VERDANDI_HOME = $base
 $env:VERDANDI_COMPANION_DIR = $runtime
 $env:VERDANDI_COMPANION_HEADLESS = '1'
 $id = 'f8b73f07'
-$inst = Join-Path $base "companion\id-$id"
-$homeDir = Join-Path $inst 'home'
+# P2e: the working folder is BORROWED from the pool (companion\instances\norns 01, ...): the one that the instance with this id used last says so in last-used.txt
+function Inst-Dir {
+    $d = Join-Path $base 'companion\instances'
+    if (-not (Test-Path $d)) { return $null }
+    Get-ChildItem $d -Directory | Where-Object { (Test-Path (Join-Path $_.FullName 'last-used.txt')) -and ((Get-Content (Join-Path $_.FullName 'last-used.txt') -Raw) -match "id=$id") } | Select-Object -First 1 -ExpandProperty FullName
+}
 $testDir = Join-Path $PSScriptRoot '..\tests'
 function Put-Scripts {
-    $code = Join-Path $homeDir 'dust\code'
+    $code = Join-Path $base 'companion\shared\code'   # (no standalone here: the scripts of every instance are in companion\shared\code)
     New-Item -ItemType Directory -Force -Path (Join-Path $code 'p2c_state_test'), (Join-Path $code 'p2c_mod\lib') | Out-Null
     Copy-Item (Join-Path $testDir 'p2c_state_test.lua') (Join-Path $code 'p2c_state_test\p2c_state_test.lua') -Force
     Copy-Item (Join-Path $testDir 'p2c_mod\lib\mod.lua') (Join-Path $code 'p2c_mod\lib\mod.lua') -Force
@@ -36,7 +40,7 @@ $script = '/home/we/dust/code/p2c_state_test/p2c_state_test.lua'
 $bad = @()
 function Slurp($p) { if (Test-Path $p) { Get-Content $p -Raw } else { '' } }
 function Keep-Logs($tag) {   # the logs of a session are rotated by the next start: copy them aside
-    $l = Join-Path $inst 'logs'
+    $l = Join-Path (Inst-Dir) 'logs'
     foreach ($f in 'norns.log', 'norns-out.log') { if (Test-Path (Join-Path $l $f)) { Copy-Item (Join-Path $l $f) (Join-Path $env:RUNNER_TEMP "$Mode-$tag-$f") -Force } }
 }
 function State-Lines($t) { (($t -split "`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_ -match '^P2C STATE ' }) -join "`n" }
@@ -79,8 +83,9 @@ if ($Mode -eq 'persist') {
         if ($gotId -ne $id) { $bad += "A: the saved instance id is $gotId, not $id" }
         if ($b.Length -gt 100000) { $bad += "A: the project state is $($b.Length) bytes: not small" }
     }
-    if (-not (Test-Path $homeDir)) { $bad += "A: no settings folder named by the id ($inst)" }
-    if (Test-Path (Join-Path $base 'companion\instance-1')) { $bad += 'A: a folder named by the instance NUMBER was made (instance-1)' }
+    $instA = Inst-Dir
+    if (-not $instA -or -not (Test-Path (Join-Path $instA 'home'))) { $bad += 'A: no working folder (companion\instances\norns NN) was lent to the instance' } else { Write-Host "A: working folder $instA" }
+    if ((Get-ChildItem (Join-Path $base 'companion') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'id-*' -or $_.Name -like 'instance-*' })) { $bad += 'A: a folder of the earlier layout (id-... or instance-N) was made' }
     # ---- B: reopen
     $env:VERDANDI_P2C_PHASE = 'check'
     $logB = Run-Session 'B' 80 $st1 $st2
@@ -94,10 +99,11 @@ if ($Mode -eq 'persist') {
     if ($outB -notmatch 'P2C MOD LOADED') { $bad += 'B: the enabled mod was not loaded' }
     if ($outB -notmatch "devices: the project's record sets the slots of this instance: v1; grid1=monome 128 m1000123; grid3=monome 256 m1000555; arc2=monome arc 4 m1000999") { $bad += "B: the project's record did not set the grid and arc slots" }
     if ($plB -notmatch 'as the project will keep them: v1;grid1=monome 128 m1000123;grid3=monome 256 m1000555;arc2=monome arc 4 m1000999\s+\(the same as the project had\)') { $bad += 'B: the plug-in does not say that the companion has the same choice as the project' }
-    if ($nlB -notmatch 'settings snapshot: 0 file\(s\) restored, \d+ already in the folder') { $bad += 'B: norns.log lacks the snapshot line (nothing to restore, the folder is there)' }
-    if (Test-Path (Join-Path $base 'companion\instance-1')) { $bad += 'B: a folder named by the instance number was made' }
+    if ($nlB -notmatch 'settings snapshot: ([1-9]\d*) file\(s\) restored') { $bad += 'B: norns.log lacks the snapshot line (the borrowed working folder is filled from the project: P2e)' }
+    if ($nlB -notmatch 'previous tenant|working folder norns 01') { $bad += 'B: norns.log does not name the working folder' }
+    if ((Get-ChildItem (Join-Path $base 'companion\instances') -Directory).Count -ne 1) { $bad += 'B: after two sessions one after the other there is not exactly ONE working folder' }
     # ---- C: moved to another computer: the settings folder is gone
-    Remove-Item -Recurse -Force $inst
+    & cmd.exe /c "rmdir /s /q `"$(Join-Path $base 'companion\instances')`"" | Out-Host   # (rmdir does not follow the links into the shared folders)
     Put-Scripts     # (the scripts and mods of the owner are on the other computer; only the settings travel in the project)
     $logC = Run-Session 'C' 80 $st2 $st3
     $outC = Slurp (Join-Path $env:RUNNER_TEMP "persist-C-norns-out.log")
@@ -122,7 +128,7 @@ if ($Mode -eq 'persist') {
     $pl = Slurp $log
     ($pl -split "`n") | Where-Object { $_ -match 'norns asked for a restart|Output is silent|starting it again|Verdandi is running|started ' } | Select-Object -First 60 | ForEach-Object { Write-Host "  plug-in: $_" }
     if ($rc -ne 0) { $bad += "the plug-in test host reported failures (exit $rc)" }
-    $out = Slurp (Join-Path $inst 'logs\norns-out.log')
+    $out = Slurp (Join-Path (Inst-Dir) 'logs\norns-out.log')
     ($out -split "`n") | Where-Object { $_ -match 'P2C' } | Select-Object -First 20 | ForEach-Object { Write-Host "  norns-out: $_" }
     Remove-Item Env:VERDANDI_COMPANION_TEST_SCRIPT -ErrorAction SilentlyContinue
     Remove-Item Env:VERDANDI_P2C_ID -ErrorAction SilentlyContinue

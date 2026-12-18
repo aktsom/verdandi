@@ -20,6 +20,9 @@
 #include <algorithm>
 #include <string>
 #include <vector>
+#if defined(VERDANDI_COMPANION) && defined(_WIN32)
+#include <windows.h> // P2e: the plug-in's shared-folder helpers (companion_claim, companion_replace, companion_running)
+#endif
 #endif
 #include <pthread.h>
 #include <sys/time.h>
@@ -214,6 +217,10 @@ static int _adc_rev(lua_State *l);
 static int _osc_send(lua_State *l);
 #ifdef VERDANDI_COMPANION
 static int _companion_note(lua_State *l);
+static int _companion_claim(lua_State *l);
+static int _companion_replace(lua_State *l);
+static int _companion_running(lua_State *l);
+static int _companion_status(lua_State *l);
 static int _companion_dev_wanted(lua_State *l);
 static int _companion_dev_choice(lua_State *l);
 static int _companion_snapshot_put(lua_State *l);
@@ -792,6 +799,10 @@ void w_init(void) {
     // osc
     lua_register_norns("osc_send", &_osc_send);
 #ifdef VERDANDI_COMPANION
+    lua_register_norns("companion_claim", &_companion_claim);     // P2e: a tape recording's name, claimed atomically (no two instances ever take one name)
+    lua_register_norns("companion_replace", &_companion_replace); // P2e: a file written under a temporary name replaces the real one in one step (a half-written file is never seen)
+    lua_register_norns("companion_running", &_companion_running); // P2e: which other plug-in instances run the same script
+    lua_register_norns("companion_status", &_companion_status);   // P2e: a line for the plug-in's status window
     lua_register_norns("companion_note", &_companion_note); // plug-in fix round: a line for norns.log (stderr) from Lua; only in the companion
     lua_register_norns("companion_dev_wanted", &_companion_dev_wanted);       // P2b: real grids and arcs of this plug-in instance (lua/core/companion_devices.lua); only in the companion
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
@@ -1840,6 +1851,78 @@ int _companion_note(lua_State *l) {
     const char *t = luaL_checkstring(l, 1);
     fprintf(stderr, "%s\n", t);
     fflush(stderr);
+    return 0;
+}
+
+
+// ---- plugin stage P2e (docs: plugin/docs/phase-p2e.md): the folders that every plug-in instance shares (tape, script data) are written so that two instances never clash (companion/comp_share.c) ---------------------
+extern "C" void vcomp_set_text(const char *text);
+#ifdef _WIN32
+#include "platform/windows/companion/comp_share.h"
+#endif
+
+/***
+ * the plug-in companion only: claim the name of a tape recording. The file is created (empty) with "must not exist" in one step: if another instance (or an earlier take) has the name, the name gets the date, the time and a counter
+ * ("0007-20260601-142233-1.wav") and that is the name that is claimed. Returns the name that was claimed (the path as given when it was free).
+ * @function companion_claim
+ */
+int _companion_claim(lua_State *l) {
+    const char *path = luaL_checkstring(l, 1);
+    char out[1400];
+    snprintf(out, sizeof out, "%s", path);
+#ifdef _WIN32
+    int r = cshare_claim(path, out, sizeof out);
+    if (r == 2) {
+        fprintf(stderr, "tape: the name %s was taken: it is %s\n", path, out);
+        fflush(stderr);
+    }
+#endif
+    lua_pushstring(l, out);
+    return 1;
+}
+
+/***
+ * the plug-in companion only: the file written under a temporary name replaces the final one in one step
+ * @function companion_replace
+ */
+int _companion_replace(lua_State *l) {
+    const char *from = luaL_checkstring(l, 1), *to = luaL_checkstring(l, 2);
+#ifdef _WIN32
+    lua_pushboolean(l, cshare_replace(from, to));
+#else
+    lua_pushboolean(l, rename(from, to) == 0 ? 1 : 0);
+#endif
+    return 1;
+}
+
+/***
+ * the plug-in companion only: registers this instance as running the script <name> (a small file in the folder given by VERDANDI_COMPANION_RUNNING_DIR that goes away when this program ends, however it ends)
+ * and returns how many OTHER instances run the same script
+ * @function companion_running
+ */
+int _companion_running(lua_State *l) {
+    const char *name = luaL_checkstring(l, 1);
+    int others = 0;
+#ifdef _WIN32
+    wchar_t dir[1024];
+    if (GetEnvironmentVariableW(L"VERDANDI_COMPANION_RUNNING_DIR", dir, 1024) > 0) others = cshare_running(dir, name);
+    if (others < 0) others = 0;
+#else
+    (void)name;
+#endif
+    lua_pushinteger(l, others);
+    return 1;
+}
+
+/***
+ * the plug-in companion only: a line for the status window of the plug-in (and norns.log)
+ * @function companion_status
+ */
+int _companion_status(lua_State *l) {
+    const char *t = luaL_checkstring(l, 1);
+    fprintf(stderr, "%s\n", t);
+    fflush(stderr);
+    vcomp_set_text(t);
     return 0;
 }
 

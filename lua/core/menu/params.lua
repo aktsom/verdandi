@@ -117,10 +117,13 @@ end
 
 local function write_pset_last(x)
   local file = norns.state.data.."pset-last.txt"
+  local final_file = file
+  if _norns.companion_replace then file = _norns.companion_claim(final_file .. ".tmp") end -- the plug-in (P2e): shared data folder, replaced in one step
   local f = io.open(file,"w")
   io.output(f)
   io.write(x)
   io.close(f)
+  if file ~= final_file then _norns.companion_replace(file, final_file) end
   norns.state.pset_last = x
 end
 

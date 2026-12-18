@@ -505,6 +505,9 @@ function ParamSet:write(filename, name)
     filename = filename .. "-" .. pset_number .. ".pset"
   end
   print("pset >> write: "..filename)
+  -- the plug-in (P2e): the data folder is shared by every instance, so the pset is written under a temporary name and replaces the real file in one step: nobody sees a half-written pset
+  local final_name = filename
+  if _norns.companion_replace then filename = _norns.companion_claim(final_name .. ".tmp") end -- (a name no other instance has)
   local fd = io.open(filename, "w+")
   if fd then
     io.output(fd)
@@ -515,6 +518,10 @@ function ParamSet:write(filename, name)
       end
     end
     io.close(fd)
+    if final_name ~= filename then
+      if not _norns.companion_replace(filename, final_name) then print("pset: could not replace " .. final_name .. " (the new pset stays in " .. filename .. ")") end
+      filename = final_name
+    end
     if self.action_write ~= nil then
       self.action_write(filename,name,pset_number)
     end

@@ -195,6 +195,24 @@ The state of the window's PIN (always on top) is a second live entry of the snap
 ## D-P2D-4 The refusal on the norns screen is short (P2d)
 "(in use by 1)" instead of "(in use by instance 1 (process 4711))", which the screen cut off. The long text stays in norns.log and in the status window.
 
+## D-P2E-1 Reusable working folders (P2e) - built as the owner decided
+`companion\instances\norns 01, 02, ...` borrowed one at a time; a lock the operating system holds for the program (a file opened with no sharing) says "in use" and goes away when the program ends in any way. The number of folders is the most instances that ever ran at once. State comes from the project; the previous tenant's state files are moved to `previous-state\` (one generation), nothing is deleted. Why this and not a registry file with process ids: a stale entry after a crash needs a check that can be wrong (process ids are reused); the lock cannot be.
+
+## D-P2E-2 Shared script data, per-instance system files (P2e)
+`dust\data` is ONE folder for every instance; `system.state`, `system.mods`, `system.display`, ... are in `<home>\system\` of the working folder (`_path.system`). Other ways: only `norns.state.data` shared (scripts using `_path.data` directly would write per instance), or a copy-in/copy-out of the system files (can lose the last write on a crash). Not shared and not written by two programs: the system files.
+
+## D-P2E-3 A taken tape name gets a new name (P2e) - QUESTION Q16 for the owner
+In the plug-in, `audio.tape_record_open(path)` claims the name first. When the name exists already (another instance, an earlier take) the recording is made under `<name>-<date>-<time>-<counter>.wav` and the log says so. This differs from a hardware norns only for a script that records over the SAME tape file again and again on purpose (it would get a new name each time instead of overwriting). The TAPE page already refuses an existing name ("FILE EXISTS"). Option B: keep overwriting for a name that was claimed by the SAME instance (the instance remembers its claims). Recommendation: as built (nothing of a recording is ever overwritten by another instance); say if you want option B.
+
+## D-P2E-4 A pset is loaded after a reopen when the project has no record (P2e) - QUESTION Q17 for the owner
+If the project has no record of a loaded pset (saved by a build before this one) but the script has a last pset, that pset is loaded first (the script's callback runs, e.g. mlre's session), then the saved values are applied over it. Risk: the last pset may be one that was only SAVED, not loaded. Option: do not guess (only projects saved by this build or later load a pset). Recommendation: as built, since the saved values win in any case.
+
+## D-P2E-5 Old script data is copied, old tape is not (P2e)
+At migration the script data of the old folders is copied into the shared data where the file name is free (newest folder first, never over an existing file). Tape recordings stay in `old` (they could clash by name and can be large); copy them to `companion\tape` by hand. Nothing in `old` is ever changed or deleted by the program.
+
+## D-P2E-6 Two instances on one script (P2e)
+They share the script's data; the later save wins. The status window shows a warning when a script is loaded that another instance runs. No locking of script data (a norns script has none either).
+
 ## Answers of the owner to the questions of the P2c report (recorded in P2d)
 The numbers are those of the P2c report to the owner.
 - Q11 (settings kept per project): per-project snapshot, as built. Approved.

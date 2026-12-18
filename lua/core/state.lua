@@ -59,10 +59,10 @@ state.clock.crow_in_div = 4
 -- read state.lua and set parameters back to stored vals.
 state.resume = function()
   -- restore state object
-  local f = io.open(_path.data..'system.state')
+  local f = io.open(_path.system..'system.state')
   if f ~= nil then
     io.close(f)
-    dofile(_path.data..'system.state')
+    dofile(_path.system..'system.state')
   end
 
   -- the plug-in's companion (norns inside a DAW track): the clock source is "midi" at every start. The plug-in makes MIDI clock from the host's tempo and transport on the device "Verdandi host", so
@@ -128,7 +128,7 @@ state.save = function()
 end
 
 state.save_state = function()
-  local fd=io.open(_path.data .. "system.state","w+")
+  local fd=io.open(_path.system .. "system.state","w+")
   io.output(fd)
   io.write("-- norns system state\n")
   io.write("norns.state.clean_shutdown = " .. (state.clean_shutdown and "true" or "false") .. "\n")

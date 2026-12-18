@@ -46,7 +46,7 @@ int main(int argc, char **argv) {
     int n = csn_restore(snap.c_str(), home.c_str(), rep, sizeof rep);
     printf("%s\n", rep);
     CHECK(n == 3, "three files written, two refused");
-    CHECK(slurp(home + "/dust/data/system.state") == "norns.state.script = '/home/we/dust/code/awake/awake.lua'\n", "the text is kept as it is (the virtual /home/we is the same on every computer)");
+    CHECK(slurp(home + "/system/system.state") == "norns.state.script = '/home/we/dust/code/awake/awake.lua'\n", "the text is kept as it is (the virtual /home/we is the same on every computer)");
     CHECK(slurp(home + "/dust/data/awake/awake-01.pset") == "tempo 120\n", "the script's pset is back (its folder is made)");
     CHECK(!exists(dir + "/id-f8b73f07/evil.txt") && !exists(dir + "/evil.txt") && !exists(home + "/dust/code/x/x.lua"), "the refused entries were not written");
 
@@ -85,9 +85,13 @@ int main(int argc, char **argv) {
         printf("%s\n", rep);
         CHECK(n >= 6, "the Lua snapshot restores its files");
         CHECK(slurp(home3 + "/project-params.txt").find("@script ") == 0 && slurp(home3 + "/project-params.txt").find("\"tempo\"") != std::string::npos, "the saved params of the running script are back (project-params.txt)");
-        const char *same[] = {"dust/data/system.mods", "dust/data/system.display", "audio.conf", "ui.conf", "dust/data/awake/awake-01.pset", "dust/data/awake/pset-last.txt"};
+        const char *same[] = {"audio.conf", "ui.conf", "dust/data/awake/awake-01.pset", "dust/data/awake/pset-last.txt"};
         for (const char *r : same) CHECK(slurp(home3 + "/" + r) == slurp(src + "/" + r), r);
-        std::string st = slurp(home3 + "/dust/data/system.state");
+        // P2e: the system's files are in this instance's own folder <home>/system/ (dust/data is shared by every instance)
+        CHECK(slurp(home3 + "/system/system.mods") == slurp(src + "/dust/data/system.mods"), "system.mods goes to <home>/system/");
+        CHECK(slurp(home3 + "/system/system.display") == slurp(src + "/dust/data/system.display"), "system.display goes to <home>/system/");
+        CHECK(!exists(home3 + "/dust/data/system.state") && !exists(home3 + "/dust/data/system.mods"), "no system file is written into the shared dust/data");
+        std::string st = slurp(home3 + "/system/system.state");
         CHECK(st.find("script = '/home/we/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script path is back");
         CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");
     }
