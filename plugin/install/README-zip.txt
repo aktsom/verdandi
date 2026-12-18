@@ -116,7 +116,7 @@ WORKING FOLDERS, SHARED DATA AND TAPE (build of P2e)
     instances\norns 01, norns 02, ...   working folders. A running instance BORROWS one and gives it back when it ends (track deleted, project closed, Live closed or crashed). A new folder is made only
                                         when all are in use, so the number of folders is the most instances you ever ran at the same moment. They hold logs and settings the project can always fill again.
     data\      script data and psets of ALL plug-in instances (mlre sessions, awake psets, ...). Your standalone's data is never used or changed.
-    tape\      recordings of ALL plug-in instances. A recording name that is taken gets the date, the time and a counter; nothing is overwritten.
+    tape\      recordings of ALL plug-in instances. A recording name that another instance used gets the date, the time and a counter; an instance may record over its own file, as on norns.
     shared\    SuperCollider packs; the samples when there is no standalone (shared\audio) and the scripts when there is no standalone (shared\code)
     old\       the id-... and instance-N folders of earlier builds, moved here the first time (nothing is deleted). Their script data was COPIED into data\ where the name was free.
                 Tape recordings of earlier builds stay in old\id-...\home\dust\tape: copy them to tape\ by hand if you want them in the TAPE page.

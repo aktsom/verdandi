@@ -50,6 +50,45 @@ int cshare_claim(const char *path, char *out, size_t out_n) {
     return 0;
 }
 
+static void owner_file(const char *path, const wchar_t *dir, wchar_t *out, size_t n) { /* one small file per tape name: <hash of the full path>.txt */
+    unsigned long long h = 1469598103934665603ull;
+    for (const char *c = path; *c; c++) h = (h ^ (unsigned char)tolower((unsigned char)(*c == '\\' ? '/' : *c))) * 1099511628211ull;
+    _snwprintf(out, n, L"%ls\\%016llx.txt", dir, h);
+}
+static void owner_write(const wchar_t *file, const char *owner, const char *path) {
+    HANDLE f = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    char t[1500];
+    DWORD w;
+    int k = snprintf(t, sizeof t, "%s\r\n%s\r\n", owner, path);
+    WriteFile(f, t, (DWORD)k, &w, NULL);
+    CloseHandle(f);
+}
+int cshare_claim_tape(const char *path, const char *owner, const wchar_t *owners_dir, char *out, size_t out_n) {
+    wchar_t of[1300], w[1200];
+    snprintf(out, out_n, "%s", path);
+    if (!owner || !*owner || !owners_dir || !*owners_dir) return cshare_claim(path, out, out_n);
+    CreateDirectoryW(owners_dir, NULL);
+    to_wide(path, w, 1200);
+    int r;
+    if (GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES) {
+        char who[64] = "";
+        owner_file(path, owners_dir, of, 1300);
+        FILE *f = _wfopen(of, L"rb");
+        if (f) {
+            if (fgets(who, sizeof who, f)) who[strcspn(who, "\r\n")] = 0;
+            fclose(f);
+        }
+        if (!strcmp(who, owner)) return 3; /* this instance's own file: the same name, as on norns */
+    }
+    r = cshare_claim(path, out, out_n);
+    if (r) {
+        owner_file(out, owners_dir, of, 1300);
+        owner_write(of, owner, out);
+    }
+    return r;
+}
+
 int cshare_replace(const char *from, const char *to) {
     wchar_t a[1200], b[1200];
     to_wide(from, a, 1200);

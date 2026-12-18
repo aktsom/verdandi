@@ -199,7 +199,11 @@ else {
         if ($o -notmatch 'P2E FOLDERS system=/home/we/system/') { $bad += "${id}: _path.system is not the instance's own <home>/system/" }
         if ($o -notmatch 'P2E FOLDERS system.state-in-data=no') { $bad += "${id}: system.state is in the shared dust/data" }
         if ($o -notmatch 'P2E FOLDERS claim-replace-functions=true') { $bad += "${id}: the claim and replace functions are not there" }
-        if ($o -notmatch 'P2E FOLDERS tape names differ=true') { $bad += "${id}: two claims of one tape name gave the same name" }
+        if ($id -eq $ids[0]) {
+            if ($o -notmatch 'P2E FOLDERS tape names differ=false' -or $o -notmatch 'P2E FOLDERS tape plain=true,true') { $bad += "${id}: an instance that asks twice for its OWN recording name must get that name (as on norns)" }
+        } else {
+            if ($o -notmatch 'P2E FOLDERS tape names differ=true' -or $o -notmatch 'P2E FOLDERS tape plain=false,false') { $bad += "${id}: the name of ANOTHER instance's recording was given out (it must get dated names)" }
+        }
         if ($o -notmatch 'P2E FOLDERS pset written=true') { $bad += "${id}: the pset was not written" }
         if ($o -notmatch 'P2E FOLDERS pset tmp left=false') { $bad += "${id}: a temporary pset file was left" }
     }
@@ -211,7 +215,8 @@ else {
     if (-not (Test-Path (Join-Path $base 'companion\instances\norns 01\home\system\system.state'))) { $bad += "no system.state in the instance's own working folder (norns 01\home\system)" }
     $tp = @(Get-ChildItem (Join-Path $base 'companion\tape') -Filter '*.wav' | ForEach-Object { $_.Name })
     Write-Host "tape folder: $($tp -join ', ')"
-    if ($tp.Count -ne 4) { $bad += "the shared tape folder holds $($tp.Count) recording names, not 4 (two instances asked twice for 0001.wav)" }
+    if ($tp.Count -ne 3) { $bad += "the shared tape folder holds $($tp.Count) recording names, not 3 (the first instance 1, the second instance 2 dated ones)" }
+    if ($tp -notcontains '0001.wav') { $bad += '0001.wav is missing' }
     if ((@($tp) | Select-Object -Unique).Count -ne $tp.Count) { $bad += 'a tape name appears twice' }
     foreach ($id in $ids) { if (-not (Test-Path (Join-Path $base "companion\tape\tape-of-$id.txt"))) { $bad += "the tape file of $id is not in the shared tape folder" } }
     Remove-Item Env:VERDANDI_COMPANION_TEST_SCRIPT, Env:VERDANDI_P2C_ID, Env:VERDANDI_P2D_ID -ErrorAction SilentlyContinue

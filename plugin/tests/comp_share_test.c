@@ -174,6 +174,27 @@ int main(int argc, char **argv) {
         CHECK(after == 0, "the program that was killed is not in the registry any more");
         printf("running: others seen %d, after the kill %d\n", others, after);
     }
+    { /* tape: a file of this instance keeps its name, a file of another instance (or of an unknown writer) never */
+        char d[900], own[1000], got[1100];
+        wchar_t wd[1000];
+        snprintf(d, sizeof d, "%s/tape", dir);
+        CreateDirectoryA(d, NULL);
+        MultiByteToWideChar(CP_UTF8, 0, d, -1, wd, 1000);
+        wchar_t wo[1000];
+        _snwprintf(wo, 1000, L"%ls\\owners", wd);
+        snprintf(own, sizeof own, "%s/0001.wav", d);
+        CHECK(cshare_claim_tape(own, "aaaa0001", wo, got, sizeof got) == 1 && !strcmp(got, own), "tape: a free name is claimed as asked");
+        CHECK(cshare_claim_tape(own, "aaaa0001", wo, got, sizeof got) == 3 && !strcmp(got, own), "tape: the same instance asks again: its own file keeps the name");
+        CHECK(cshare_claim_tape(own, "bbbb0002", wo, got, sizeof got) == 2 && strstr(got, "-20") && strcmp(got, own), "tape: another instance gets a dated name");
+        char other[1100];
+        snprintf(other, sizeof other, "%s", got);
+        CHECK(cshare_claim_tape(other, "bbbb0002", wo, got, sizeof got) == 3, "tape: the dated file is that instance's own");
+        char stray[1000];
+        snprintf(stray, sizeof stray, "%s/0002.wav", d);
+        FILE *f = fopen(stray, "wb");
+        if (f) fclose(f);
+        CHECK(cshare_claim_tape(stray, "aaaa0001", wo, got, sizeof got) == 2, "tape: a file with no record of its writer is never overwritten");
+    }
     printf("comp_share_test: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

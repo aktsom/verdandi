@@ -689,6 +689,14 @@ int vcomp_engine_prepare(void) {
             fclose(f);
         }
     }
+    {   /* who wrote a tape recording (lua/core/audio.lua): this instance's id, and the folder with one small record file per tape name */
+        wchar_t od[MAX_PATH * 2];
+        char idt[16];
+        join(od, MAX_PATH * 2, comp, L"tape-owners");
+        SetEnvironmentVariableW(L"VERDANDI_COMPANION_OWNERS_DIR", od);
+        snprintf(idt, sizeof idt, "%08x", vcomp_id());
+        SetEnvironmentVariableA("VERDANDI_COMPANION_INSTANCE_ID", idt);
+    }
     SetEnvironmentVariableW(L"VERDANDI_COMPANION_RUNNING_DIR", running_dir); /* lua/core: which other instances run the same script (a file per script and program, gone when the program ends) */
     make_dirs(g_logs);
     { /* norns's own messages (stderr, stdout) go to the log of this instance: the plug-in starts this program without a console */

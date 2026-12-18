@@ -245,7 +245,7 @@ package.preload['cjson'] = function() return _json end
 local PATH_FUNCTIONS = {
   'execute', 'system_cmd', 'send_command', 'osc_send', 'sound_file_inspect',
   'cut_buffer_read_mono', 'cut_buffer_read_stereo', 'cut_buffer_write_mono', 'cut_buffer_write_stereo',
-  'tape_record_open', 'tape_play_open', 'companion_claim', 'companion_replace',
+  'tape_record_open', 'tape_play_open', 'companion_claim', 'companion_claim_tape', 'companion_replace',
   'screen_display_png', 'screen_load_png', 'screen_export_png', 'screen_export_screenshot',
   'choose_file', 'listdir', 'path_is_dir',
 }
