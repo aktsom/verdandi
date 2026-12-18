@@ -32,4 +32,8 @@ What is built:
 - Host test with the stand-in companion: nothing new needed on the plug-in side (the snapshot already travels).
 
 ## Result of the CI runs
-(filled in at the end)
+Build 2f4ae4d, run 50179218852: all jobs green (plug-in unit tests, real-companion chain steps 1/3 to 2j and 3/3, all standalone jobs, publish). Release published 02:34 Oslo time, c1cab8f and 110a136 zips still on it.
+- 2h PARAMS awake (pinned 19c68fe): control without the apply shows the problem (probability 77 and scale_mode 5 instead of the saved 33 and 4); with the apply, the reopen and the move to a fresh folder give the saved values.
+- 2i PARAMS mlre (pinned ba88531, 521 params): control shows defaults; reopen and move give the saved values. In the fresh folder mlre's own pset callback fails (its session files are not in the project); the values are applied all the same.
+- 2j FOLDERS: shared library for two instances, tape files in separate folders, standalone's audio folder used when it exists, an old real audio folder kept with its files, PIN restored and carried into the project state.
+- Not covered by CI: real Ableton, real grids, the owner's own scripts.
