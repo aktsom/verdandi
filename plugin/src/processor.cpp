@@ -1,6 +1,7 @@
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <cstdlib>
 #include <cmath>
 #include "processor.h"
 
@@ -72,6 +73,10 @@ CompanionProcessor::CompanionProcessor() {
         inc_[i] = 0.0;
     }
     uint32_t no = ++gInstanceCounter;
+    if (const char *t = std::getenv("VERDANDI_P2F_INSTANCE_NO")) { // CI only: the test host runs one plug-in per program, a DAW counts the plug-ins of ONE program; with this a second host program gets the number of a second plug-in (its own ports)
+        int v = std::atoi(t);
+        if (v > 0) no = (uint32_t)v;
+    }
     tag_.no.store(no);
     tag_.id.store(randomId());
     info_->instanceNo.store(no);

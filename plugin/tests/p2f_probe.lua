@@ -17,9 +17,8 @@ local function tap(name, down_only)
   return true
 end
 
-function init()
-  local home = os.getenv("HOME") or ""
-  if phase == "author" then
+local function run_author(home)
+  do
     say("KEYS hardware_keys=" .. tostring(keyboard.hardware_keys))
     local bad, ok = {}, 0
     local function expect(name, want, down_only)
@@ -55,10 +54,22 @@ function init()
     f = io.open(home .. "/grid-window.conf", "wb"); if f then f:write("x=7\ny=9\n"); f:close() end
     say("WINDOW written main=" .. tostring(slurp(home .. "/main-window.conf") ~= nil))
     say("AUTHOR DONE")
+  end
+end
+
+function init()
+  local home = os.getenv("HOME") or ""
+  if phase == "author" then
+    -- the keys act on a script that is up: three seconds after the init (during the init the menu and the script's handlers are not yet in place)
+    local n, m = 0, metro.init()
+    m.time = 1
+    m.event = function() n = n + 1; if n == 3 then metro.free(m.id); run_author(home) end end
+    m:start()
   else
     local m, g = slurp(home .. "/main-window.conf"), slurp(home .. "/grid-window.conf")
-    say("WINDOW main=" .. tostring(m and m:gsub("\n", "|")))
-    say("WINDOW grid=" .. tostring(g and g:gsub("\n", "|")))
+    for l in (m or ""):gmatch("[^\r\n]+") do say("WINDOW main line " .. l) end
+    for l in (g or ""):gmatch("[^\r\n]+") do say("WINDOW grid line " .. l) end
+    say("WINDOW main bytes=" .. tostring(m and #m) .. " grid bytes=" .. tostring(g and #g))
     say("CHECK DONE")
   end
 end

@@ -45,7 +45,10 @@ function Wait-Pool-Free($base) {
     }
 }
 # one plug-in test host with its own real companion, started in the background. The environment is read when the program starts: set it, start, and the next one may change it.
+$script:hostNo = 0
 function Start-Host($base, $id, $script, $seconds, $stIn, $stOut, $tag) {
+    $script:hostNo++
+    $env:VERDANDI_P2F_INSTANCE_NO = "$($script:hostNo)"   # (the test host is one program per plug-in: the number of the plug-in in its program decides the ports, so every host gets its own number, as two plug-ins in one Live do)
     $env:VERDANDI_HOME = $base
     $env:VERDANDI_P2C_ID = $id
     $env:VERDANDI_P2D_ID = $id
@@ -55,7 +58,7 @@ function Start-Host($base, $id, $script, $seconds, $stIn, $stOut, $tag) {
     $q = { param($x) '"' + $x + '"' }
     $args2 = @((& $q $mod), '6', '1', (& $q $log), (& $q $runtime), 'p2c', 'session', "$seconds", (& $q $stIn), (& $q $stOut))
     $p = Start-Process -FilePath $TestHost -ArgumentList $args2 -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP "p2f-$tag-host.out") -RedirectStandardError (Join-Path $env:RUNNER_TEMP "p2f-$tag-host.err")
-    Remove-Item Env:VERDANDI_P2C_ID, Env:VERDANDI_P2D_ID, Env:VERDANDI_COMPANION_TEST_SCRIPT -ErrorAction SilentlyContinue
+    Remove-Item Env:VERDANDI_P2C_ID, Env:VERDANDI_P2D_ID, Env:VERDANDI_COMPANION_TEST_SCRIPT, Env:VERDANDI_P2F_INSTANCE_NO -ErrorAction SilentlyContinue
     return @{ proc = $p; id = $id; tag = $tag; base = $base }
 }
 function Host-Out($h) { $d = Inst-Dir $h.base $h.id; if ($d) { return (Slurp (Join-Path $d 'logs\norns-out.log')) } else { return '' } }
@@ -76,6 +79,14 @@ function Keep($h) {   # the logs of an instance, copied aside before the folder 
 function Stop-Host($h) {   # a crash: the program of the instance and its host are ended at once
     if (-not $h.proc.HasExited) { Stop-Process -Id $h.proc.Id -Force -ErrorAction SilentlyContinue }
     Get-CimInstance Win32_Process -Filter "Name='norns-companion.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match $h.id } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+function Dump-Host($h, $why) {   # what a host that did not do its job shows
+    Write-Host "--- diagnosis of host $($h.tag) ($why): exited=$($h.proc.HasExited); working folder: $(Inst-Dir $h.base $h.id)"
+    $o = Host-Out $h; $l = Host-Log $h
+    ($o -split "`n") | Select-Object -Last 12 | ForEach-Object { Write-Host "    out: $($_.TrimEnd())" }
+    ($l -split "`n") | Select-Object -Last 12 | ForEach-Object { Write-Host "    log: $($_.TrimEnd())" }
+    $pl = Slurp (Join-Path $env:RUNNER_TEMP "p2f-$($h.tag)-plugin.log")
+    ($pl -split "`n") | Select-Object -Last 8 | ForEach-Object { Write-Host "    plug-in: $($_.TrimEnd())" }
 }
 function Put-Code($base, $files) {
     foreach ($f in $files.Keys) {
@@ -120,8 +131,8 @@ if ($Mode -eq 'keys') {
     $gw = if ($d) { Slurp (Join-Path $d 'home\grid-window.conf') } else { '' }
     Write-Host "  B: main-window.conf in the new working folder: $($mw -replace '\s+', '|')   grid-window.conf: $($gw -replace '\s+', '|')"
     # (the files in the folder are only shown: a window of the headless run may rewrite them after the start; what the script saw at its start is the proof)
-    if ($o2 -notmatch 'P2F WINDOW grid=[^\r\n]*x=7') { $bad += 'B: the place of the grid window did not come back' }
-    if ($o2 -notmatch 'P2F WINDOW main=[^\r\n]*w=700[^\r\n]*h=420') { $bad += 'B: the size of the norns window did not come back in a fresh working folder' }
+    if ($o2 -notmatch 'P2F WINDOW grid line x=7') { $bad += 'B: the place of the grid window did not come back' }
+    if ($o2 -notmatch 'P2F WINDOW main line w=700' -or $o2 -notmatch 'P2F WINDOW main line h=420' -or $o2 -notmatch 'P2F WINDOW main line x=40') { $bad += 'B: the size and place of the norns window did not come back in a fresh working folder' }
     if ($o2 -notmatch 'P2F WINDOW main=[^\r\n]*x=40') { $bad += 'B: the script (norns) does not see the window file in its home' }
     Remove-Item Env:VERDANDI_P2F_PHASE -ErrorAction SilentlyContinue
 }
@@ -137,7 +148,7 @@ else {
     $A = Start-Host $base 'f2f0000a' $sa 400 '-' $stA 'A'
     if (-not (Wait-Out $A 'P2F WARN init p2f_warn_a' 150)) { $bad += '1: the first instance did not start the script' }
     $B = Start-Host $base 'f2f0000b' $sa 200 '-' '-' 'B'
-    if (-not (Wait-Out $B 'P2F WARN DONE p2f_warn_a' 200)) { $bad += '1: the second instance did not finish (script did not run)' }
+    if (-not (Wait-Out $B 'P2F WARN DONE p2f_warn_a' 200)) { $bad += '1: the second instance did not finish (script did not run)'; Dump-Host $B 'second instance'; Dump-Host $A 'first instance' }
     $reg1 = Run-Files 'p2f_warn_a'
     Write-Host "1: registry files of p2f_warn_a while two instances run it: $reg1"
     if ($reg1 -ne 2) { $bad += "1: $reg1 registry files for the script, not 2" }
