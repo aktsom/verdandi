@@ -23,6 +23,10 @@ A borrowed folder holds no data of the owner: the project holds the instance's s
 
 The links in `home\dust` (`code`, `audio`, `data`, `tape`) and in `home` (`logs`, `norns`, `extensions`, ...) are made again at every start (`link_to`: only the link is removed, never what it leads to), so a folder that moved or a standalone that appeared later is followed.
 
+## 2b. A home without a blank
+
+The folder name "norns 01" has a blank. Scripts run shell commands on `/home/we/...` (`mkdir -p`, `cp`, `rm`); in CI mlre's session folder (made by `os.execute("mkdir -p ...")`) was not made inside a path with a blank, and a script's data folder was not either. Norns therefore gets HOME through a junction without a blank, `companion\h\n01`, that leads to `<working folder>\home` (the files are in the working folder; the link is only a name). The script data folder is also made with the system call (`_norns.companion_mkdir`), not only with the shell.
+
 ## 3. System files per instance, shared data (item 1 c)
 
 Options considered: (1) keep `dust\data` per instance and send only `norns.state.data` to a shared folder: scripts and mods that use `_path.data` directly would write per instance; (2) `dust\data` is the shared folder and the system's own files move. Chosen: (2). `_path.data` is the shared folder, so everything a script or mod saves in `_path.data` or `norns.state.data` is shared; the files that belong to ONE instance (`system.state`, `system.mods`, `system.display`, `system.favorites`, `system.kbd_layout`, `system.pset`) are at `<home>\system\`. In Lua: new `_path.system` (`lua/core/config.lua`; in the standalone it is `_path.data`, so nothing changes there); `state.lua` and `menu/reset.lua` use it. The snapshot keeps the names `dust/data/system.*` (projects saved by earlier builds read the same way) and the restore (`comp_snap.cc`) writes them to `<home>\system\`. A file named `system.something` in the shared data is never written by norns.

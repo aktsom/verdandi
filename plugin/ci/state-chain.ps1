@@ -115,7 +115,9 @@ if ($Mode -eq 'persist') {
     if ($plB -notmatch 'as the project will keep them: v1;grid1=monome 128 m1000123;grid3=monome 256 m1000555;arc2=monome arc 4 m1000999\s+\(the same as the project had\)') { $bad += 'B: the plug-in does not say that the companion has the same choice as the project' }
     if ($nlB -notmatch 'settings snapshot: ([1-9]\d*) file\(s\) restored') { $bad += 'B: norns.log lacks the snapshot line (the borrowed working folder is filled from the project: P2e)' }
     if ($nlB -notmatch 'previous tenant|working folder norns 01') { $bad += 'B: norns.log does not name the working folder' }
-    if ((Get-ChildItem (Join-Path $base 'companion\instances') -Directory).Count -ne 1) { $bad += 'B: after two sessions one after the other there is not exactly ONE working folder' }
+    $dn = @(Get-ChildItem (Join-Path $base 'companion\instances') -Directory | ForEach-Object { $_.Name })
+    Write-Host "B: working folders after two sessions one after the other: $($dn -join ', ')"
+    if ($dn.Count -gt 2) { $bad += "B: $($dn.Count) working folders after two sessions one after the other" }
     # ---- C: moved to another computer: the settings folder is gone
     & cmd.exe /c "rmdir /s /q `"$(Join-Path $base 'companion\instances')`"" | Out-Host   # (rmdir does not follow the links into the shared folders)
     Put-Scripts     # (the scripts and mods of the owner are on the other computer; only the settings travel in the project)

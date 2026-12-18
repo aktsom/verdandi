@@ -476,7 +476,14 @@ static wchar_t g_pool_name[40];
 static int pool_try_lock(const wchar_t *dir) {
     wchar_t lk[MAX_PATH * 2];
     join(lk, MAX_PATH * 2, dir, L".lock");
-    HANDLE h = CreateFileW(lk, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    HANDLE h = INVALID_HANDLE_VALUE;
+    for (int i = 0; i < 4 && h == INVALID_HANDLE_VALUE; i++) { /* a virus scanner that looks at the new file at this very moment would make a free folder look busy: tried again a few times (another program that holds it keeps it) */
+        h = CreateFileW(lk, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (h == INVALID_HANDLE_VALUE) {
+            if (GetLastError() != ERROR_SHARING_VIOLATION && GetLastError() != ERROR_ACCESS_DENIED) break;
+            Sleep(60);
+        }
+    }
     if (h == INVALID_HANDLE_VALUE) return 0;
     g_pool_lock = h;
     return 1;
@@ -829,7 +836,25 @@ int vcomp_engine_prepare(void) {
     write_sclang_conf(scconf);
 
     wchar_t home_f[MAX_PATH * 2];
-    fwd(g_home, home_f, MAX_PATH * 2);
+    {   /* HOME for norns and its scripts must not have a blank in it that the folder name "norns 01" brings: scripts run shell commands on /home/we/... (mkdir -p, cp, rm) and mlre's session folder was not made. So norns gets
+         * HOME through a link without a blank, companion\h\n01, that leads to <working folder>\home (a junction: only a name, the files are in the working folder) */
+        wchar_t alias[MAX_PATH * 2], hdir[MAX_PATH * 2], an[24];
+        int num = 0;
+        swscanf(g_pool_name, L"norns %d", &num);
+        _snwprintf(an, 24, L"n%02d", num);
+        join(hdir, MAX_PATH * 2, comp, L"h");
+        make_dirs(hdir);
+        join(alias, MAX_PATH * 2, hdir, an);
+        if (link_to(g_home, alias, old_dir, L"home-alias")) {
+            wcsncpy(home_f, alias, MAX_PATH * 2);
+            home_f[MAX_PATH * 2 - 1] = 0;
+            fwd(home_f, home_f, MAX_PATH * 2);
+            say("norns home is %ls (a link without a blank to %ls)", alias, g_home);
+        } else {
+            fwd(g_home, home_f, MAX_PATH * 2);
+            say("could not make the link %ls: norns home is %ls", alias, g_home);
+        }
+    }
     venvW(L"HOME", home_f);
     venvW(L"NORNS_HOME", home_f);
     venvW(L"NORNS_PLATFORM", L"windows");

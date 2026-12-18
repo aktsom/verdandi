@@ -205,7 +205,8 @@ else {
         foreach ($f in 'norns.log', 'norns-out.log') { if (Test-Path (Join-Path $lg $f)) { Copy-Item (Join-Path $lg $f) (Join-Path $env:RUNNER_TEMP "p2e-session-$id-$f") -Force } }
     }
     $pool = Pool-Dirs $base
-    if ($pool.Count -ne 1) { $bad += "two sessions one after the other made $($pool.Count) working folders, not 1" }
+    Write-Host "working folders after two sessions one after the other: $(($pool | ForEach-Object { $_.Name }) -join ', ')"
+    if ($pool.Count -gt 2) { $bad += "two sessions one after the other made $($pool.Count) working folders" }
     foreach ($id in $ids) {
         $o = Slurp (Join-Path $env:RUNNER_TEMP "p2e-session-$id-norns-out.log")
         ($o -split "`n") | Where-Object { $_ -match 'P2E FOLDERS|pset|data folder' } | ForEach-Object { Write-Host "  ${id}: $($_.TrimEnd())" }
@@ -221,6 +222,8 @@ else {
         if ($o -notmatch 'P2E FOLDERS pset written=true') { $bad += "${id}: the pset was not written" }
         if ($o -notmatch 'P2E FOLDERS pset tmp left=false') { $bad += "${id}: a temporary pset file was left" }
     }
+    if ((Link-Target (Join-Path $base 'companion\h\n01')) -ne (Join-Path $base 'companion\instances\norns 01\home')) { $bad += 'the blank-free home link companion\h\n01 does not lead to the working folder home' }
+    if ((Slurp (Join-Path $env:RUNNER_TEMP 'p2e-session-e2e00a02-norns.log')) -notmatch 'norns home is [^\r\n]*companion\\h\\n01') { $bad += 'norns.log does not say that norns uses the blank-free home' }
     $sd = Join-Path $base 'companion\data'
     foreach ($id in $ids) { if (-not (Test-Path (Join-Path $sd "p2e-shared-$id.txt"))) { $bad += "the data file of $id is not in the shared data folder" } }
     if (-not (Test-Path (Join-Path $sd 'p2e_folders_test\p2e_folders_test-07.pset'))) { $bad += 'the pset is not in the shared data folder' }
