@@ -303,7 +303,7 @@ function M.validate_name(name)
   if n:sub(1, 1) == "." then return nil, "cannot start with a dot" end
   if n:find("..", 1, true) then return nil, "no .. in a name" end
   if not n:find("%w") then return nil, "needs a letter or a digit" end
-  if RESERVED[n:upper()] then return nil, n:upper() .. " is a built-in name" end
+  if RESERVED[n:upper()] and not (M.push2_own_allowed and M.slug(n) == "push-2") then return nil, n:upper() .. " is a built-in name" end
   return n
 end
 
@@ -360,12 +360,17 @@ local function builtin_from_text(name, label, text)
     p.actions[id] = new_action()
     finish_action(id, afields[id] or {}, p.actions[id], "built-in " .. name .. ": ")
   end
+  -- ARC KEY (P2g): only a built-in that has its lines carries it (the old PUSH 2 of the Mac does not)
+  if fields.ak ~= nil then
+    p.akey = new_ctl("ak")
+    finish_ctl("ak", fields.ak, p.akey, "built-in " .. name .. ": ")
+  end
   return p
 end
 
 -- PUSH 2: the owner's mapping of an Ableton Push 2 (User mode), set up and saved on the real controller (M26). the three track encoders and the three buttons above the display, the four arc encoders and the actions;
 -- the encoders are relative (two's complement); the actions are steps (an encoder turned one way is one press) because the owner turns them on the Push 2's other encoders
-local PUSH2 = [[
+local PUSH2_OLD = [[
 e1.type=cc e1.num=15 e1.mode=rel2c e1.sens=5
 e2.type=cc e2.num=71 e2.mode=rel2c e2.sens=5
 e3.type=cc e3.num=72 e3.mode=rel2c e3.sens=5
@@ -391,6 +396,38 @@ act.detach.type=step act.detach.num=26 act.detach.mode=rel2c act.detach.dir=down
 act.fullscreen.type=none
 act.screenshot.type=none
 ]]
+
+-- P2g: PUSH 2 on Windows and Linux (the plug-in is Windows) is the owner's own mapping "akt01", made with the MIDI MAP menu (the Mac keeps the mapping above, unchanged). Encoders and arc gain are on the current scales.
+-- It names no device: the devices are set when the preset is selected (M.push2_device). A "push 2" the owner saves from the menu (SAVE AS PUSH 2) is a preset file in midimap-presets/ and wins over this one.
+local PUSH2_NEW = [[
+e1.type=cc e1.num=15 e1.mode=rel2c e1.sens=2
+e2.type=cc e2.num=71 e2.mode=rel2c e2.sens=2
+e3.type=cc e3.num=72 e3.mode=rel2c e3.sens=2
+k1.type=cc k1.num=9 k1.threshold=63
+k2.type=cc k2.num=102 k2.threshold=63
+k3.type=cc k3.num=103 k3.threshold=63
+a1.type=cc a1.num=75 a1.mode=rel2c a1.gain=14 a1.accel=low
+a2.type=cc a2.num=76 a2.mode=rel2c a2.gain=14 a2.accel=low
+a3.type=cc a3.num=77 a3.mode=rel2c a3.gain=14 a3.accel=low
+a4.type=cc a4.num=78 a4.mode=rel2c a4.gain=14 a4.accel=low
+ak.type=cc ak.num=105 ak.threshold=0 ak.mode=hold
+act.mix.type=step act.mix.num=20 act.mix.mode=rel2c act.mix.dir=down
+act.tape.type=step act.tape.num=21 act.tape.mode=rel2c act.tape.dir=down
+act.home.type=step act.home.num=22 act.home.mode=rel2c act.home.dir=down
+act.params.type=step act.params.num=23 act.params.mode=rel2c act.params.dir=down
+act.input.type=none
+act.grid.type=step act.grid.num=106 act.grid.mode=rel2c act.grid.dir=down
+act.arc.type=step act.arc.num=24 act.arc.mode=rel2c act.arc.dir=down
+act.pin.type=step act.pin.num=25 act.pin.mode=rel2c act.pin.dir=down
+act.maiden.type=none
+act.manual.type=none
+act.mute.type=step act.mute.num=27 act.mute.mode=rel2c act.mute.dir=down
+act.detach.type=step act.detach.num=26 act.detach.mode=rel2c act.detach.dir=down
+act.fullscreen.type=none
+act.screenshot.type=none
+]]
+local PUSH2 = (WINDOWS or LINUX) and PUSH2_NEW or PUSH2_OLD
+M.push2_own_allowed = (WINDOWS or LINUX) -- P2g: a preset file named "push 2" is allowed (and wins over the built-in one) everywhere but on the Mac
 
 M.BUILTIN = {
   preset("NONE", "NONE", nil, nil, false),
@@ -423,7 +460,8 @@ function M.load()
   local f = io.open(M.PATH, "rb")
   if f == nil then
     M.log("not found, using defaults")
-    return st
+    if M.in_plugin() then M.plugin_fresh() end -- P2g
+    return M.state
   end
   local text = f:read(M.MAX_FILE + 1) or ""
   f:close()
@@ -539,6 +577,7 @@ function M.load()
     M.log("the sensitivity and gain numbers were on the old scale: converted once to the new scale (" .. table.concat(line, " ") .. "), the file is written again")
     M.save()
   end
+  if M.in_plugin() then M.plugin_refresh() end -- P2g
   return st
 end
 
@@ -888,7 +927,14 @@ end
 
 function M.preset_list()
   local out = {}
-  for _, p in ipairs(M.BUILTIN) do out[#out + 1] = p end
+  for _, p in ipairs(M.BUILTIN) do
+    -- P2g: the owner's own "push 2" (saved from the menu) takes the place of the shipped one
+    local hidden = false
+    if M.push2_own_allowed and M.slug(p.name) == "push-2" then
+      for _, o in ipairs(M.own or {}) do if M.slug(o.name) == "push-2" then hidden = true end end
+    end
+    if not hidden then out[#out + 1] = p end
+  end
   for _, p in ipairs(M.own or {}) do out[#out + 1] = p end
   return out
 end
@@ -902,10 +948,8 @@ end
 
 function M.label() return M.state.preset end
 
---- the six mappings of a preset (not the clash rule); every device becomes ANY and every channel any. saved at once
-function M.select_preset(name)
-  local p = M.preset_by_name(name)
-  if p == nil then return false, "no such preset" end
+-- the mappings of a preset into the state (no devices: every device becomes ANY and every channel any); the label and the file are not touched
+local function copy_preset(p)
   for _, id in ipairs(M.IDS) do
     local c = new_ctl(id)
     for k, v in pairs(p.ctl[id]) do c[k] = v end
@@ -934,9 +978,55 @@ function M.select_preset(name)
       M.state.actions[id] = a
     end
   end
+end
+
+--- P2g: true in the plug-in's norns (the companion sets VERDANDI_COMPANION_ACTIVE), false in the standalone
+function M.in_plugin() return os.getenv("VERDANDI_COMPANION_ACTIVE") ~= nil end
+
+--- P2g: the device the PUSH 2 preset points the DEVICE row, the ARC KEY and the grid action at. In the plug-in the Push arrives through the host feed (the device "Verdandi host"); in the Windows standalone it is the
+--- name norns gives the Push 2's user port ("Ableton Push 2 2"). Anywhere else (Linux, the Mac) nil: the devices stay as they are (ANY)
+function M.push2_device()
+  if M.in_plugin() then return "Verdandi host" end
+  if WINDOWS then return "Ableton Push 2 2" end
+  return nil
+end
+
+--- the six mappings of a preset (not the clash rule); every device becomes ANY and every channel any (P2g: but the preset "push 2" points the top DEVICE row, ARC KEY and the grid action at the Push, see push2_device). saved at once
+function M.select_preset(name)
+  local p = M.preset_by_name(name)
+  if p == nil then return false, "no such preset" end
+  copy_preset(p)
   M.state.preset = p.name
+  if M.slug(p.name) == "push-2" then
+    local d = M.push2_device()
+    if d ~= nil then
+      M.state.global.dev = d
+      M.state.ctl.ak.dev = d
+      M.state.actions.grid.dev = d
+    end
+  end
   M.save()
   return true
+end
+
+--- P2g: a plug-in instance with no midimap.conf of its own (every new one: the working folder is borrowed) starts with the preset PUSH 2 and the settings of the owner's own file, so nothing has to be mapped again
+function M.plugin_fresh()
+  local st = M.state
+  st.on_clash, st.arc_keys, st.arc_keys_accel, st.arc_drag, st.arc_trail, st.actions_on = "params", true, false, "updown", 42, true
+  st.global.ch = 1
+  local p = M.preset_by_name("PUSH 2")
+  if p ~= nil then
+    M.select_preset(p.name)
+    M.log("plug-in: no midimap.conf here yet: preset " .. p.name .. " on the device '" .. tostring(M.push2_device()) .. "', channel 1")
+  end
+end
+
+--- P2g: a plug-in instance whose label is still PUSH 2 takes the mapping lines of the preset as they are now (the owner may have saved a new "push 2" since); devices, settings and a CUSTOM mapping are not touched
+function M.plugin_refresh()
+  local st = M.state
+  if M.slug(st.preset or "") ~= "push-2" then return end
+  local p = M.preset_by_name(st.preset)
+  if p ~= nil then copy_preset(p) end
 end
 
 --- save the six mappings as a preset (no devices): true, or false and why. a name that exists asks first: false, "exists", the name; overwrite = true writes it

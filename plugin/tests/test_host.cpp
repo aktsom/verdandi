@@ -517,7 +517,22 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         }
         double pk = runFor(D, 3.0, true);
         CHECK(logCountSince(m, "started ") == 1, "host cycles: the companion was started once (%d)", logCountSince(m, "started "));
-        CHECK(logCountSince(m, "is used again") == 2, "host cycles: the kept companion was used again twice");
+        {
+            // P2g: this check failed once on windows and once on linux and passed on the re-run (the cause is not known). When it fails again the log of the test is printed, so that the next failure says what happened
+            int again = logCountSince(m, "is used again");
+            if (again != 2) {
+                std::string l = readLog();
+                std::printf("host cycles: \"is used again\" was found %d times (wanted 2); the log since the test began:\n", again);
+                size_t at = m < l.size() ? m : l.size();
+                while (at < l.size()) {
+                    size_t e = l.find('\n', at);
+                    if (e == std::string::npos) e = l.size();
+                    std::printf("  | %s\n", l.substr(at, e - at).c_str());
+                    at = e + 1;
+                }
+            }
+            CHECK(again == 2, "host cycles: the kept companion was used again twice (%d)", again);
+        }
         CHECK(logCountSince(m, "ended by force") == 0, "host cycles: nothing ended by force");
         CHECK(pk > 0.1, "host cycles: it plays after the cycles (%g)", pk);
         // deactivated and left alone: ended after the keep time

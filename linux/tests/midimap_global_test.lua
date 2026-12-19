@@ -158,7 +158,8 @@ check(not S.set_global("ch", 17) and not S.set_global("dev", "*") and not S.set_
 -- ---- presets leave it alone and carry no device
 setup(); S.set_global("dev", "mio"); S.set_global("ch", 4)
 local function glob() return S.state.global.dev .. "|" .. S.state.global.ch end
-S.select_preset("PUSH 2"); eq(glob(), "mio|4", "selecting the built-in PUSH 2 leaves the global setting alone")
+S.select_preset("PUSH 2"); eq(glob(), (S.push2_device() or "mio") .. "|4", "selecting the built-in PUSH 2 leaves the global setting alone (P2g: except that on Windows it points the DEVICE row at the Push: Ableton Push 2 2)")
+S.set_global("dev", "mio") -- (P2g: the PUSH 2 of Windows pointed the row at the Push; the checks below are about other presets)
 S.select_preset("GENERIC REL 2S"); eq(glob(), "mio|4", "and GENERIC REL 2S"); S.select_preset("NONE"); eq(glob(), "mio|4", "and NONE")
 S.set("e2", "type", "cc"); S.set("e2", "num", 71); S.set("e2", "dev", "Push 2"); S.set("e2", "ch", 2)
 check(S.save_preset("Mine"), "a preset is saved"); eq(glob(), "mio|4", "saving a preset leaves it alone")

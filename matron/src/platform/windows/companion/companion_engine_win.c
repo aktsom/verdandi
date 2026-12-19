@@ -782,6 +782,16 @@ int vcomp_engine_prepare(void) {
             make_dirs(b);
         }
     }
+    {   /* P2g: the MIDI MAP presets are the standalone's own folder <standalone home>\midimap-presets, linked into this instance's home. One place that both read and write: the owner's "push 2" (MIDI MAP > SAVE AS PUSH 2) is
+         * seen by the standalone and by every instance at once, nothing is copied and nothing can differ. The standalone is not changed: it keeps its presets where it always did. The folder is made if it is not there
+         * (an empty folder: the built-in presets are in the program). This instance's midimap.conf stays in its own home (it is per instance and not part of the project) */
+        wchar_t presets[MAX_PATH * 2], plink[MAX_PATH * 2];
+        join(presets, MAX_PATH * 2, standalone_home, L"midimap-presets");
+        make_dirs(presets);
+        join(plink, MAX_PATH * 2, g_home, L"midimap-presets");
+        int lp = link_to(presets, plink, old_dir, L"midimap-presets");
+        say("MIDI MAP presets: %ls -> %ls (%s)", plink, presets, lp ? "linked: shared with the standalone and every instance" : "NOT linked: this instance keeps its own presets folder");
+    }
     {
         wchar_t po[40];
         if (GetEnvironmentVariableW(L"VERDANDI_P2E_POOL_ONLY", po, 40) > 0) { /* CI only: the working-folder pool and the links, no norns: hold the folder for the given seconds, then end (the test of the pool, the migration and a crash) */

@@ -82,6 +82,12 @@ Built: the project records the pset last USED, loaded or saved (`@pset_used`), a
 Tests here: snapshot Lua 86 checks, C++ restore 30, Lua suite 150, cross-compile of every changed C/C++ file. CI on the real companion (new): `p2d-chain.ps1 -Mode psets` (awake and mlre, cases a, b, c), `p2f-chain.ps1 -Mode keys` (every key of the mapping, the window files into a fresh working folder), `p2f-chain.ps1 -Mode warn` (several real instances at the same moment: same script, another script, ended, crashed, saved project), `comp_share_test.exe` (registry: dead program, reused number, unload).
 NOT testable here and not proved: Ableton, a real keyboard and window, a monitor that is gone, real grids, the owner's own scripts, Push 2.
 
+## P2g (after the owner's test of 15c6e9b: pset, window size, same-script warning and the keys all proved; Ctrl+S, Push 2 preset, window notes)
+Approach: `docs/phase-p2g.md`. Decisions D-P2G-1..4; the owner's P2f answers are recorded in `DECISIONS.md`.
+Built: stage 0 of Push 2: the built-in "push 2" preset is the owner's akt01 mapping (Windows and Linux; Mac unchanged), a saved "push 2" wins over it, menu row SAVE AS PUSH 2, plug-in instances link their `midimap-presets` to the standalone's folder, a new instance starts with push 2 on the host feed. Not built: Ctrl+S (proposal B waits for the owner's yes), window changes (design in `design-next.md` H), Push stages 1 to 3. Flaky stand-in test: diagnostic print only, cause not found.
+Tests here: Lua suite 150, new `midimap_push2_p2g_test.lua`, adapted midimap/arc tests. CI (new): `p2g-chain.ps1` on the real companion.
+NOT testable here and not proved: Ableton, a real Push 2, real grids, the owner's scripts, the real menu on a real window, Ctrl+S forwarding.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
 

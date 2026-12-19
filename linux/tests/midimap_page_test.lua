@@ -58,6 +58,7 @@ midi = require 'core/midi'
 local entry
 package.loaded.textentry = {enter = function(cb, default, heading, hint, opts) entry = {cb = cb, default = default, heading = heading, hint = hint, opts = opts} end}
 local S = require 'core/midimap_settings'
+S.push2_device = function() return nil end -- P2g: this test is about the page; the device the PUSH 2 preset points at is tested in midimap_push2_p2g_test.lua
 S.log = function() end
 local mm = require 'core/midimap'
 norns.midimap = mm
@@ -89,7 +90,7 @@ fresh()
 page.redraw()
 eq(texts()[1], "MIDI MAP", "the title")
 local ro = page.rows()
-eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ARC KEY,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,ARC TRAIL,MIDI ACTIONS,SAVE AS", "the rows of the page")
+eq(table.concat(ro, ","), "DEVICE,CHANNEL,PRESET,LEARN,E1,E2,E3,K1,K2,K3,A1,A2,A3,A4,ARC KEY,ACTIONS,WATCH,ON CLASH,ARC KEYS,ARC DRAG,ARC TRAIL,MIDI ACTIONS,SAVE AS" .. (S.push2_own_allowed and ",SAVE AS PUSH 2" or ""), "the rows of the page")
 check(drawn("PRESET") and drawn("LEARN") and drawn("E1") and drawn("E2"), "the first rows are drawn")
 check(drawn("-----"), "an unmapped control shows -----")
 eq(page.pos, 3, "the selection starts on PRESET (row 3: DEVICE and CHANNEL, M32, are above it)")
@@ -214,7 +215,7 @@ press(3); eq(S.state.on_clash, "both", "K3 toggles too")
 
 -- ---- clash marks on the rows
 fresh()
-S.select_preset("PUSH 2"); mm.changed()
+S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); mm.changed()
 local port = midi.devices[2].port
 pmap.clear(); pmap.new("cutoff"); pmap.assign("cutoff", port, 1, 15)
 page.redraw(); check(drawn("!"), "a control whose CC is in the params MAP is marked !")
@@ -227,12 +228,13 @@ pmap.clear()
 
 -- ---- SAVE AS and DELETE
 fresh()
-S.select_preset("PUSH 2"); S.set("e1", "num", 20); mm.changed()
+S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); S.set("e1", "num", 20); mm.changed()
 page.pos = 23; check(page.rows()[23] == "SAVE AS", "SAVE AS"); press(3); check(entry ~= nil, "K3 opens the name entry")
 entry.cb("My Push"); eq(S.state.preset, "My Push", "the preset is saved and in use"); check(S.preset_by_name("My Push") ~= nil, "it is in the list")
-check(page.rows()[24] == "DELETE", "DELETE appears for one of his own presets")
-page.pos = 24; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
-press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == 23, "and DELETE is gone")
+local DEL = S.push2_own_allowed and 25 or 24 -- (P2g: SAVE AS PUSH 2 is the row after SAVE AS on Windows and Linux)
+check(page.rows()[DEL] == "DELETE", "DELETE appears for one of his own presets")
+page.pos = DEL; press(3); eq(page.mode, "confirm", "K3 asks once"); check(drawn("DELETE My Push"), "naming the preset"); press(2); eq(page.mode, "rows", "K2 says no"); check(S.preset_by_name("My Push") ~= nil, "nothing deleted")
+press(3); press(3); check(S.preset_by_name("My Push") == nil, "K3 then K3 deletes it"); check(#page.rows() == DEL - 1, "and DELETE is gone")
 -- the same name asks first
 S.save_preset("My Push"); page.pos = 23; press(3); entry.cb("my push"); eq(page.mode, "confirm", "an existing name asks before overwriting"); press(3); eq(page.mode, "rows", "and K3 overwrites")
 -- a bad name

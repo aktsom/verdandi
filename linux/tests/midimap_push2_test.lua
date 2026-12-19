@@ -24,6 +24,8 @@ S.log = function(s) logs[#logs + 1] = s end
 local function logged(part) for _, l in ipairs(logs) do if l:find(part, 1, true) then return true end end return false end
 local function fresh() logs = {}; os.execute("rm -rf '" .. tmp .. "'/midimap.conf '" .. tmp .. "'/midimap.conf.tmp '" .. tmp .. "'/midimap-presets") end
 local PLAT = os.getenv("NORNS_PLATFORM")
+-- P2g: on Windows and Linux the built-in PUSH 2 is the owner's akt01 mapping: its own test (the Mac keeps the mapping below, unchanged)
+if PLAT == "windows" or PLAT == "linux" then os.execute("rm -rf '" .. tmp .. "'"); dofile("linux/tests/midimap_push2_p2g_test.lua") return end
 local PINID = (PLAT == "windows" or PLAT == "linux") and "pin" or "keys"
 
 -- the owner's values (the saved preset file, without its name line)

@@ -186,7 +186,7 @@ local ok2, why2, existing = S.save_preset("my push")
 check(ok2 == false and why2 == "exists" and existing == "My Push", "the same name asks first (slug)")
 check(S.save_preset("my push", true), "overwrite")
 -- names
-for _, n in ipairs({"", "   ", "a/b", "..", "NONE", "PUSH 2", string.rep("x", 19), "a\1b", "\195\164"}) do
+for _, n in ipairs({"", "   ", "a/b", "..", "NONE", (S.push2_own_allowed and "CUSTOM" or "PUSH 2"), string.rep("x", 19), "a\1b", "\195\164"}) do
   local okn = S.save_preset(n); check(okn == false, "the name '" .. n:gsub("%c", "?") .. "' is refused")
 end
 -- reload: a new world sees the file

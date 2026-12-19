@@ -126,7 +126,7 @@ end
 -- presets: the built-in ones carry none and leave the mapping alone; the owner's own carry it (no device, as the others)
 fresh()
 S.assign("ak", "cc", 44, "mio"); S.set("ak", "mode", "latch")
-check(S.select_preset("PUSH 2"), "select PUSH 2"); eq(S.state.ctl.ak.num, 44, "PUSH 2 has no ARC KEY: the mapping stays"); eq(S.state.ctl.ak.mode, "latch", "and its mode"); eq(S.state.ctl.ak.dev, "mio", "and its device")
+check(S.select_preset("GENERIC REL 2S"), "select GENERIC REL 2S"); eq(S.state.ctl.ak.num, 44, "a preset with no ARC KEY (P2g: the PUSH 2 of Windows and Linux has one, this one has not): the mapping stays"); eq(S.state.ctl.ak.mode, "latch", "and its mode"); eq(S.state.ctl.ak.dev, "mio", "and its device")
 check(S.select_preset("NONE") and S.select_preset("GENERIC REL 2S"), "the other built-in ones too"); eq(S.state.ctl.ak.num, 44, "stay too")
 for _, p in ipairs(S.builtin_presets and S.builtin_presets() or {}) do check(p.akey == nil, "no built-in preset has an ARC KEY") end
 S.assign("ak", "note", 52, "mio"); S.set("ak", "mode", "latch"); S.set("ak", "ch", 5)

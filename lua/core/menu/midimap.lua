@@ -21,6 +21,7 @@ local function is_knob(id) return id:match("^[ea]%d$") ~= nil end
 --- the rows of the page, in order (DELETE only for one of his own presets)
 function m.rows()
   local r = {"DEVICE", "CHANNEL", "PRESET", "LEARN", "E1", "E2", "E3", "K1", "K2", "K3", "A1", "A2", "A3", "A4", "ARC KEY", "ACTIONS", "WATCH", "ON CLASH", "ARC KEYS", "ARC DRAG", "ARC TRAIL", "MIDI ACTIONS", "SAVE AS"}
+  if S.push2_own_allowed then r[#r + 1] = "SAVE AS PUSH 2" end -- P2g (Windows and Linux): the mapping as it is now becomes the preset "push 2"
   local p = S.preset_by_name(S.state.preset)
   if p ~= nil and not p.builtin then r[#r + 1] = "DELETE" end
   return r
@@ -278,6 +279,7 @@ local function row_text(row, clash)
   elseif row == "ARC DRAG" then return S.state.arc_drag == "updown" and "UP/DOWN" or "CIRCLE"
   elseif row == "ARC TRAIL" then return S.state.arc_trail == 0 and "OFF" or tostring(S.state.arc_trail) -- M62: OFF or 1 to 64
   elseif row == "SAVE AS" then return "NAME..."
+  elseif row == "SAVE AS PUSH 2" then return "K3"
   elseif row == "DELETE" then local p = S.preset_by_name(S.state.preset) return p and ("* " .. p.name) or ""
   else return ctl_text(S.id_of_row(row), clash) end
 end
@@ -507,6 +509,17 @@ local function key_rows(n)
   elseif row == "WATCH" then
     mm.watch_start()
     m.mode = "watch"
+  elseif row == "SAVE AS PUSH 2" then
+    -- P2g: the mapping lines (no devices) over the preset "push 2". One that is there is asked about first, as SAVE AS does
+    local existing
+    for _, o in ipairs(S.own or {}) do if S.slug(o.name) == "push-2" then existing = o end end
+    if existing then
+      m.mode = "confirm"
+      m.confirm = {kind = "overwrite", name = existing.name, typed = "push 2", text = "OVERWRITE " .. existing.name .. "?"}
+    else
+      local ok, why = S.save_preset("push 2", false)
+      m.msg = ok and ("saved: " .. S.state.preset) or why
+    end
   elseif row == "SAVE AS" then
     require('textentry').enter(name_done, "", "NAME FOR THIS PRESET:", name_hint, {accept = name_accept})
   elseif row == "DELETE" then

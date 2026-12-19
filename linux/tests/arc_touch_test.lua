@@ -89,7 +89,7 @@ S.set_arc_keys_accel(false); eq(sent():match("accel:0") ~= nil, true, "and off")
 -- the whole state goes with each one (every setting is handed over together), so a change cannot be missed by one of them
 S.set_arc_trail(13); local all = sent(); check(all:find("trail:13/", 1, true) and all:find("drag:", 1, true) and all:find("accel:", 1, true), "every arc setting is handed over together: " .. all)
 -- a preset, a clear and a set of a mapping save too: the window follows (the layer's own pass is still there)
-S.select_preset("PUSH 2"); check(sent() ~= "", "a preset change is handed over")
+S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); check(sent() ~= "", "a preset change is handed over")
 -- nothing breaks when the window's functions do not exist (the Mac: weaver registers them everywhere, but the layer checks)
 local save1, save2 = _norns.arc_trail_config, _norns.arc_drag_config
 _norns.arc_trail_config = nil; _norns.arc_drag_config = nil
@@ -101,7 +101,7 @@ S.set_arc_trail(1); eq(S.state.arc_trail, 1, "a failing hand-over does not stop 
 S.on_save = nil; mm.load(); S.on_save = S.on_save -- (the layer sets it again when it is loaded)
 
 -- ---- (2) the touch of a Push 2 encoder
-local function push() setup(function() S.select_preset("PUSH 2") end) end
+local function push() setup(function() S.select_preset("PUSH 2"); S.set_global("dev", "ANY") end) end
 push()
 eq(mm.touch_note(S.state.ctl.a1), 4, "A1 is CC 75: touch note 4"); eq(mm.touch_note(S.state.ctl.a2), 5, "A2 (CC 76): note 5")
 eq(mm.touch_note(S.state.ctl.a3), 6, "A3 (CC 77): note 6"); eq(mm.touch_note(S.state.ctl.a4), 7, "A4 (CC 78): note 7")
@@ -120,9 +120,9 @@ local order = {}
 for _, o in ipairs(out) do if o:match("^touch:") or o:match("^arc:") then order[#order + 1] = o:match("^touch") and o or "arc" end end
 eq(table.concat(order, " "), "touch:1:1 arc arc touch:1:0", "touch on, the turns, touch off: in this order")
 -- the device and the channel of the row decide
-setup(function() S.select_preset("PUSH 2"); S.set("a1", "dev", "mio") end)
+setup(function() S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); S.set("a1", "dev", "mio") end)
 note_on(5, 1, 4, 127); eq(took(), "", "the row is on the mio: a Push 2's touch does not count"); note_on(2, 1, 4, 127); eq(took(), "1:1", "the mio's does")
-setup(function() S.select_preset("PUSH 2"); S.set("a1", "ch", 3) end)
+setup(function() S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); S.set("a1", "ch", 3) end)
 note_on(5, 1, 4, 127); eq(took(), "", "the row is on channel 3: channel 1 does not count"); note_on(5, 3, 4, 127); eq(took(), "1:1", "channel 3 does")
 -- a row that is not a Push 2 encoder CC has no touch
 setup(function() S.set("a1", "num", 40); S.set("a1", "mode", "rel2c") end)
@@ -131,7 +131,7 @@ note_on(5, 1, 4, 127); note_on(5, 1, 0, 127); eq(took(), "", "an A1 on CC 40: no
 setup(function() S.set("a2", "num", 73); S.set("a2", "mode", "rel2c") end)
 note_on(2, 1, 2, 127); eq(took(), "2:1", "A2 on CC 73 (the third track encoder): note 2")
 -- MIDI MAP off: nothing
-setup(function() S.select_preset("PUSH 2") end)
+setup(function() S.select_preset("PUSH 2"); S.set_global("dev", "ANY") end)
 mm.enabled = false; note_on(5, 1, 4, 127); eq(took(), "", "the layer is off: no touch"); mm.enabled = true
 -- ---- (3) M61: WATCH shows the notes, and says when one is the touch note of an A row
 push()
@@ -143,7 +143,7 @@ note_off(5, 1, 4); wv = mm.watch_view(); eq(wv.values[2], "OFF", "WATCH: OFF"); 
 note_on(5, 1, 36, 100); wv = mm.watch_view(); eq(wv.note, 36, "WATCH: a pad's note"); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: a pad is no touch note")
 note_on(5, 3, 4, 127); wv = mm.watch_view(); eq(wv.ch, 3, "WATCH: the channel is shown"); eq(wv.verdict, "TOUCH NOTE OF A1", "WATCH: A1 listens on every channel here, so channel 3 is its touch too")
 mm.watch_stop()
-setup(function() S.select_preset("PUSH 2"); S.set("a1", "ch", 3); S.set("a1", "dev", "mio") end)
+setup(function() S.select_preset("PUSH 2"); S.set_global("dev", "ANY"); S.set("a1", "ch", 3); S.set("a1", "dev", "mio") end)
 mm.watch_start()
 note_on(5, 3, 4, 127); wv = mm.watch_view(); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: A1 is set to the mio, a Push 2's note 4 is not its touch")
 note_on(2, 1, 4, 127); wv = mm.watch_view(); eq(wv.verdict, "A NOTE, NOT A CC", "WATCH: A1 is set to channel 3, channel 1 is not its touch")

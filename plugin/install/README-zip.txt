@@ -129,3 +129,11 @@ KEYS, WINDOW SIZE, PSETS, THE SAME SCRIPT TWICE (build of P2f)
   The size and place of the norns window (and the grid and arc windows) are kept in the project. A place that no screen shows any more is not used: the window opens on a visible screen.
   The pset you used last (loaded OR saved) comes back after a reopen, before the saved parameter values are applied.
   A script that another instance already runs still loads and runs. The norns screen shows a box for 12 seconds: the instances share the script's data, the later save of a file with the same name wins.
+
+PUSH 2 AND THE MIDI MAP PRESET "push 2" (build of P2g)
+  The preset "push 2" of SYSTEM > MIDI MAP is your own mapping (akt01), the same in the standalone and in every plug-in instance. A new plug-in instance starts with it, on the host MIDI feed ("Verdandi host"), channel 1,
+  with the settings of your file (arc trail 42, arc keys on, actions on). In Live: switch "Track" on for "Ableton Push 2 (Port 2)" in the MIDI settings and choose that port in the track's "MIDI From".
+  To change it: change the mapping in the MIDI MAP menu, then choose the row SAVE AS PUSH 2 (K3). That writes your mapping over "push 2" (a file in  %USERPROFILE%\Verdandi\midimap-presets\push-2.midimap ), and a
+  push 2 saved like this wins over the one that comes with the program, so a new build never overwrites it. DELETE brings the program's push 2 back. The standalone and every instance read that one folder: a new
+  instance sees the change at its start; an open one when you choose PUSH 2 in its MIDI MAP menu again.
+  Ctrl+S (and other Live shortcuts) in the norns window do not reach Live: click on Live first. The norns window is a program of its own.

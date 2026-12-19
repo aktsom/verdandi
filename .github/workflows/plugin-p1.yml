@@ -57,6 +57,12 @@ jobs:
           lua5.3 plugin/tests/companion_snapshot_test.lua "$RUNNER_TEMP/p2c-snap" "$RUNNER_TEMP/p2c-snap.txt"
           g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/comp_snap_test.cc matron/src/platform/windows/companion/comp_snap.cc -o "$RUNNER_TEMP/comp_snap_test"
           "$RUNNER_TEMP/comp_snap_test" "$RUNNER_TEMP/p2c-restore" "$RUNNER_TEMP/p2c-snap.txt" "$RUNNER_TEMP/p2c-snap"
+          # P2g: PUSH 2 is the owner's akt01 mapping on Windows and Linux (the Mac keeps the old one), SAVE AS PUSH 2 writes a preset that wins over it, a new plug-in instance starts with it, the device is the host feed
+          for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/midimap_push2_test.lua; done
+          NORNS_PLATFORM=windows VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
+          NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
+          NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
+          for t in midimap_settings_test midimap_page_test midimap_global_test arc_key_test arc_touch_test midimap_sens_test midimap_layer_test; do for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/$t.lua; done; done
       - name: Steinberg validator
         run: |
           set -o pipefail
@@ -334,6 +340,11 @@ jobs:
         timeout-minutes: 60
         shell: pwsh
         run: plugin/ci/p2f-chain.ps1 -Mode warn -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2p - PUSH 2 (P2g): a new instance starts with the owner's push 2 on the host feed, the presets folder is shared with the standalone's, SAVE AS PUSH 2 is seen by the next instance, without it the shipped PUSH 2 is the same mapping"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        shell: pwsh
+        run: plugin/ci/p2g-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20
