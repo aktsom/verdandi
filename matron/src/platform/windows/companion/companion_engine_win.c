@@ -1024,6 +1024,17 @@ static unsigned long long file_size_h(HANDLE h) {
     return (unsigned long long)sz.QuadPart;
 }
 /* stderr or stdout goes to a file of this program (_wfreopen): at the cap it is closed (freopen to NUL), moved to .1 and opened again, all under the stream's own lock so no line is split */
+/* name -> old (the older .1 is replaced). A move fails while another program (the plug-in reading the log, an antivirus) has the file open without the delete share: then the file is copied instead, and the caller starts the
+ * new file with truncation, so the log is cut either way. Returns 0 = moved, 1 = copied, 2 = neither (the older part is lost, the log is cut) */
+static int rotate_or_copy(const wchar_t *name, const wchar_t *old, DWORD *err) {
+    wchar_t a[MAX_PATH * 2], b[MAX_PATH * 2];
+    join(a, MAX_PATH * 2, g_logs, name);
+    join(b, MAX_PATH * 2, g_logs, old);
+    if (MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING)) return 0;
+    *err = GetLastError();
+    if (CopyFileW(a, b, FALSE)) return 1;
+    return 2;
+}
 static void cap_stdio(FILE *f, const wchar_t *name, const wchar_t *old) {
     intptr_t h = _get_osfhandle(_fileno(f));
     if (h == -1 || file_size_h((HANDLE)h) < g_log_cap) return;
@@ -1032,11 +1043,12 @@ static void cap_stdio(FILE *f, const wchar_t *name, const wchar_t *old) {
     _lock_file(f);
     fflush(f);
     _wfreopen(L"NUL", L"wb", f);
-    rotate_log(g_logs, name, old);
+    DWORD err = 0;
+    int how = rotate_or_copy(name, old, &err);
     _wfreopen(lp, L"wb", f);
     setvbuf(f, NULL, _IONBF, 0);
     _unlock_file(f);
-    if (f == stderr) say("log cap: %ls reached %llu bytes, the older part is in %ls", name, g_log_cap, old);
+    say("log cap: %ls reached %llu bytes, the older part is in %ls (%s, move error %lu)", name, g_log_cap, old, how == 0 ? "moved" : (how == 1 ? "copied" : "NOT kept"), (unsigned long)err);
 }
 static DWORD WINAPI log_cap_watcher(LPVOID p) {
     (void)p;
@@ -1066,11 +1078,12 @@ static DWORD WINAPI sclang_pipe_reader(LPVOID p) {
             WriteFile(g_logfile, buf, n, &w, NULL);
             if (file_size_h(g_logfile) >= g_log_cap) { /* the cap: sclang.log moves to sclang.1.log (only this thread writes it) */
                 wchar_t sp[MAX_PATH * 2];
+                DWORD merr = 0;
                 CloseHandle(g_logfile);
-                rotate_log(g_logs, L"sclang.log", L"sclang.1.log");
+                int how = rotate_or_copy(L"sclang.log", L"sclang.1.log", &merr);
                 join(sp, MAX_PATH * 2, g_logs, L"sclang.log");
                 g_logfile = CreateFileW(sp, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-                say("log cap: sclang.log reached %llu bytes, the older part is in sclang.1.log", g_log_cap);
+                say("log cap: sclang.log reached %llu bytes, the older part is in sclang.1.log (%s, move error %lu)", g_log_cap, how == 0 ? "moved" : (how == 1 ? "copied" : "NOT kept"), (unsigned long)merr);
             }
         }
         for (DWORD i = 0; i < n; i++) {

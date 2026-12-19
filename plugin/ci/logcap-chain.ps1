@@ -46,7 +46,7 @@ $d = Get-ChildItem (Join-Path $base 'companion\instances') -Directory | Where-Ob
 if (-not $d) { Fail 'no instance folder for this run' }
 $logs = Join-Path $d 'logs'
 Get-ChildItem $logs -Force | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length) bytes" }
-$out = Slurp (Join-Path $logs 'norns-out.log') + (Slurp (Join-Path $logs 'norns-out.1.log'))
+$out = (Slurp (Join-Path $logs 'norns-out.log')) + (Slurp (Join-Path $logs 'norns-out.1.log'))
 if ($out -notmatch 'LOGCAP DONE') { $bad += 'the flood script did not finish' }
 foreach ($n in 'norns-out', 'norns') {
     $a = Size (Join-Path $logs "$n.log"); $b = Size (Join-Path $logs "$n.1.log")
@@ -59,6 +59,7 @@ Write-Host "  sclang.log $sa bytes, sclang.1.log $sb bytes"
 if ($sa -gt ($cap + $slack)) { $bad += "sclang.log is $sa bytes, over the cap" }
 if ($sb -gt ($cap + $slack)) { $bad += "sclang.1.log is $sb bytes, over the cap" }
 $cl = (Slurp (Join-Path $logs 'norns.log')) + (Slurp (Join-Path $logs 'norns.1.log'))
+(($cl -split "`n") | Where-Object { $_ -match 'log cap' } | Select-Object -First 6) | ForEach-Object { Write-Host "  $($_.TrimEnd())" }
 if ($cl -notmatch 'log cap: norns') { $bad += 'no "log cap:" line in the companion log' }
 $pa = Size $plog; $pb = Size "$plog.1"
 Write-Host "  plug-in log $pa bytes, .1 $pb bytes"
