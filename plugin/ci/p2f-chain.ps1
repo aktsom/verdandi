@@ -111,7 +111,7 @@ if ($Mode -eq 'keys') {
     $o = Host-Out $a
     Keep $a
     ($o -split "`n") | Where-Object { $_ -match 'P2F ' } | ForEach-Object { Write-Host "  A: $($_.TrimEnd())" }
-    if ($o -notmatch 'P2F AUTHOR DONE') { $bad += 'A: the probe script did not finish' }
+    if ($o -notmatch 'P2F AUTHOR DONE') { $bad += 'A: the probe script did not finish'; Dump-Host $a 'keys probe' }
     if ($o -notmatch 'P2F KEYS hardware_keys=true') { $bad += 'A: the computer keyboard is not switched on as the norns keys in the plug-in (NORNS_HARDWARE_KEYS)' }
     if ($o -notmatch 'P2F KEYS ok=\d+ bad=0') { $bad += 'A: some keys of the standalone mapping did not do what they do in the standalone (see the KEYS BAD lines)' }
     $m = [regex]::Match($o, 'P2F KEYS ok=(\d+)'); if (-not $m.Success -or [int]$m.Groups[1].Value -lt 25) { $bad += 'A: fewer than 25 keys were checked' }

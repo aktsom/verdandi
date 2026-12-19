@@ -44,3 +44,5 @@ Not proved by CI: Ableton, a real keyboard and window (the key events are sent t
 - Pset chains (awake, mlre; cases a/b/c): passed. Warning chain with several real concurrent companions: passed (each host with its own plug-in number).
 - Window files: the script of a fresh working folder reads all lines of main-window.conf (x=40, y=50, w=700, h=420) and grid-window.conf; one chain check was stale (old print format) and was removed.
 - Keys: `hardware_keys=true` reaches norns; the first probe read the key events too early (norns delivers them from its main loop a moment later). The probe now waits one tick per key.
+- Keys, second attempt (run 50388775321): the per-key probe printed nothing at all in the real companion although it passed in a stand-in. The probe now runs as one steady metro (no metro created inside a metro callback), reports errors, and the chain dumps the host output when the probe does not finish.
+- The same run: `windows` (one timing check of the stand-in test host) and `companion` (submodule fetch timed out) failed once and passed on the single re-run.

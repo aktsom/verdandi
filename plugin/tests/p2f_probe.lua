@@ -17,7 +17,7 @@ local function tap(name, down_only)
   return true
 end
 
-local function run_author(home)
+local function make_author(home)
   -- norns' _norns.key / _norns.enc post an event that the main loop delivers a moment later: every key is sent, then its events are read on the next tick
   local steps, bad, ok = {}, {}, 0
   local function expect(name, want, down_only) steps[#steps + 1] = {name = name, want = want, down_only = down_only} end
@@ -48,29 +48,37 @@ local function run_author(home)
     say("WINDOW written main=" .. tostring(slurp(home .. "/main-window.conf") ~= nil))
     say("AUTHOR DONE")
   end
-  local i, last, mt = 0, nil, metro.init()
-  mt.time = 0.25
-  mt.event = function()
+  local i, last = 0, nil
+  -- returns the step function (called once per tick); true when all steps are done
+  return function()
     if last then judge(last, table.concat(ev, ",")); last = nil end
     i = i + 1
     local st = steps[i]
-    if not st then metro.free(mt.id); finish(); return end
+    if not st then finish(); return true end
     if st.shift then
       keyboard.process(1, code_of("LEFTSHIFT"), st.shift)
     else
       if tap(st.name, st.down_only) then last = st else bad[#bad + 1] = st.name .. "(no code)" end
     end
+    return false
   end
-  mt:start()
 end
 
 function init()
   local home = os.getenv("HOME") or ""
   if phase == "author" then
     -- the keys act on a script that is up: three seconds after the init (during the init the menu and the script's handlers are not yet in place)
-    local n, m = 0, metro.init()
-    m.time = 1
-    m.event = function() n = n + 1; if n == 3 then metro.free(m.id); run_author(home) end end
+    local n, m, step = 0, metro.init(), nil
+    m.time = 0.25
+    m.event = function()
+      n = n + 1
+      if n == 12 then say("KEYS start"); step = make_author(home) end
+      if step then
+        local okc, done = pcall(step)
+        if not okc then say("KEYS ERROR " .. tostring(done)); done = true end
+        if done then metro.free(m.id) end
+      end
+    end
     m:start()
   else
     local m, g = slurp(home .. "/main-window.conf"), slurp(home .. "/grid-window.conf")
