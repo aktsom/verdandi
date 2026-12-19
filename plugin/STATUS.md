@@ -90,6 +90,9 @@ NOT testable here and not proved: Ableton, a real Push 2, real grids, the owner'
 
 Log cap (P2g, after the owner's yes): every plug-in and companion log moves to `.1` at 5 MB (26 files, about 130 MB at most). CI: `logcap-chain.ps1` (not run locally: no PowerShell/Windows here; cross-compile and `log.cpp` syntax check only).
 
+### P2g result
+Build 48f3d28 on `plugin-test-latest` (run 50527656421, green). See `plugin/docs/phase-p2g.md`. Waiting for the owner's hands-on test and answers (D-P2G-1 Ctrl+S, window question).
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
 
