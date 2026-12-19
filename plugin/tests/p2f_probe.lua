@@ -22,13 +22,16 @@ local function make_author(home)
   local steps, bad, ok = {}, {}, 0
   local function expect(name, want, down_only) steps[#steps + 1] = {name = name, want = want, down_only = down_only} end
   local function shift(v) steps[#steps + 1] = {shift = v} end
-  expect("1", "k1:1,k1:0"); expect("2", "k2:1,k2:0"); expect("3", "k3:1,k3:0")
+  expect("2", "k2:1,k2:0"); expect("3", "k3:1,k3:0")
   expect("ENTER", "k3:1,k3:0"); expect("KPENTER", "k3:1,k3:0"); expect("SPACE", "k3:1,k3:0")
   expect("ESC", "k2:1,k2:0"); expect("BACKSPACE", "k2:1,k2:0")
   expect("Q", "e1:-1"); expect("W", "e1:1"); expect("A", "e2:-1"); expect("S", "e2:1"); expect("Z", "e3:-1"); expect("X", "e3:1")
   expect("UP", "e2:-1"); expect("DOWN", "e2:1"); expect("LEFT", "e3:-1"); expect("RIGHT", "e3:1")
   shift(1); expect("W", "e1:5"); expect("A", "e2:-5"); shift(0)
+  -- K1 is norns' menu key: a short press opens the menu (the script gets no k1), the next one closes it. Last, so that the other keys reach the script.
+  expect("1", "menu:true"); expect("1", "menu:false")
   local function judge(st, got)
+    if st.name == "1" then got = "menu:" .. tostring(_menu and _menu.mode) end
     local en, ed = got:match("^e(%d):(-?%d+)$")
     if en then
       local d = tonumber(ed)
