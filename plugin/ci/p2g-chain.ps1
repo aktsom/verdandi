@@ -92,3 +92,4 @@ if ($C.out -notmatch 'P2G LIST name=PUSH 2 builtin=true') { $bad += 'C: the ship
 if ($C.out -notmatch 'P2G DEVICES global=Verdandi host ak=Verdandi host grid=Verdandi host ch=1') { $bad += 'C: the devices are not the host feed' }
 if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "  PROBLEM: $_" }; Fail "p2g chain (push2): $($bad -join '; ')" }
 Write-Host 'p2g chain passed (push2)'
+exit 0   # (the last native call, cmd.exe rmdir of a folder that is not there, leaves exit code 1 in the step otherwise)

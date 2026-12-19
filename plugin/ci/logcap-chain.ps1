@@ -66,3 +66,4 @@ if ($pa -gt ($cap + $slack * 2)) { $bad += "the plug-in log is $pa bytes, over t
 if ($pb -gt ($cap + $slack * 2)) { $bad += "the plug-in log .1 is $pb bytes, over the cap" }
 if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "  PROBLEM: $_" }; Fail "log cap chain: $($bad -join '; ')" }
 Write-Host 'log cap chain passed'
+exit 0   # (see p2g-chain.ps1)
