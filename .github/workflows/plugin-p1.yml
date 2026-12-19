@@ -345,6 +345,11 @@ jobs:
         timeout-minutes: 30
         shell: pwsh
         run: plugin/ci/p2g-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2q - LOG CAP (P2g): a small cap, a script floods the logs, every log moves to .1 and stays small"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/logcap-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

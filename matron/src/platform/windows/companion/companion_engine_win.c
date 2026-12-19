@@ -9,6 +9,7 @@
  *
  * Ports (base B = --port-base, 20000 + 16 * instance): matron B, sclang B+1, crone B+2, user OSC B+3, scsynth B+4, MIDI-over-OSC B+5.
  */
+#include <io.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -63,6 +64,8 @@ static int make_dirs(const wchar_t *path) {
 
 static int exists(const wchar_t *p) { return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES; }
 static void rotate_log(const wchar_t *dir, const wchar_t *name, const wchar_t *old);
+static void log_cap_init(void);
+static DWORD WINAPI log_cap_watcher(LPVOID p);
 
 /* the environment for the programs we start AND for this process's own getenv(): the C runtime keeps a copy that SetEnvironmentVariable does not update (crone reads its port with getenv) */
 static void venvA(const char *name, const char *v) {
@@ -717,6 +720,8 @@ int vcomp_engine_prepare(void) {
         setvbuf(stderr, NULL, _IONBF, 0);
         setvbuf(stdout, NULL, _IONBF, 0); /* (a file is written in blocks of 4 KB otherwise, and the log looks empty while the program runs) */
         for (int i = 0; i < 2; i++) if (g_early[i][0]) say("%s", g_early[i]); /* (said before this log was open) */
+        log_cap_init();
+        { HANDLE lt = CreateThread(NULL, 0, log_cap_watcher, NULL, 0, NULL); if (lt) CloseHandle(lt); }
     }
     {   /* P2c: the project's snapshot of this instance's settings: every file that is missing in this folder is written back (a fresh folder, a project moved to another computer or restored from a backup) */
         const char *snap = vcomp_snap_wanted();
@@ -1003,6 +1008,46 @@ static void note_line(const char *line) {
     }
 }
 
+/* LOG CAP (P2g): no log of this program grows without limit. A log that reaches the cap (5 MB; VERDANDI_LOG_CAP_BYTES, at least 1000, is for the CI test) moves to name.1.log (the older .1 is replaced) and a new
+ * one starts. norns.log (stderr), norns-out.log (stdout) and sclang.log: three logs, three .1 files, so six files and 6 x cap at most (30 MB; a little more for what is written between two checks) per instance. */
+static unsigned long long g_log_cap = 5ull << 20;
+static void log_cap_init(void) {
+    const char *e = getenv("VERDANDI_LOG_CAP_BYTES");
+    if (e && *e) {
+        unsigned long long v = strtoull(e, NULL, 10);
+        if (v >= 1000) g_log_cap = v;
+    }
+}
+static unsigned long long file_size_h(HANDLE h) {
+    LARGE_INTEGER sz;
+    if (h == INVALID_HANDLE_VALUE || !h || !GetFileSizeEx(h, &sz)) return 0;
+    return (unsigned long long)sz.QuadPart;
+}
+/* stderr or stdout goes to a file of this program (_wfreopen): at the cap it is closed (freopen to NUL), moved to .1 and opened again, all under the stream's own lock so no line is split */
+static void cap_stdio(FILE *f, const wchar_t *name, const wchar_t *old) {
+    intptr_t h = _get_osfhandle(_fileno(f));
+    if (h == -1 || file_size_h((HANDLE)h) < g_log_cap) return;
+    wchar_t lp[MAX_PATH * 2];
+    join(lp, MAX_PATH * 2, g_logs, name);
+    _lock_file(f);
+    fflush(f);
+    _wfreopen(L"NUL", L"wb", f);
+    rotate_log(g_logs, name, old);
+    _wfreopen(lp, L"wb", f);
+    setvbuf(f, NULL, _IONBF, 0);
+    _unlock_file(f);
+    if (f == stderr) say("log cap: %ls reached %llu bytes, the older part is in %ls", name, g_log_cap, old);
+}
+static DWORD WINAPI log_cap_watcher(LPVOID p) {
+    (void)p;
+    for (;;) {
+        Sleep(g_log_cap < (1ull << 20) ? 500 : 5000);
+        cap_stdio(stderr, L"norns.log", L"norns.1.log");
+        cap_stdio(stdout, L"norns-out.log", L"norns-out.1.log");
+    }
+    return 0;
+}
+
 static DWORD WINAPI sclang_pipe_reader(LPVOID p) {
     HANDLE rd = (HANDLE)p;
     char buf[2048], line[512];
@@ -1019,6 +1064,14 @@ static DWORD WINAPI sclang_pipe_reader(LPVOID p) {
         if (g_logfile != INVALID_HANDLE_VALUE) {
             DWORD w;
             WriteFile(g_logfile, buf, n, &w, NULL);
+            if (file_size_h(g_logfile) >= g_log_cap) { /* the cap: sclang.log moves to sclang.1.log (only this thread writes it) */
+                wchar_t sp[MAX_PATH * 2];
+                CloseHandle(g_logfile);
+                rotate_log(g_logs, L"sclang.log", L"sclang.1.log");
+                join(sp, MAX_PATH * 2, g_logs, L"sclang.log");
+                g_logfile = CreateFileW(sp, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+                say("log cap: sclang.log reached %llu bytes, the older part is in sclang.1.log", g_log_cap);
+            }
         }
         for (DWORD i = 0; i < n; i++) {
             if (buf[i] == '\n') {

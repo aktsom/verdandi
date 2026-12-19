@@ -28,7 +28,7 @@ the window (off by default). Details: `docs/phase-p1.md`, decisions: `DECISIONS.
   rising pitch, and the same "voice" has the same pitch in both variants. Gain parameter (-60..0 dB, default -24 dB), Tones on/off.
 - A small window (Windows): tempo, time signature, play state, beat position, project time, sample rate, block sizes, process mode and
   speed (offline detection), which output buses Ableton switched on, the test value, the last MIDI messages. Buttons change the test value.
-- A log: `%USERPROFILE%\Verdandi\logs\companion-test.log` (override: environment variable `VERDANDI_COMPANION_LOG`), cut at 2 MB.
+- A log: `%USERPROFILE%\Verdandi\logs\companion-test.log` (override: environment variable `VERDANDI_COMPANION_LOG`), cut at 5 MB: the older half is kept as `.1`, the older `.1` is replaced.
 - State: one test value (0..999) plus gain and tones switch, saved in the host's state blob; an instance id and a save counter show in the log
   that the state really went through Ableton's project file.
 - Audio thread: no allocation, no lock, no wait. It writes plain records into a lock-free ring; one log thread (started when the plug-in is

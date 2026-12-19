@@ -150,6 +150,19 @@ std::string describe(const LogRecord &r) {
     }
 }
 
+std::uintmax_t capBytes() {
+    static const std::uintmax_t cap = [] {
+        std::uintmax_t c = 5u << 20;
+        if (const char *e = std::getenv("VERDANDI_LOG_CAP_BYTES")) {
+            char *end = nullptr;
+            unsigned long long v = std::strtoull(e, &end, 10);
+            if (end != e && v >= 1000) c = v;
+        }
+        return c;
+    }();
+    return cap;
+}
+
 void writeLines(State &st, std::vector<std::string> &lines) {
     if (lines.empty()) return;
     if (!st.pathDone) {
@@ -158,8 +171,8 @@ void writeLines(State &st, std::vector<std::string> &lines) {
     }
     std::error_code ec;
     fs::create_directories(st.path.parent_path(), ec);
-    // a log that grew past 2 MB is kept as .1 (one older file) and a new one is started
-    if (fs::exists(st.path, ec) && fs::file_size(st.path, ec) > (2u << 20)) {
+    // a log that grew past the cap (5 MB; VERDANDI_LOG_CAP_BYTES for the CI test) is kept as .1 (the older .1 is replaced) and a new one is started
+    if (fs::exists(st.path, ec) && fs::file_size(st.path, ec) > capBytes()) {
         fs::path old = st.path;
         old += ".1";
         fs::remove(old, ec);

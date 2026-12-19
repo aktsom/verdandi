@@ -88,6 +88,8 @@ Built: stage 0 of Push 2: the built-in "push 2" preset is the owner's akt01 mapp
 Tests here: Lua suite 150, new `midimap_push2_p2g_test.lua`, adapted midimap/arc tests. CI (new): `p2g-chain.ps1` on the real companion.
 NOT testable here and not proved: Ableton, a real Push 2, real grids, the owner's scripts, the real menu on a real window, Ctrl+S forwarding.
 
+Log cap (P2g, after the owner's yes): every plug-in and companion log moves to `.1` at 5 MB (26 files, about 130 MB at most). CI: `logcap-chain.ps1` (not run locally: no PowerShell/Windows here; cross-compile and `log.cpp` syntax check only).
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
 

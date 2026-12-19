@@ -11,6 +11,9 @@ Approach note (written for the owner before the code; decisions in `DECISIONS.md
 ## Not built
 Ctrl+S forwarding (D-P2G-1: waits for the owner), window changes (design H in `design-next.md`), Push stages 1 to 3 and any MIDI output.
 
+## Log cap
+Every plug-in and companion log moves to `.1` at 5 MB, the old `.1` is replaced (D-P2G-6). Test in CI: `logcap-chain.ps1` with `VERDANDI_LOG_CAP_BYTES=20000`.
+
 ## Flaky test
 Diagnostic output only (D-P2G-4).
 

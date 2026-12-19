@@ -137,3 +137,6 @@ PUSH 2 AND THE MIDI MAP PRESET "push 2" (build of P2g)
   push 2 saved like this wins over the one that comes with the program, so a new build never overwrites it. DELETE brings the program's push 2 back. The standalone and every instance read that one folder: a new
   instance sees the change at its start; an open one when you choose PUSH 2 in its MIDI MAP menu again.
   Ctrl+S (and other Live shortcuts) in the norns window do not reach Live: click on Live first. The norns window is a program of its own.
+
+LOG SIZE
+  The logs of the plug-in and of the program next to it never grow without limit: at 5 MB a log moves to name.1.log (the older one is replaced). At most 26 log files, about 130 MB in all. You do not have to delete anything.
