@@ -264,6 +264,17 @@ Why the norns window reopened once after X and stayed closed the second time: X 
 ## D-P2G-4 The flaky stand-in test "the kept companion was used again twice" (P2g, task 4)
 It failed once on windows and once on linux (in the 3-stereo run) and passed on the single re-run each time. The check counts a log line twice, one per host cycle; the cause is not a plain timing margin that I can see in the code (the cycles are back to back, the keep time is 3 s, the count is of lines since the test began), so I did **not** loosen it. Instead the test now prints the whole log of the test and the count when it fails, so the next failure shows what happened. It is a stand-in test of the plug-in with a fake companion: it says nothing about the real companion or about Live.
 
+## D-P2G-5 Shared and per-instance settings: agreed in principle by the owner (P2g task 5, design only)
+Full text in `docs/design-next.md` section I. Summary: shared by all instances and stored once on the computer (MIDI map, enabled mods, clock settings, shared look; real-time, a new companion starts with them); per instance in the project (script, params, pset, claimed grids, audio levels, pin, window size and place, an own look). Look menu top row "SHARED: on / off", on by default; each instance remembers its own colour; a shared change never overwrites an instance with SHARED off. MIDI is per instance already (the track's MIDI From). Old projects use the current shared settings (accepted). No "save as default for new" button for now (an option later: audio levels only, never grids, script or pset). Installing mods in the plug-in (Maiden) stays on the later list. **Nothing is built.**
+
+## D-P2G-6 Project rule: disk and maintenance
+The program never builds up large files by itself. Folders it creates automatically stay small and fixed in number (like the pool norns 01 to 04). Only what the owner creates grows (tape, samples, psets), in clearly named folders. No background copies are kept; if backups are ever added they are capped. The owner does not want to monitor or delete old files to keep it working.
+**Log check (read-only, from the code; no real session was measured here, so no sizes after a long session):**
+- Plug-in log (`%USERPROFILE%\Verdandi\logs\companion-test.log`): capped. Past 2 MB it becomes `.1` (the older `.1` is removed), so at most about 4 MB. One file shared by all instances.
+- Companion logs per instance (`norns.log`, `norns-out.log`, `sclang.log`, in the borrowed folder's logs): at each start the previous one becomes `.1` (one generation), so the count is fixed (pool of 4). **Not capped inside one run:** a very long session, or a script that prints a lot, grows that run's file without limit. The standalone launcher keeps `.1 .2 .3` per start, also not capped inside one run.
+- `previous-state` is one generation per folder (fixed).
+**Proposed fix (NOT built, waits for the owner's yes):** in the companion, check each log's size now and then (every few minutes) and when it passes 5 MB move it to `.1` and start a new file, so each log is at most about 10 MB and a pool of 4 stays under about 120 MB. A script that floods the log is then bounded too.
+
 ## Answers of the owner to the questions of the P2c report (recorded in P2d)
 The numbers are those of the P2c report to the owner.
 - Q11 (settings kept per project): per-project snapshot, as built. Approved.

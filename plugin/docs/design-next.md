@@ -285,3 +285,27 @@ The X of the norns window is the same as in the standalone: it ends norns (`SDL_
 
 ### H3. Left open (build nothing now)
 File-drop test build, messages for a missing script, mod or sample when a project opens, Maiden inside the plug-in, Live macro parameters, instance names: unchanged in F and G above.
+
+## I. Shared and per-instance settings (the owner's plan, agreed in principle; design only, nothing built)
+(The owner called this section "H"; H is already the window notes, so it is I here.)
+
+**Shared by all instances.** Stored once on the computer, in no project: the MIDI map, the list of enabled mods, the clock settings, the shared look. A new companion in any project starts with them at once. A change in one instance changes it in all, in real time.
+
+**Per instance.** Stored in the project, as now: the script, params and pset, the real grids it has claimed, the audio levels, the pin, window size and position, and a look the instance owns.
+
+**Look.** The top row of the look menu is "SHARED: on / off", on by default for every new instance (the label is "SHARED", not "follow global").
+- SHARED on: the instance follows the shared look; changing the colour changes the shared look for every instance that has SHARED on.
+- SHARED off: the instance uses its own colour; changing it affects only this instance.
+- Each instance remembers its own colour. Switching SHARED off returns to its previous own look (the default colour if it never had one); switching it on again follows the shared look.
+- A change to the shared look never overwrites an instance whose SHARED is off.
+
+**MIDI.** Which MIDI an instance receives is decided by the track's MIDI From in Live, so it is per instance already. Nothing to build.
+
+**Old projects (known, accepted consequence).** Opening an old project uses the current shared settings (mods, MIDI map, clock, shared look), not those of the day it was saved. An instance with its own look keeps it.
+
+**Later options.** A "save as default for new" button is not wanted now. If a per-instance setting turns out to be tiresome it could be added; it would hold the audio levels, never grids, script or pset. Installing mods inside the plug-in (Maiden) stays on the later list; until then the owner installs mods with the standalone's Maiden.
+
+**Open points for when it is built** (not decisions): the shared MIDI map is today the preset plus a per-instance `midimap.conf` (see D-P2G-2), so "real time" needs a shared file the instances watch; the mod list and clock are per home today.
+
+**Idea only (status window, not touched now).** One line in the status window with the size of the companion folders, so the owner can see where space goes.
+
