@@ -8,12 +8,15 @@ function key(n, z) ev[#ev + 1] = "k" .. n .. ":" .. z end
 function enc(n, d) ev[#ev + 1] = "e" .. n .. ":" .. d end
 local function slurp(p) local f = io.open(p, "rb"); if not f then return nil end local d = f:read("*a"); f:close(); return d end
 local function code_of(name) for c, n in pairs(keyboard.codes) do if n == name then return c end end end
-local function tap(name, down_only)
+local function tap(name, down_only, twice)
   local c = code_of(name)
   if not c then return false end
   ev = {}
-  keyboard.process(1, c, 1)
-  if not down_only then keyboard.process(1, c, 0) end
+  -- (norns' own encoder sensitivity in a script is 2: the first step of a knob only counts, the second one is delivered; so a knob key is pressed twice)
+  for _ = 1, (twice and 2 or 1) do
+    keyboard.process(1, c, 1)
+    if not down_only then keyboard.process(1, c, 0) end
+  end
   return true
 end
 
@@ -32,12 +35,15 @@ local function make_author(home)
   expect("1", "menu:true"); expect("1", "menu:false")
   local function judge(st, got)
     if st.name == "1" then got = "menu:" .. tostring(_menu and _menu.mode) end
-    local en, ed = got:match("^e(%d):(-?%d+)$")
-    if en then
-      local d = tonumber(ed)
-      local wn, wd = st.want:match("^e(%d):(-?%d+)$")
-      local sign_ok = wn == en and ((d < 0) == (tonumber(wd) < 0)) and d ~= 0
-      local mag_ok = math.abs(tonumber(wd)) < 5 or math.abs(d) >= 5
+    local wn, wd = st.want:match("^e(%d):(-?%d+)$")
+    if wn then
+      -- the sum of what the script got for that knob: its direction counts; with Shift at least 5 steps
+      local sum, other = 0, false
+      for en, ed in got:gmatch("e(%d):(-?%d+)") do
+        if en == wn then sum = sum + tonumber(ed) else other = true end
+      end
+      local sign_ok = sum ~= 0 and ((sum < 0) == (tonumber(wd) < 0)) and not other
+      local mag_ok = math.abs(tonumber(wd)) < 5 or math.abs(sum) >= 5
       if sign_ok and mag_ok then got = st.want end
     end
     if got == st.want then ok = ok + 1 else bad[#bad + 1] = st.name .. " gave [" .. got .. "] wanted [" .. st.want .. "]" end
@@ -61,7 +67,7 @@ local function make_author(home)
     if st.shift then
       keyboard.process(1, code_of("LEFTSHIFT"), st.shift)
     else
-      if tap(st.name, st.down_only) then last = st else bad[#bad + 1] = st.name .. "(no code)" end
+      if tap(st.name, st.down_only, st.want:sub(1, 1) == "e") then last = st else bad[#bad + 1] = st.name .. "(no code)" end
     end
     return false
   end
