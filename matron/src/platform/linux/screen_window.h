@@ -17,6 +17,7 @@
 typedef enum {
     SW_NONE = 0,
     SW_TOGGLE, // F9: detach or bring back
+    SW_FULLSCREEN, // F11 (P2k): the bridge runs the FULLSCREEN control, which also works with the screen attached
     SW_REDOCK, // the window's close button: bring the screen back
     SW_REDRAW, // the window needs its picture again (resized, exposed)
 } sw_action_t;

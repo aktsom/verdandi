@@ -419,11 +419,11 @@ bool screen_window_event(const SDL_Event *ev, sw_action_t *act) {
         }
         if (sc == SDL_SCANCODE_F11) {
             // F11 is the screen window's: fullscreen there (Shift: the frame); nothing in the box, and it is not passed on to scripts
-            if (ev->type == SDL_KEYDOWN && !ev->key.repeat && win != NULL && ev->key.windowID == SDL_GetWindowID(win)) {
-                if (ev->key.keysym.mod & KMOD_SHIFT) {
+            if (ev->type == SDL_KEYDOWN && !ev->key.repeat) {
+                if ((ev->key.keysym.mod & KMOD_SHIFT) && win != NULL && ev->key.windowID == SDL_GetWindowID(win)) {
                     set_border(!conf.border);
-                } else {
-                    set_fullscreen(!conf.fullscreen);
+                } else if (!(ev->key.keysym.mod & KMOD_SHIFT)) {
+                    *act = SW_FULLSCREEN; // (P2k) also with the screen attached: the bridge detaches it, goes fullscreen, and a second press goes back
                 }
             }
             return true;

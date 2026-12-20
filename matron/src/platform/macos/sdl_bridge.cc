@@ -5602,7 +5602,32 @@ static Uint32 action_flash_cb(Uint32 interval, void *control) {
 
 // a MIDI action (window_actions.h): the same call a click on the button ends in (button_action), so a mapped note and the mouse do the same thing. the pressed look lasts
 // 150 ms, only while the row of buttons is drawn; nothing is said when it worked
-static bool fs_auto_detached = false; // the FULLSCREEN control detached the screen itself: its next press attaches it again
+static bool fs_auto_detached = false; // the FULLSCREEN control (or F11 with the screen attached) detached the screen itself: its next press attaches it again
+// FULLSCREEN, the control and the key F11 (P2k: F11 with the screen attached did nothing, only the detached window took it)
+static void fullscreen_control(void) {
+    // (P2j) the control goes fullscreen at once. Attached: the screen is detached first (it is the screen window that goes fullscreen) and the next press leaves fullscreen and attaches it again.
+    // Detached before: it goes fullscreen and the next press only leaves fullscreen (the screen stays detached).
+    if (skin.screen_out && screen_window_is_open()) {
+        if (screen_window_is_fullscreen()) {
+            screen_window_set_fullscreen(false);
+            if (fs_auto_detached) {
+                fs_auto_detached = false;
+                screen_toggle(); // back where it was: attached
+            }
+        } else {
+            fs_auto_detached = false;
+            screen_window_set_fullscreen(true);
+        }
+    } else {
+        screen_toggle(); // detach
+        if (skin.screen_out && screen_window_is_open()) {
+            fs_auto_detached = true;
+            screen_window_set_fullscreen(true);
+        } else {
+            show_toast(window_action_fullscreen_message());
+        }
+    }
+}
 static void run_window_action(int index) {
     const wa_entry_t *e = window_action_get(index);
     if (e == NULL) {
@@ -5616,28 +5641,7 @@ static void run_window_action(int index) {
         }
         button_action(e->control);
     } else if (e->kind == WA_FULLSCREEN) {
-        // (P2j) the control goes fullscreen at once. Attached: the screen is detached first (it is the screen window that goes fullscreen) and the next press leaves fullscreen and attaches it again.
-        // Detached before: it goes fullscreen and the next press only leaves fullscreen (the screen stays detached).
-        if (skin.screen_out && screen_window_is_open()) {
-            if (screen_window_is_fullscreen()) {
-                screen_window_set_fullscreen(false);
-                if (fs_auto_detached) {
-                    fs_auto_detached = false;
-                    screen_toggle(); // back where it was: attached
-                }
-            } else {
-                fs_auto_detached = false;
-                screen_window_set_fullscreen(true);
-            }
-        } else {
-            screen_toggle(); // detach
-            if (skin.screen_out && screen_window_is_open()) {
-                fs_auto_detached = true;
-                screen_window_set_fullscreen(true);
-            } else {
-                show_toast(window_action_fullscreen_message());
-            }
-        }
+        fullscreen_control();
     } else if (e->kind == WA_SCREENSHOT) {
         save_screenshot();
     }
@@ -6213,6 +6217,8 @@ void sdl_bridge_run(void) {
             if (screen_window_event(&ev, &act)) {
                 if (act == SW_TOGGLE || act == SW_REDOCK) {
                     screen_toggle();
+                } else if (act == SW_FULLSCREEN) {
+                    fullscreen_control(); // F11, attached or detached: the same as the FULLSCREEN control
                 } else if (act == SW_REDRAW) {
                     screen_refresh();
                 }

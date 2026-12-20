@@ -27,7 +27,7 @@ jobs:
       - name: packages for the SDK's hosting samples (the validator is one of them)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libgtk-3-dev libgtkmm-3.0-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-x11-dev libfontconfig1-dev lua5.3
+          sudo apt-get install -y -qq ninja-build libgtk-3-dev libgtkmm-3.0-dev libxcb-util-dev libxcb-cursor-dev libxcb-keysyms1-dev libxcb-xkb-dev libxkbcommon-x11-dev libfontconfig1-dev lua5.3 libsdl2-dev libfreetype-dev
       - name: fetch the pinned VST3 SDK
         run: plugin/ci/fetch-sdk.sh "$RUNNER_TEMP/vst3sdk"
       - name: build
@@ -68,6 +68,10 @@ jobs:
           NORNS_PLATFORM=windows lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=windows lua5.3 linux/tests/push_slow_turn_test.lua
           NORNS_PLATFORM=linux NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/learn_cancel_key_test.lua
+          # P2k: F11 with the screen attached is an action for the bridge (it did nothing before)
+          L=matron/src/platform/linux; for f in screen_window_conf screen_toast toast_fit screen_window_geom; do gcc -std=gnu11 -DNORNS_LINUX_DESKTOP -Imatron/src -Imatron/src/platform/macos -I$L $(pkg-config --cflags cairo freetype2) -c $L/$f.c -o "$RUNNER_TEMP/$f.o"; done
+          g++ -std=c++17 -DNORNS_LINUX_DESKTOP -Imatron/src -Imatron/src/platform/macos -I$L $(pkg-config --cflags sdl2 cairo freetype2) linux/tests/f11_attached_test.cc $L/screen_window.cc "$RUNNER_TEMP"/{screen_window_conf,screen_toast,toast_fit,screen_window_geom}.o -o "$RUNNER_TEMP/f11t" $(pkg-config --libs sdl2 cairo freetype2) -lm
+          "$RUNNER_TEMP/f11t"
           bash linux/tests/box_menu_test.sh
           NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
