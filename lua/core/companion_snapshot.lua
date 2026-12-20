@@ -162,6 +162,7 @@ function M.install()
   if not ok or type(PS) ~= "table" or type(PS.read) ~= "function" then return end
   norns.companion_script_loading = function() M.inited = nil; M.warning = nil; M.banner = nil end
   norns.companion_warn = M.warn
+  norns.companion_hint = M.hint
   if type(_norns.screen_update) == "function" and not M.screen_wrapped then
     M.screen_wrapped = true
     local orig_su = _norns.screen_update
@@ -367,6 +368,13 @@ end
 local function redraw_script()
   if _menu and _menu.mode then if _menu.redraw then _menu.redraw() end
   elseif type(redraw) == "function" then redraw() end
+end
+
+--- P2h: a short box on the norns screen (the same box as the warning above), for `seconds` seconds, drawn at once. Used for Ctrl+S in the norns window (core/keyboard.lua): Live never sees that key
+function M.hint(lines, seconds)
+  M.warning = nil
+  M.banner = {lines = lines, t_end = util.time() + (seconds or 5)}
+  pcall(redraw_script)
 end
 
 function M.banner_step()

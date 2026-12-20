@@ -275,6 +275,14 @@ bool CompanionLink::restartForState() {
 void CompanionLink::publishStats() {
     cipc_shared *s = ipc_.sh;
     if (!s) return;
+    {   // P2h: the button of the plug-in's window: every press is one count in the shared memory (the companion flips its norns window at each count)
+        uint64_t want = info_->showRequests.load(std::memory_order_relaxed);
+        if (want != showSent_) {
+            cipc_store(&s->plug_show_seq, cipc_load(&s->plug_show_seq) + (want - showSent_));
+            showSent_ = want;
+        }
+        info_->normsWinHidden.store(cipc_load(&s->comp_win_hidden) != 0, std::memory_order_relaxed);
+    }
     info_->linkUnderruns.store(cipc_load(&s->plug_underruns), std::memory_order_relaxed);
     info_->linkDropped.store(cipc_load(&s->plug_dropped_blocks), std::memory_order_relaxed);
     info_->linkCompBlocks.store(cipc_load(&s->comp_blocks), std::memory_order_relaxed);

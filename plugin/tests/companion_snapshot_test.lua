@@ -381,6 +381,19 @@ now = now + 2; snap.banner_step(); check(snap.banner ~= nil, "6 s after the load
 norns.companion_script_loading()
 check(snap.banner == nil and snap.warning == nil, "loading a script takes the old warning away")
 
+-- 18. (P2h) the Ctrl+S box: set at once, drawn over the script's picture, gone after 5 s, the script redraws
+redraws = 0
+snap.banner = nil
+norns.companion_hint({"NOT SAVED.", "CLICK IN LIVE, THEN", "PRESS CTRL+S"}, 5)
+check(snap.banner ~= nil and redraws == 1, "Ctrl+S box: set and the screen is redrawn at once")
+calls = {}
+_norns.screen_update()
+check(table.concat(calls, ","):find("rect", 1, true) and table.concat(calls, ","):find("text", 1, true), "Ctrl+S box: drawn over the script's picture")
+now = now + 4; snap.banner_step()
+check(snap.banner ~= nil, "Ctrl+S box: still there after 4 s")
+now = now + 2; snap.banner_step()
+check(snap.banner == nil and redraws == 2, "Ctrl+S box: gone after 5 s, the script redraws")
+
 if arg[2] then norns.state.name = "awake"; os.execute("rm -f '" .. dir .. "'/dust/data/awake/awake-[0-9][0-9].pset; true"); put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n"); put(arg[2], snap.collect()) end
 print(string.format("companion_snapshot_test: %d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

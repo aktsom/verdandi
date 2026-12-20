@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 6u
+#define CIPC_VERSION 7u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
@@ -121,6 +121,8 @@ typedef struct {
     char want_snap[CIPC_SNAP];           /* plug-in -> companion: the project's snapshot, written before the companion starts */
     volatile uint64_t plug_heartbeat;    /* +1 per process() call */
     volatile uint64_t plug_stop;         /* 1: end now */
+    volatile uint64_t plug_show_seq;     /* P2h (version 7): +1 per press of the plug-in's button "Show or hide the norns window" (the companion flips the window at every count) */
+    volatile uint64_t comp_win_hidden;   /* P2h: 1 while the companion's norns window is hidden (the X hides it; written by the companion, shown by the plug-in's window) */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */

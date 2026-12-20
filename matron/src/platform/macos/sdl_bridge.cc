@@ -220,6 +220,9 @@ enum {
 #ifdef NORNS_LINUX_DESKTOP
     DEV_RAISE = 7, // a second start of the launcher asks for the window (raise_poll)
 #endif
+#ifdef VERDANDI_COMPANION
+    DEV_COMPANION_SHOW = 9, // P2h: the plug-in's button counted: show or hide the norns window
+#endif
 #ifdef NORNS_WINDOWS
     DEV_TEST_DROP = 8, // tests only (VERDANDI_TEST_HOOKS): data1 = the dropped path (strdup): the test's drop reaches the window's handler without SDL's own drop event (M48, below)
 #endif
@@ -607,6 +610,10 @@ static void ws_changed(SDL_Window *w, Uint8 e, int d1, int d2) {
 static void pin_set_window(SDL_Window *w); // the PIN button (below): a window that opens gets the state at once
 #endif
 
+#ifdef VERDANDI_COMPANION
+static void companion_start_show_poll(void); // P2h (defined below)
+#endif
+
 static void bridge_do(bridge_req_t *req) {
     switch (req->op) {
     case BRIDGE_CREATE_WINDOW:
@@ -634,6 +641,9 @@ static void bridge_do(bridge_req_t *req) {
             pin_set_window(req->window);
 #endif
             the_window = req->window;
+#ifdef VERDANDI_COMPANION
+            companion_start_show_poll();
+#endif
             // drops from apps other than the Finder
             shell_adopt_windows();
 #ifdef NORNS_LINUX_DESKTOP
@@ -1255,6 +1265,77 @@ static void pin_report(int token) {
     }
 }
 
+#ifdef VERDANDI_COMPANION
+// P2h: in the plug-in's norns the X of the norns window (and Ctrl+Q, F10) does NOT end the program: it HIDES the window. The program is the instance's sound engine, MIDI and grids; the host owns its life (the plug-in
+// ends it). The window comes back from the plug-in's window (the button "Show or hide the norns window", counted in the shared memory: vcomp_show_seq) and from the test hook below. A hidden window stops nothing:
+// the screen is still drawn into it, the keys and the audio are untouched.
+extern "C" uint64_t vcomp_show_seq(void);
+extern "C" void vcomp_set_window_hidden(int hidden);
+static bool main_window_is_hidden(void) {
+    if (the_window == NULL) {
+        return false;
+    }
+    Uint32 f = SDL_GetWindowFlags(the_window);
+    return (f & SDL_WINDOW_SHOWN) == 0 || (f & SDL_WINDOW_HIDDEN) != 0;
+}
+static void companion_report_hidden(const char *why) {
+    int h = main_window_is_hidden() ? 1 : 0;
+    vcomp_set_window_hidden(h);
+    fprintf(stderr, "window report: hidden=%d (%s)\n", h, why);
+    fflush(stderr);
+}
+static void companion_hide_main(const char *why) {
+    if (the_window == NULL) {
+        return;
+    }
+    SDL_HideWindow(the_window);
+    companion_report_hidden(why);
+}
+static void companion_show_main(const char *why) {
+    if (the_window == NULL) {
+        return;
+    }
+    SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+    if (SDL_GetWindowFlags(the_window) & SDL_WINDOW_MINIMIZED) {
+        SDL_RestoreWindow(the_window);
+    }
+    SDL_ShowWindow(the_window);
+    SDL_RaiseWindow(the_window);
+    companion_report_hidden(why);
+}
+// the plug-in's button counts: every count flips shown / hidden (main thread, from the device event)
+static void companion_toggle_main(void) {
+    if (main_window_is_hidden()) {
+        companion_show_main("shown by the plug-in");
+    } else {
+        companion_hide_main("hidden by the plug-in");
+    }
+}
+static uint64_t show_seen = 0;
+static Uint32 show_poll_cb(Uint32 interval, void *unused) {
+    (void)unused;
+    uint64_t n = vcomp_show_seq();
+    if (n != show_seen && device_event_type != (Uint32)-1) {
+        show_seen = n;
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = device_event_type;
+        ev.user.code = DEV_COMPANION_SHOW;
+        SDL_PushEvent(&ev);
+    }
+    return interval;
+}
+static void companion_start_show_poll(void) {
+    static bool started = false;
+    if (started) {
+        return;
+    }
+    started = true;
+    show_seen = vcomp_show_seq();
+    SDL_AddTimer(200, show_poll_cb, NULL);
+}
+#endif
+
 // CI only (VERDANDI_TEST_HOOKS=1), main thread: put the main window in a state the PIN press must notice. 1 minimize, 2 hide, 3 show and restore, 4 cover it with a window of our own (a borderless window over it, Windows),
 // 5 take the cover away
 static SDL_Window *test_cover = NULL;
@@ -1290,6 +1371,17 @@ static void window_test(int op) {
             test_cover = NULL;
         }
         break;
+#ifdef VERDANDI_COMPANION
+    case 6: // P2h: the close button of the window manager (the X): the same code as the real SDL_WINDOWEVENT_CLOSE
+        companion_hide_main("the X of the window (test)");
+        break;
+    case 7: // P2h: one line "window report: hidden=N" with the window's state
+        companion_report_hidden("asked");
+        break;
+    case 8: // P2h: the plug-in's button
+        companion_toggle_main();
+        break;
+#endif
     default:
         break;
     }
@@ -4939,6 +5031,10 @@ static void menu_item(int id) {
         break;
 #ifndef __APPLE__
     case SHELL_MENU_QUIT:
+#ifdef VERDANDI_COMPANION
+        companion_hide_main("Ctrl+Q or F10"); // P2h: the plug-in's norns is ended by the plug-in, not by a key
+        break;
+#endif
         SCREEN_SAVE();
         event_post(event_data_new(EVENT_QUIT));
         break;
@@ -5956,6 +6052,10 @@ void sdl_bridge_run(void) {
         if (ev.type == device_event_type) {
             if (ev.user.code == DEV_TOGGLE) {
                 toggle_window((int)(intptr_t)ev.user.data1);
+#ifdef VERDANDI_COMPANION
+            } else if (ev.user.code == DEV_COMPANION_SHOW) {
+                companion_toggle_main();
+#endif
             } else if (ev.user.code == DEV_APP_INPUT) {
                 set_app_input((char *)ev.user.data1, (char *)ev.user.data2);
             } else if (ev.user.code == DEV_INPUT_CHECK) {
@@ -6103,6 +6203,11 @@ void sdl_bridge_run(void) {
 #endif
         switch (ev.type) {
         case SDL_QUIT:
+#ifdef VERDANDI_COMPANION
+            // P2h: the plug-in's norns is not ended by the window (SDL sends this when its last window is closed): it is hidden; the plug-in ends the program
+            companion_hide_main("SDL quit (test or the X)");
+            break;
+#endif
             // window closed: let matron leave its event loop; the norns thread cleans up
             // and exits the process
             SCREEN_SAVE();
@@ -6220,6 +6325,11 @@ void sdl_bridge_run(void) {
             }
 #endif
             if (e == SDL_WINDOWEVENT_CLOSE) {
+#ifdef VERDANDI_COMPANION
+                // P2h: the X hides the window of the plug-in's norns, the program goes on
+                companion_hide_main("the X of the window");
+                break;
+#endif
                 // with a device window open, closing the norns window is no SDL_QUIT
                 SCREEN_SAVE();
                 event_post(event_data_new(EVENT_QUIT));

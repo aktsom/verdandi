@@ -23,7 +23,7 @@ namespace companion {
 namespace {
 
 constexpr UINT_PTR kTimerId = 1;
-constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203, kIdTones = 204;
+constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203, kIdTones = 204, kIdShow = 205;
 constexpr int kW = 720, kH = 420;
 
 class CompanionView : public CPluginView {
@@ -88,12 +88,16 @@ class CompanionView : public CPluginView {
         font_ = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
         text_ = CreateWindowExA(0, "STATIC", "starting", WS_CHILD | WS_VISIBLE, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
         SendMessageA(text_, WM_SETFONT, (WPARAM)font_, TRUE);
-        struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}, {"Test tones on/off", kIdTones, 434}};
+        struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}, {"Test tones on/off", kIdTones, 434}, {"Show/hide norns", kIdShow, 576}};
         for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
         SetTimer(h, kTimerId, 100, nullptr);
         refresh();
     }
     void button(int id) {
+        if (id == kIdShow) { // P2h: the X of the norns window only hides it; this brings it back (and hides it again)
+            if (auto si = ctl_->info()) si->showRequests.fetch_add(1);
+            return;
+        }
         if (id == kIdTones) { // the P0 test tones, a fallback switch (off by default)
             double nv = ctl_->getParamNormalized(kParamTones) > 0.5 ? 0.0 : 1.0;
             ctl_->beginEdit(kParamTones);
@@ -191,6 +195,7 @@ class CompanionView : public CPluginView {
                 n += std::snprintf(buf + n, sizeof buf - n, "  %s ch %u  %u  value %u\r\n", midiName((uint8_t)p), (unsigned)((p >> 8) & 0xff) + 1, (unsigned)((p >> 16) & 0xffff), v7 > 127 ? 127u : v7);
             }
         }
+        if (si) n += std::snprintf(buf + n, sizeof buf - n, "norns window: %s (the X of the window only hides it; the button below brings it back)\r\n", si->normsWinHidden.load() ? "HIDDEN" : "shown");
         n += std::snprintf(buf + n, sizeof buf - n, "Log: %s\r\n", logPath().c_str());
         if (n != last_ || last_text_ != buf) {
             SetWindowTextA(text_, buf);

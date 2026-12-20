@@ -122,6 +122,13 @@ void vcomp_set_state(int state) {
 void vcomp_set_text(const char *text) {
     if (mapped) cipc_set_text(&C, text);
 }
+/* P2h: the plug-in's button "Show or hide the norns window" (a counter), and whether the window is hidden (for the plug-in's window) */
+uint64_t vcomp_show_seq(void) {
+    return mapped ? cipc_load(&C.sh->plug_show_seq) : 0;
+}
+void vcomp_set_window_hidden(int hidden) {
+    if (mapped) cipc_store(&C.sh->comp_win_hidden, hidden ? 1u : 0u);
+}
 void vcomp_set_engine(int state, const char *text, unsigned ms) {
     if (!mapped) return;
     if (text) cipc_set_engine_text(&C, text);

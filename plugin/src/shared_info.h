@@ -49,6 +49,9 @@ struct SharedInfo {
     std::atomic<uint64_t> linkUnderruns{0}, linkDropped{0}, linkCompBlocks{0}, linkCompMidi{0}, linkMidiLost{0}, linkRestarts{0};
     std::atomic<uint32_t> linkSeconds{0};     // seconds since the start (while starting) or the time it took
     std::atomic<uint64_t> linkCompPid{0};
+    // P2h: the button "Show or hide the norns window" (window thread counts, the supervisor copies the count to the shared memory) and what the companion says about its window
+    std::atomic<uint64_t> showRequests{0};
+    std::atomic<bool> normsWinHidden{false};
     std::atomic<double> compTempo{0}, compPpq{0};
     std::atomic<uint64_t> compFlags{0}, compLastMidi{0}, compJumps{0};
     // fix round 3: the host's MIDI by kind (what came), what the companion made of it, and the clock made from the host's transport

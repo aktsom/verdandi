@@ -47,6 +47,8 @@ unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
 /* status the supervisor in the plug-in shows */
 void vcomp_set_state(int state);               /* CIPC_ST_* */
 void vcomp_set_text(const char *text);
+uint64_t vcomp_show_seq(void);              /* P2h: the plug-in's button "Show or hide the norns window": a counter */
+void vcomp_set_window_hidden(int hidden);   /* P2h: 1 while the norns window is hidden (the plug-in's window shows it) */
 void vcomp_set_engine_frames(unsigned frames);
 /* the sound engine (SuperCollider), as the plug-in shows it: state is CIPC_EN_*; text is why (failed) or what (starting / up); ms is the time since the companion started (up) */
 void vcomp_set_engine(int state, const char *text, unsigned ms);

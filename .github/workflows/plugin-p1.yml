@@ -59,6 +59,7 @@ jobs:
           "$RUNNER_TEMP/comp_snap_test" "$RUNNER_TEMP/p2c-restore" "$RUNNER_TEMP/p2c-snap.txt" "$RUNNER_TEMP/p2c-snap"
           # P2g: PUSH 2 is the owner's akt01 mapping on Windows and Linux (the Mac keeps the old one), SAVE AS PUSH 2 writes a preset that wins over it, a new plug-in instance starts with it, the device is the host feed
           for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/midimap_push2_test.lua; done
+          for P in windows linux; do NORNS_PLATFORM=$P NORNS_HARDWARE_KEYS=1 VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/ctrl_s_test.lua; NORNS_PLATFORM=$P NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/ctrl_s_test.lua; done
           NORNS_PLATFORM=windows VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
@@ -350,6 +351,11 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: plugin/ci/logcap-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
+      - name: "full chain 2r - CLOSE WINDOW (P2h): the X of the norns window hides it, the companion keeps running, the plug-in's path shows and hides it"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: plugin/ci/p2h-chain.ps1 -Pkg "$env:RUNNER_TEMP\unz\Verdandi-Companion-Test" -TestHost "$PWD\$($env:PW -replace '/','\')\bin\Release\companion_test_host.exe"
       - name: "full chain 3/3 - POPULATED (a standalone runs in the real home, the companion's home is stale), 150 s"
         if: ${{ !cancelled() }}
         timeout-minutes: 20

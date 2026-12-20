@@ -309,3 +309,53 @@ File-drop test build, messages for a missing script, mod or sample when a projec
 
 **Idea only (status window, not touched now).** One line in the status window with the size of the companion folders, so the owner can see where space goes.
 
+## J. The CONTROLS menu (design only, nothing built; the owner has not seen it yet)
+**The owner's message for this task was cut off after "Directly below the MIDI MAP folder, in the CONTROLS list, the related settings as rows:"**. What follows uses the settings that are rows of the page today; the rest of the list and the table the owner asked for must be checked against the owner's full text before anything is built.
+
+**Rename.** The SYSTEM entry MIDI MAP becomes CONTROLS. It opens a list; the first row is the folder MIDI MAP, and below it the related settings as rows.
+
+```
+SYSTEM                      CONTROLS (list)                 MIDI MAP (the folder)
+ DEVICES >                   > MIDI MAP        >              > PRESET      PUSH 2
+ AUDIO >                       ON CLASH        PARAMS MAP       DEVICE      VERDANDI HOST
+ MODS >                        ARC KEYS        ON               CHANNEL     1
+ SCREEN >                      ARC DRAG        UP/DOWN          LEARN
+ THEME >                       ARC TRAIL       42               E1  E2  E3
+ > CONTROLS >                  MIDI ACTIONS    ON               K1  K2  K3
+ CLEAN UP >                                                     A1  A2  A3  A4
+ RESET                                                          ARC KEY
+ RESTART                                                        UI BUTTONS    14 OF 14
+                                                                SAVE AS
+                                                                SAVE AS PUSH 2
+                                                                DELETE
+```
+Keys as everywhere in norns: E2 moves, E3 changes a value or opens, K3 opens / confirms, K2 goes back one level (from the folder to the list, from the list to SYSTEM).
+
+**Where each row of today's page goes** (today: one flat page with 24 rows):
+| Today (MIDI MAP page) | New place | Note |
+|---|---|---|
+| DEVICE, CHANNEL, PRESET, LEARN | CONTROLS > MIDI MAP, top | PRESET first: it is the choice the owner makes most |
+| E1 E2 E3, K1 K2 K3, A1 to A4, ARC KEY | CONTROLS > MIDI MAP | the same detail pages as today |
+| ACTIONS | CONTROLS > MIDI MAP, named UI BUTTONS | the owner's name; the pages inside stay (ASSIGN ALL, the 14 actions, CLEAR ALL) |
+| SAVE AS, SAVE AS PUSH 2, DELETE | CONTROLS > MIDI MAP, bottom | DELETE only for the owner's own preset, as today |
+| WATCH | CONTROLS > MIDI MAP, below ARC KEY (to be confirmed) | the owner did not name it |
+| ON CLASH | CONTROLS list | setting |
+| ARC KEYS | CONTROLS list | setting |
+| ARC DRAG | CONTROLS list | setting |
+| ARC TRAIL | CONTROLS list | setting |
+| MIDI ACTIONS | CONTROLS list | setting (on / off for the UI buttons) |
+Nothing changes in what is stored (`midimap.conf`, presets) or in the key names; this only moves rows and renames one entry. Mac: the entry does not exist there (computers only, as today).
+
+
+## K. Push encoder feel in the plug-in (P2h, task 3): what the code does; nothing changed
+**What the owner sees:** E1 to E3 of the Push (CC15/71/72, rel2c, sens 2) are jumpy in the plug-in, not in the standalone; very slow turns hardly move a row, fast turns jump; the sensitivity does not help much.
+**How the two ways differ (read from the code; nothing was measured: no Live, no Push here):**
+1. **Standalone.** A MIDI message arrives from Windows at the time it is sent and is queued for norns at once. The relative CC goes to the MIDI MAP layer (`midimap.lua`: `rel_step`: units times the speed of SENS, the fraction carried), then `_norns.enc(n, d)`. On the desktop norns' own encoder code is `encoders.process_with_accel` (`adc_rev` is 0 there): it measures the time since the last turn of that knob when Lua handles the message and multiplies the step by 6 (under 5 ms), 4 (10 ms), 3 (20 ms) or 2 (30 ms). Spread out in time like the real hand movement, this is the feel the owner knows.
+2. **Plug-in.** Live gives the plug-in the Push's messages in blocks: all the MIDI of one audio block arrives together (the size of the block is the audio buffer of the owner's Live: 128 to 2048 frames, 3 to 45 ms). The pump (`audio_backend_pump.c run_block`) hands every event of the block to norns in one loop and **ignores each event's sample offset**. Norns then handles them one after another within a fraction of a millisecond. So the time between the second and the later messages of a block is about 0: norns reads it as the fastest turn (x6), even when the hand moved at an ordinary speed. A slow turn gives a single message per block (nothing to multiply: it feels as slow as the sensitivity makes it); a faster turn gives two or three in a block, the later ones x6: the jump. With a large buffer the effect is larger (more messages in a block, all at the same instant). That fits "hardly moves, then jumps", and why the sensitivity changes little: it scales the base step, not the x6.
+3. The status window's counter (2168 controllers after a short session) says messages arrive; it does not say how they are spread over blocks. That is the number that would confirm this.
+**Likely cause:** the time-based acceleration of norns' encoder code sees the block's messages as simultaneous. (Medium confidence: the arithmetic is certain; that this is what the owner feels is not measured.)
+**Proposed fix (NOT built; waits for the owner's yes), in two small steps:**
+- *Step 1, a measurement (a few lines in the plug-in's log and window, nothing else changes):* per second, how many host blocks held two or more controller messages, the most in one block, the block size. The owner turns a Push encoder for 10 seconds and sends the log lines. This confirms or rejects the cause before anything about the feel is touched.
+- *Step 2, if it is confirmed:* the companion gives each event its time: the host time of the block plus the event's sample offset (this is what Live knows), and for messages that come from the host feed the MIDI MAP layer asks norns for the step with that time instead of the time Lua happens to run (for these messages only; the standalone is not touched). A turn then keeps the spacing the hand made, within one block; between blocks the spacing is the block's. If the owner wants the old feel in every case, the alternative is to turn norns' time-based acceleration off for host-feed messages (the MIDI MAP sensitivity and the arc's own ACCEL then do the work): simpler, but different from the standalone.
+**What would NOT help:** the SENS number (changes the base step only); a larger or smaller plug-in latency (the FIFO is the audio, not the MIDI).
+

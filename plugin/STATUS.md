@@ -95,6 +95,9 @@ Build 48f3d28 on `plugin-test-latest` (run 50527656421, green). See `plugin/docs
 
 P2g standalone: the publish job adds `Verdandi-Standalone-P2g-<commit>.zip` to `plugin-test-latest` (D-P2G-7). Not yet run: it runs on the push that carries it.
 
+## P2h (after the owner's test of 48f3d28: all of push 2 proved)
+Approach: `docs/phase-p2h.md`. Decisions D-P2H-1..4. Built (local, not pushed until the standalone zip is published): the Ctrl+S box; the X hides the norns window (button "Show/hide norns" in the plug-in's window). Investigated: Push encoder feel (`design-next.md` K). Design only: the CONTROLS menu (J; the owner's text was cut off). NOT testable here: Ableton, a real X with a real mouse, the button, a real Push.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
 

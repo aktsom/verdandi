@@ -46,6 +46,7 @@ class CompanionLink {
     void log(const std::string &line);
     bool spawn(std::string &err);
     void publishStats();
+    uint64_t showSent_ = 0; // P2h: the presses of the show/hide button already handed to the companion (the supervisor thread only)
     void logTrouble(double secs);
     void logMidiSummary(double secs);
     void logDevices(double secs);

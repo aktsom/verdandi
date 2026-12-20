@@ -144,3 +144,7 @@ LOG SIZE
 THE STANDALONE WITH PUSH 2 (Verdandi-Standalone-P2g-<commit>.zip, same release)
   The Windows standalone built from the same commit. Unpack it into a NEW empty folder (it holds a folder called Verdandi: never unpack over your 0.10.22 folder). Do not use update-and-run.cmd of this build (it fetches the older windows-latest).
   Your files in %USERPROFILE%\Verdandi are not replaced. To go back: close Verdandi and start Verdandi.exe from the old folder.
+
+CTRL+S AND THE X OF THE NORNS WINDOW (build of P2h)
+  Ctrl+S in the norns window does not reach Live: a box says "NOT SAVED. CLICK IN LIVE, THEN PRESS CTRL+S" for 5 seconds. While Ctrl is held the letter knob keys (Q W A S Z X) do nothing.
+  The X of the norns window only HIDES it: Verdandi keeps running (audio, MIDI, grids). To bring the window back, open the small plug-in window (the device's own window in Live) and press "Show/hide norns". The same button hides it again.

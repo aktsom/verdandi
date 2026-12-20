@@ -108,6 +108,11 @@ end
 -- their menu bindings. text entry, and scripts that set keyboard.code / keyboard.char,
 -- get the keys as before.
 keyboard.hardware_keys = os.getenv("NORNS_HARDWARE_KEYS") == "1"
+-- the plug-in's norns only (P2h; the standalone's keys are unchanged): the norns window is a program of its own, so Live never sees Ctrl+S. While Ctrl is held the letter keys Q W A S Z X do not turn the knobs (the S of Ctrl+S
+-- used to turn E2), and Ctrl+S shows a box on the norns screen for 5 seconds (core/companion_snapshot.lua, norns.companion_hint)
+local in_plugin = os.getenv("VERDANDI_COMPANION_ACTIVE") ~= nil
+local CTRL_S_HINT = {"NOT SAVED.", "CLICK IN LIVE, THEN", "PRESS CTRL+S"} -- the text "NOT SAVED. CLICK IN LIVE, THEN PRESS CTRL+S" on three lines (the screen is 128 pixels wide)
+local CTRL_S_HINT_SECONDS = 5
 
 local hw_key = {['1']=1, ['2']=2, ['3']=3, ENTER=3, KPENTER=3, SPACE=3, ESC=2, BACKSPACE=2}
 local hw_enc = {Q={1,-1}, W={1,1}, A={2,-1}, S={2,1}, Z={3,-1}, X={3,1}}
@@ -188,6 +193,7 @@ local function hardware(c, value)
     return false
   end
   local e = hw_enc[c] or ((not _menu.mode) and hw_arrow[c])
+  if e and hw_enc[c] and in_plugin and keyboard.ctrl() then e = nil end -- (P2h) Ctrl+letter is Live's: it does not turn a knob
   if e then
     hw_down[c] = {enc=e[1], dir=e[2]}
     hw_turn(hw_down[c])
@@ -239,6 +245,9 @@ function keyboard.process(type,code,value)
     return
   end
   screen.ping()
+  if in_plugin and c == "S" and value == 1 and keyboard.ctrl() and norns.companion_hint then
+    pcall(norns.companion_hint, CTRL_S_HINT, CTRL_S_HINT_SECONDS) -- (P2h)
+  end
   if hardware(c, value) then
     keyboard.state[c] = value>0
     return
