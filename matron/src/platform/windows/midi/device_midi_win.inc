@@ -33,7 +33,7 @@ int dev_midi_node_present(const char *path) {
 
 #ifdef VERDANDI_COMPANION
 #include "../audio/companion_host.h"
-static void vcomp_midi_to_port(const uint8_t *bytes, int len, void *user) { vmidi_port_push((vmidi_port *)user, bytes, (size_t)len); }
+static void vcomp_midi_to_port(const uint8_t *bytes, int len, void *user) { vmidi_port_push_in((vmidi_port *)user, bytes, (size_t)len, vcomp_midi_event_delay_us()); }
 
 // plugin stage P1, fix round 3: the host's tempo and transport arrive as real MIDI clock on this device (24 ppq, start, continue, stop, song position), as a hardware sequencer sends it, so that a norns with
 // the clock source "midi" follows the DAW. The pump hands over the time each message belongs to on the plug-in's clock; norns' clock runs on another one, the difference of the two is measured at every call

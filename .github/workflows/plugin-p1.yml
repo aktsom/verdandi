@@ -38,6 +38,9 @@ jobs:
         run: |
           gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
+          # P2i: the timing of the host's controller messages (norns' time-based encoder acceleration): the delay each one gets from the host's block timeline, steady and bursty hosts, a stall, the off switch
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pace_test.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pace_test"
+          "$RUNNER_TEMP/pace_test"
           # P2a (and round 3's clock generator): the per-instance device table and the MIDI clock generator, plain C
           gcc -std=gnu11 -O1 -Wall -Wextra plugin/tests/devices_test.c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/devices_test"
           "$RUNNER_TEMP/devices_test"
@@ -61,6 +64,8 @@ jobs:
           for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/midimap_push2_test.lua; done
           for P in windows linux; do NORNS_PLATFORM=$P NORNS_HARDWARE_KEYS=1 VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/ctrl_s_test.lua; NORNS_PLATFORM=$P NORNS_HARDWARE_KEYS=1 lua5.3 linux/tests/ctrl_s_test.lua; done
           NORNS_PLATFORM=windows VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
+          # P2i: the Windows standalone's PUSH 2 picks the Push's (ALL PORTS) entry (never "Ableton Push 2 2"), ANY if there is no Push 2
+          NORNS_PLATFORM=windows lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
           for t in midimap_settings_test midimap_page_test midimap_global_test arc_key_test arc_touch_test midimap_sens_test midimap_layer_test; do for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/$t.lua; done; done

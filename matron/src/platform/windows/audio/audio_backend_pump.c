@@ -182,12 +182,61 @@ static pthread_t thread;
 static float carry[2 * (CHUNK_MAX + 8192)]; /* interleaved: what crone made but the host has not asked for yet */
 static unsigned carry_n;
 
-/* P2h, Push encoder feel, step 1: a MEASUREMENT, log only. How the host's controller messages (0xB0) are spread over the host blocks: Live gives the MIDI of one block together, and run_block hands them to norns in one loop.
- * Every 5 seconds in which a controller message came, one line in norns.log: the blocks with controller messages, how many held two or more, the most in one block, the block sizes, and the widest spread (in frames,
- * from the events' own sample offsets) between the first and the last controller message of one block. It changes nothing a script or norns sees. */
+/* P2h/P2i, Push encoder feel. Norns' time-based encoder acceleration (x6 under 5 ms between two turns of one knob, x4 under 10, x3 under 20, x2 under 30) reads the clock at the moment a message reaches Lua. Live hands
+ * the MIDI of a block over together, and Live itself calls the plug-in in bursts, so messages that were spaced in real time arrived (almost) at once: knobs jumped. P2i: the controllers (0xB0) of the host feed
+ * get their time inside the host's block timeline (the frames of all blocks so far + the event's sample offset) and are handed to norns at that time (plus a small fixed delay), through the port's delayed push.
+ * The timeline is anchored to the clock by the block that is the latest against it (a jitter buffer that follows: it falls by 0.1 % of the time, and starts over if a block comes more than 30 ms earlier than the timeline says).
+ * Only controllers are delayed; notes, program changes, pitch bend and the rest go at once as before. VERDANDI_HOST_CC_PACE_US: the fixed delay in microseconds, default 3000, 0 = no pacing (the P2h behaviour), at most 20000.
+ * The stats of the log line (norns.log, every 5 s while controllers come): for one controller number, the gap to the previous message as norns would have seen it without pacing ("before": the arrival) and with it ("after":
+ * the time it is handed over); how many of them are under 5 ms, and the smallest. */
+typedef struct {
+    int have;
+    double base_us;      /* the timeline's offset to the clock: clock time of frame 0 of the timeline */
+    uint64_t cum;        /* frames of the blocks before this one */
+    double last_due_us;  /* the last due time handed out (never goes back) */
+} vcomp_pace;
+static vcomp_pace PACE;
+static double pace_fixed_us = -1;
+static double pace_delay_us; /* of the event being handed over: read by the callback through vcomp_midi_event_delay_us() */
+double vcomp_midi_event_delay_us(void) { return pace_delay_us; }
+
+static double pace_setting(void) {
+    if (pace_fixed_us < 0) {
+        pace_fixed_us = 3000;
+        const char *e = getenv("VERDANDI_HOST_CC_PACE_US");
+        if (e && *e) {
+            double v = atof(e);
+            pace_fixed_us = v < 0 ? 0 : v > 20000 ? 20000 : v;
+        }
+    }
+    return pace_fixed_us;
+}
+/* a block comes: where is its start on the timeline (call once per block, before its events) */
+static void pace_block(vcomp_pace *P, uint64_t host_time_us, unsigned frames, unsigned rate) {
+    double lag = (double)host_time_us - (double)P->cum * 1e6 / (double)rate; /* the clock time at which frame 0 of the timeline would have to start for this block to be on time */
+    double blk = (double)frames * 1e6 / (double)rate;
+    if (!P->have || lag > P->base_us || P->base_us - lag > 30000.0) P->base_us = lag;
+    else P->base_us -= blk * 0.001;
+    P->have = 1;
+    (void)blk;
+}
+/* the delay (microseconds from `now_us`) of an event at `offset` frames into the block that starts after P->cum frames; call pace_block first. fixed_us = 0: no pacing */
+static double pace_event(vcomp_pace *P, unsigned offset, unsigned rate, double fixed_us, double now_us) {
+    if (fixed_us <= 0) return 0;
+    double due = P->base_us + ((double)P->cum + (double)offset) * 1e6 / (double)rate + fixed_us;
+    if (due < P->last_due_us) due = P->last_due_us;
+    if (due < now_us) due = now_us;
+    if (due - now_us > 30000.0) due = now_us + 30000.0;
+    P->last_due_us = due;
+    return due - now_us;
+}
+
 static struct {
     uint64_t start_us;
     uint32_t cc_total, blocks_cc, blocks_multi, max_in_block, fmin, fmax, max_spread;
+    uint32_t gaps, gaps_before_lt5, gaps_after_lt5;
+    double min_before_us, min_after_us, max_delay_us, sum_delay_us;
+    double last_arr[128], last_due[128];
 } PM;
 static void pm_block(const cipc_desc *d, const cipc_midi *ev) {
     uint32_t n = 0, lo = 0xffffffffu, hi = 0;
@@ -207,10 +256,30 @@ static void pm_block(const cipc_desc *d, const cipc_midi *ev) {
     if (d->frames > PM.fmax) PM.fmax = d->frames;
     if (hi - lo > PM.max_spread) PM.max_spread = hi - lo;
 }
+/* one controller message: arrival and due time, for the gaps of the same controller number */
+static void pm_gap(unsigned cc, double arr_us, double due_us) {
+    cc &= 0x7f;
+    double dd = due_us - arr_us;
+    if (dd > PM.max_delay_us) PM.max_delay_us = dd;
+    PM.sum_delay_us += dd;
+    if (PM.last_arr[cc] > 0) {
+        double gb = arr_us - PM.last_arr[cc], ga = due_us - PM.last_due[cc];
+        PM.gaps++;
+        if (gb < 5000.0) PM.gaps_before_lt5++;
+        if (ga < 5000.0) PM.gaps_after_lt5++;
+        if (PM.gaps == 1 || gb < PM.min_before_us) PM.min_before_us = gb;
+        if (PM.gaps == 1 || ga < PM.min_after_us) PM.min_after_us = ga;
+    }
+    PM.last_arr[cc] = arr_us;
+    PM.last_due[cc] = due_us;
+}
 static void pm_report(uint64_t now) {
     if (PM.start_us == 0 || now - PM.start_us < 5000000ull) return;
-    fprintf(stderr, "companion: push-measure: %u controller messages in %u host blocks; %u blocks held two or more; the most in one block %u; block size %u to %u frames; widest spread inside one block %u frames (%.1f ms at 48 kHz)\n",
-            PM.cc_total, PM.blocks_cc, PM.blocks_multi, PM.max_in_block, PM.fmin, PM.fmax, PM.max_spread, PM.max_spread * 1000.0 / 48000.0);
+    fprintf(stderr, "companion: push-measure: %u controller messages in %u host blocks; %u blocks held two or more; the most in one block %u; block size %u to %u frames; widest spread inside one block %u frames (%.1f ms at %u Hz)\n",
+            PM.cc_total, PM.blocks_cc, PM.blocks_multi, PM.max_in_block, PM.fmin, PM.fmax, PM.max_spread, PM.max_spread * 1000.0 / (double)c_rate, c_rate);
+    fprintf(stderr, "companion: push-pace: delay setting %.0f us (%s); same-knob gaps %u: under 5 ms before pacing %u, after pacing %u; smallest gap before %.0f us, after %.0f us; mean delay %.0f us, largest %.0f us\n",
+            pace_setting(), pace_setting() > 0 ? "on" : "OFF", PM.gaps, PM.gaps_before_lt5, PM.gaps_after_lt5, PM.min_before_us, PM.min_after_us,
+            PM.cc_total ? PM.sum_delay_us / PM.cc_total : 0.0, PM.max_delay_us);
     fflush(stderr);
     memset(&PM, 0, sizeof PM);
 }
@@ -220,6 +289,8 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     unsigned n = d->frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d->frames;
     vcomp_midi_fn mf = __atomic_load_n(&midi_fn, __ATOMIC_ACQUIRE);
     pm_block(d, ev); /* (P2h, the measurement above: it only counts) */
+    const double pace_us = pace_setting();
+    pace_block(&PACE, d->host_time_us, d->frames, c_rate);
     for (uint32_t i = 0; i < d->midi_count; i++) {
         uint8_t b[3] = {ev[i].status, ev[i].d1, ev[i].d2};
         int len = (b[0] >= 0xC0 && b[0] < 0xE0) ? 2 : 3; /* program change and channel pressure have one data byte */
@@ -234,6 +305,12 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
         case 0xb0: MS.ctrl++; cipc_add(&C.sh->comp_midi_ctrl, 1); break;
         default: MS.other++; break;
         }
+        pace_delay_us = 0;
+        if ((b[0] & 0xf0) == 0xb0) {
+            double now_us = (double)cipc_now_us();
+            pace_delay_us = pace_event(&PACE, ev[i].offset, c_rate, pace_us, now_us);
+            pm_gap(b[1], now_us, now_us + pace_delay_us);
+        }
         if (mf) {
             mf(b, len, midi_user);
             MS.delivered++;
@@ -243,6 +320,8 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
             cipc_add(&C.sh->comp_midi_nodev, 1);
         }
     }
+    pace_delay_us = 0;
+    PACE.cum += d->frames; /* the timeline goes on by this block (P2i) */
     /* the host's tempo and transport as MIDI clock (a host that gives no position gives no clock) */
     if (d->flags & CIPC_F_POS || !(d->flags & CIPC_F_PLAYING)) {
         vcg_event ce[256];

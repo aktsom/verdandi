@@ -9,6 +9,7 @@
 #include <time.h>
 
 #define RING 8192
+#define PEND 256
 
 struct vmidi_port {
     const vmidi_backend *be;
@@ -35,6 +36,10 @@ struct vmidi_port {
     unsigned long long n, ticks;
     double mean, m2, mn, mx;
     unsigned long long dropped, bytes;
+
+    /* P2i: messages that wait for their time (vmidi_port_push_in): a small FIFO, due times in wall_now_us(), never decreasing */
+    struct { double due; uint8_t n, b[3]; } pend[PEND];
+    size_t pend_head, pend_count;
 };
 
 static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us);
@@ -118,6 +123,49 @@ void vmidi_port_push(vmidi_port *p, const uint8_t *d, size_t n) {
     pthread_mutex_unlock(&p->lock);
 }
 
+/* P2i: bytes that belong to a later moment (the plug-in's host controllers, spread the way the host's block timeline spreads them). They go into the ring when their time has come, by the reader. A message of
+ * 1 to 3 bytes; anything else, no delay, or a full queue = at once (nothing is ever lost or reordered by this: the queue is a FIFO and the reader only takes from its head) */
+void vmidi_port_push_in(vmidi_port *p, const uint8_t *d, size_t n, double delay_us) {
+    if (delay_us <= 0 || n == 0 || n > 3) {
+        vmidi_port_push(p, d, n);
+        return;
+    }
+    pthread_mutex_lock(&p->lock);
+    if (p->pend_count >= PEND) {
+        pthread_mutex_unlock(&p->lock);
+        vmidi_port_push(p, d, n);
+        return;
+    }
+    size_t at = (p->pend_head + p->pend_count) % PEND;
+    p->pend[at].due = wall_now_us() + delay_us;
+    p->pend[at].n = (uint8_t)n;
+    memcpy(p->pend[at].b, d, n);
+    p->pend_count++;
+    pthread_cond_signal(&p->cond);
+    pthread_mutex_unlock(&p->lock);
+}
+
+/* (lock held) moves the messages whose time has come into the ring; returns the wait in microseconds until the next one, or -1 if none waits */
+static double release_due(vmidi_port *p) {
+    double now = wall_now_us();
+    while (p->pend_count > 0) {
+        double due = p->pend[p->pend_head].due;
+        if (due > now) return due - now;
+        for (size_t i = 0; i < p->pend[p->pend_head].n; i++) {
+            if (p->count >= RING) {
+                p->dropped++;
+                continue;
+            }
+            p->ring[(p->head + p->count) % RING] = p->pend[p->pend_head].b[i];
+            p->count++;
+            p->bytes++;
+        }
+        p->pend_head = (p->pend_head + 1) % PEND;
+        p->pend_count--;
+    }
+    return -1;
+}
+
 vmidi_port *vmidi_port_open(const vmidi_backend *be, int in_index, int out_index, const vmidi_hooks *hooks, const volatile uint8_t *clock_enabled, char *note, size_t noten) {
     vmidi_port *p = (vmidi_port *)calloc(1, sizeof *p);
     if (!p) return NULL;
@@ -174,13 +222,16 @@ long vmidi_port_read(vmidi_port *p, uint8_t *buf, size_t max) {
     int old;
     pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &old);
     pthread_mutex_lock(&p->lock);
-    while (p->count == 0 && !p->closed) {
+    double wait_us;
+    while ((wait_us = release_due(p)), p->count == 0 && !p->closed) {
         struct timespec ts;
         clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_nsec += 100 * 1000000L;
-        if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+        long wait_ns = 100 * 1000000L;
+        if (wait_us >= 0 && wait_us * 1000.0 < (double)wait_ns) wait_ns = (long)(wait_us * 1000.0) + 1000L;
+        ts.tv_nsec += wait_ns;
+        while (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
         pthread_cond_timedwait(&p->cond, &p->lock, &ts);
-        if (p->count == 0 && !p->closed) {
+        if (p->count == 0 && !p->closed && p->pend_count == 0) {
             pthread_mutex_unlock(&p->lock);
             pthread_setcancelstate(old, NULL);
             pthread_testcancel();

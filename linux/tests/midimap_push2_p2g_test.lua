@@ -24,7 +24,7 @@ S.log = function(s) logs[#logs + 1] = s end
 local function fresh() logs = {}; os.execute("rm -rf '" .. tmp .. "'/midimap.conf '" .. tmp .. "'/midimap.conf.tmp '" .. tmp .. "'/midimap-presets") end
 local PLAT = os.getenv("NORNS_PLATFORM")
 local PLUGIN = os.getenv("VERDANDI_COMPANION_ACTIVE") ~= nil
-local WANT_DEV = PLUGIN and "Verdandi host" or (PLAT == "windows" and "Ableton Push 2 2" or "ANY")
+local WANT_DEV = PLUGIN and "Verdandi host" or "ANY" -- (P2i: on Windows the preset picks the Push's (ALL PORTS) entry if a Push 2 is among the devices, else ANY: tested below; this part has no devices)
 
 local function find(name) for _, q in ipairs(S.preset_list()) do if q.name == name then return q end end end
 local function count(name) local n = 0 for _, q in ipairs(S.preset_list()) do if S.slug(q.name) == S.slug(name) then n = n + 1 end end return n end
@@ -126,6 +126,34 @@ eq(count("push 2"), 1, "one push 2 again"); check(find("PUSH 2") ~= nil and find
 S.select_preset("PUSH 2"); eq(S.state.ctl.e1.num, 15, "and it is the shipped mapping"); eq(S.state.ctl.a2.num, 76, "a2 76 again")
 -- old files of the Mac's name are not special any more: a preset file named push 2 loads (not "ignored")
 check(#logs == 0 or not (function() for _, l in ipairs(logs) do if l:find("built%-in name") then return true end end end)(), "no 'is a built-in name' complaint")
+
+-- P2i: the device the PUSH 2 preset picks in the Windows standalone: the Push's (ALL PORTS) entry (the name without the port number), never a numbered port; ANY when no Push 2 is among the devices
+if PLAT == "windows" and not PLUGIN then
+  local function devs(...) local t = {} for i, n in ipairs({...}) do t[i] = {name = n} end package.loaded['core/midi'] = {devices = t} end
+  local function chosen() S.select_preset("PUSH 2"); return S.state.global.dev .. "|" .. S.state.ctl.ak.dev .. "|" .. S.state.actions.grid.dev end
+  devs("Ableton Push 2 1", "Ableton Push 2 2", "loopMIDI Port 1", "UC MIDI 1")
+  eq(chosen(), "Ableton Push 2|Ableton Push 2|Ableton Push 2", "both ports listed: the preset picks the ALL PORTS entry, not a numbered port")
+  eq(S.push2_device(), "Ableton Push 2", "push2_device names the ALL PORTS entry")
+  devs("Ableton Push 2 2", "Ableton Push 2 1") -- the other order: the same answer
+  eq(chosen(), "Ableton Push 2|Ableton Push 2|Ableton Push 2", "the other order, the same")
+  devs("Ableton Push 2 1")
+  eq(chosen(), "Ableton Push 2|Ableton Push 2|Ableton Push 2", "one numbered port: the name without the number (it matches that port, and the other if it comes later)")
+  devs("Ableton Push 2")
+  eq(chosen(), "Ableton Push 2|Ableton Push 2|Ableton Push 2", "a Push named without a number")
+  devs("loopMIDI Port 1", "Microsoft GS Wavetable Synth", "UC MIDI 1")
+  eq(chosen(), "ANY|ANY|ANY", "no Push 2 among the devices: ANY for the DEVICE row, the ARC KEY and the grid action")
+  devs()
+  eq(chosen(), "ANY|ANY|ANY", "no devices at all: ANY")
+  package.loaded['core/midi'] = nil
+  eq(chosen(), "ANY|ANY|ANY", "no MIDI module (a test host): ANY")
+  -- the name stored is read as every port of the Push by the layer
+  check(V.name_matches("Ableton Push 2", "Ableton Push 2 1") and V.name_matches("Ableton Push 2", "Ableton Push 2 2"), "the stored name matches both ports")
+  -- the settings file has no numbered port in it after choosing the preset
+  devs("Ableton Push 2 1", "Ableton Push 2 2"); S.select_preset("PUSH 2")
+  local text = slurp("/home/we/midimap.conf") or ""
+  check(not text:find("Push 2 %d"), "midimap.conf holds no numbered Push port after choosing PUSH 2")
+  check(text:find("Ableton Push 2\n", 1, true) ~= nil, "it holds the ALL PORTS name")
+end
 
 os.execute("rm -rf '" .. tmp .. "'")
 if fails == 0 then print("midimap push2 (P2g, " .. PLAT .. (PLUGIN and ", plug-in" or "") .. "): all " .. checks .. " checks passed") end

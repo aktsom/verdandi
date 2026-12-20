@@ -983,11 +983,29 @@ end
 --- P2g: true in the plug-in's norns (the companion sets VERDANDI_COMPANION_ACTIVE), false in the standalone
 function M.in_plugin() return os.getenv("VERDANDI_COMPANION_ACTIVE") ~= nil end
 
---- P2g: the device the PUSH 2 preset points the DEVICE row, the ARC KEY and the grid action at. In the plug-in the Push arrives through the host feed (the device "Verdandi host"); in the Windows standalone it is the
---- name norns gives the Push 2's user port ("Ableton Push 2 2"). Anywhere else (Linux, the Mac) nil: the devices stay as they are (ANY)
+--- P2g/P2i: the device the PUSH 2 preset points the DEVICE row, the ARC KEY and the grid action at. In the plug-in the Push arrives through the host feed (the device "Verdandi host"). In the Windows standalone it is the
+--- Push's "(ALL PORTS)" entry (the name without the port number: "Ableton Push 2", which name_matches reads as every port of it), and ANY if no Push 2 is among the devices when the preset is chosen: Windows numbers the ports
+--- differently depending on what is running ("Ableton Push 2 1" and "... 2" swap), so a numbered port name is never stored by the preset (P2i, the owner's test: "Ableton Push 2 2" did not work). Anywhere else (Linux, the Mac) nil: the devices stay as they are (ANY)
+function M.push2_port_choice()
+  local base, found = "Ableton Push 2", false
+  local ok, midi = pcall(require, 'core/midi')
+  if ok and type(midi) == "table" and type(midi.devices) == "table" then
+    for _, d in pairs(midi.devices) do
+      local n = type(d) == "table" and d.name or nil
+      if type(n) == "string" then
+        if V.norm_name(n) == V.norm_name(base) then found = true
+        else
+          local b = n:match("^(.-) %d+$")
+          if b and V.norm_name(b) == V.norm_name(base) then found = true end
+        end
+      end
+    end
+  end
+  return found and base or "ANY"
+end
 function M.push2_device()
   if M.in_plugin() then return "Verdandi host" end
-  if WINDOWS then return "Ableton Push 2 2" end
+  if WINDOWS then return M.push2_port_choice() end
   return nil
 end
 

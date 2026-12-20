@@ -69,6 +69,10 @@ void vcomp_get_host_state(vcomp_host_state *out);
 typedef void (*vcomp_midi_fn)(const uint8_t *bytes, int len, void *user);
 void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user);
 
+/* P2i: inside the midi callback only: microseconds the pump asks to wait before the message reaches norns (0 = at once). Controllers get the time they have inside the host's block timeline, so norns sees the real
+ * spacing of an encoder's messages and not the burst the host's block makes of them. VERDANDI_HOST_CC_PACE_US=0 switches it off */
+double vcomp_midi_event_delay_us(void);
+
 /* the same, but a callback is only removed if it is still the one `user` set (a device that is opened again sets the new one first and the old one's close must not take it away) */
 void vcomp_clear_midi_callback(void *user);
 

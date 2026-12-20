@@ -54,6 +54,8 @@ long vmidi_port_read(vmidi_port *p, uint8_t *buf, size_t max);
 long vmidi_port_send(vmidi_port *p, const uint8_t *data, size_t n);
 /* bytes that come from elsewhere than a MIDI driver (the OSC input): the same path as rx */
 void vmidi_port_push(vmidi_port *p, const uint8_t *data, size_t n);
+/* P2i: the same, but the message (1 to 3 bytes) goes into the ring only after delay_us microseconds (the reader releases it). delay_us <= 0 = at once. Messages keep their order among themselves */
+void vmidi_port_push_in(vmidi_port *p, const uint8_t *data, size_t n, double delay_us);
 /* the plug-in's host clock: bytes that came from the host's transport, with the time they belong to (seconds on norns' clock). Realtime bytes go to the clock hooks with that time (clock_msg_at when the
  * hooks have it), everything goes into the ring like a driver's input, and the clock-in statistics count the tick at `mono_us` */
 void vmidi_port_feed_timed(vmidi_port *p, const uint8_t *data, size_t n, double seconds, double mono_us);
