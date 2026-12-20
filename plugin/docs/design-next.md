@@ -421,3 +421,7 @@ Push 2 stages 2 to 4 (instance switching, lights, screen), the Live macro parame
 2. **Mods in a new plug-in instance.** In the new instance the mods were not active; the owner had to enable them and restart. That follows from mods being enabled per instance today (each instance has its own working folder and its own mod list). The shared mods list of section H is not built; this is the owner's first real case for it.
 3. **The status window cannot be scrolled.** The line "norns window: HIDDEN / shown" is cut off at the bottom. For the window redesign (section H); the status window is not changed now.
 4. **The softcut stems (six mono outputs) stay on the later list with no rush.** When the owner wants them, ask for a plan first.
+
+
+## M. P2k notes
+Direct MIDI ports in the plug-in, the restart-only snapshot entries and the Push port findings are in `docs/phase-p2k.md`. Still on the later list (nothing built): one Windows installer for standalone and plug-in, Live macro parameters, a show/hide norns button in Live's header, the shared mods list (section H), softcut stems.

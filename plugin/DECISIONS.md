@@ -351,3 +351,11 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **D-P2J-2 CONTROLS menu built as decided by the owner** (design-next.md section J). An old `actions=0` is ignored on Windows and Linux (the UI buttons are always active). The Mac keeps the old page.
 - **D-P2J-3 Right-click menu.** Two rows plus the rows with no other way in (Show the page buttons; Linux: file dialog tick, sink monitor and single-application inputs). Ext folders is reachable by SYSTEM > FILES, so it is removed. Ctrl+Shift+G (GIF) stays as a key.
 - **D-P2J-4 FULLSCREEN** detaches by itself and attaches again on the second press.
+
+
+## D-P2K (phase P2k)
+- **D-P2K-1 Direct MIDI ports in the plug-in (built).** Options: (a) only the host feed (what failed), (b) open every system port (grabs Live's ports), (c) open only ports a mapping names. Chose (c). "Verdandi host" stays the default. Recommendation: the owner turns Track off in Live for the Push user port and picks it as DEVICE.
+- **D-P2K-2 CC reset experiment off by default** (`VERDANDI_CC_RESET=1` on). It had no effect.
+- **D-P2K-3 F11 attached** goes through the FULLSCREEN control's code.
+- **D-P2K-4 Restart restores the look** with restart-only snapshot entries that are never written into a project.
+- **D-P2K-5 Probe scripts not adapted** (cannot run here; not on the plugin branch's CI).

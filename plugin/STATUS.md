@@ -121,3 +121,11 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 4 built: two-row right-click menu (Windows and Linux), text scales with the window. Task 5 built: FULLSCREEN detaches and attaches again.
 - Task 6: notes in `docs/phase-p2j.md`.
 - Not proved by CI: a real Push in Live, real keyboard and mouse, the Windows UI. Details: `docs/phase-p2j.md`.
+
+
+## P2k (local until the push)
+- Task 1 built: the plug-in opens the real MIDI input ports a mapping names (DEVICE list shows closed ports, ANY OPEN); CC reset experiment off by default; tests for slow nudges.
+- Task 2 built: F11 and FULLSCREEN work with the screen attached.
+- Task 3 built: a companion restart restores look, MIDI MAP settings and screen window (restart-only snapshot entries; projects unchanged).
+- Task 4: docs in `docs/phase-p2k.md`; the four probe scripts not adapted (cannot run here).
+- Not proved by CI: a real Push in Live, port sharing with Live, real WinMM names, the Windows UI.

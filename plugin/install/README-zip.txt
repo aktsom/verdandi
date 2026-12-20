@@ -154,3 +154,6 @@ SLOW PUSH TURNS AND THE TRACE (build of P2j)
 
 SYSTEM > CONTROLS, THE RIGHT-CLICK MENU, FULLSCREEN (build of P2j)
   SYSTEM > CONTROLS replaces SYSTEM > MIDI MAP (the MIDI MAP folder is inside). The right-click menu of the norns window has Show dust folder and Show tape folder (and Show the page buttons). The FULLSCREEN button detaches the screen and goes fullscreen; press again to come back.
+
+PUSH USER PORT IN THE PLUG-IN (build of P2k)
+  In SYSTEM > CONTROLS > MIDI MAP set DEVICE to the Push's user port (the list shows ports that are not open yet as NAME (CLOSED)). In Live, open Settings > Link, Tempo & MIDI and switch Track off for "Ableton Push 2 (Port 2)", so that Live does not hold the port. ANY OPEN means every port that is open now. F11 now also works with the screen attached. A restarted companion keeps your colours and settings.
