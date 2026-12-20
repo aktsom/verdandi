@@ -226,6 +226,8 @@ static int _companion_status(lua_State *l);
 static int _companion_dev_wanted(lua_State *l);
 static int _companion_dev_choice(lua_State *l);
 static int _companion_snapshot_put(lua_State *l);
+static int _host_midi_ports(lua_State *l);
+static int _host_midi_allow(lua_State *l);
 static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
@@ -810,6 +812,8 @@ void w_init(void) {
     lua_register_norns("companion_note", &_companion_note); // plug-in fix round: a line for norns.log (stderr) from Lua; only in the companion
     lua_register_norns("companion_dev_wanted", &_companion_dev_wanted);       // P2b: real grids and arcs of this plug-in instance (lua/core/companion_devices.lua); only in the companion
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
+    lua_register_norns("host_midi_ports", &_host_midi_ports);   // P2k: the MIDI input ports of the system (the plug-in's companion opens only the ones a mapping names)
+    lua_register_norns("host_midi_allow", &_host_midi_allow);
     lua_register_norns("companion_snapshot_put", &_companion_snapshot_put); // P2c: the snapshot of the settings, for the plug-in to keep in the project
     lua_register_norns("window_pin_get", &_window_pin_get);                 // P2d: the window's PIN, for the same snapshot
     lua_register_norns("companion_dev_slots", &_companion_dev_slots);
@@ -2000,6 +2004,24 @@ int _companion_dev_choice(lua_State *l) {
 }
 /*** the snapshot of this instance's settings (text), for the plug-in to keep in the project
  * @function companion_snapshot_put */
+extern "C" {
+int vmidi_win_host_ports(char *buf, size_t n);
+void vmidi_win_host_allow(const char *names);
+}
+/*** the MIDI input ports of the system, in the names norns shows (opened or not), one per line (P2k, the plug-in's companion)
+ * @function host_midi_ports */
+int _host_midi_ports(lua_State *l) {
+    char buf[4096];
+    vmidi_win_host_ports(buf, sizeof buf);
+    lua_pushstring(l, buf);
+    return 1;
+}
+/*** the ports the companion opens (names, one per line); every other port stays closed (P2k)
+ * @function host_midi_allow */
+int _host_midi_allow(lua_State *l) {
+    vmidi_win_host_allow(luaL_checkstring(l, 1));
+    return 0;
+}
 int _companion_snapshot_put(lua_State *l) {
     vcomp_snap_put(luaL_checkstring(l, 1));
     return 0;

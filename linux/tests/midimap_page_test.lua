@@ -180,6 +180,42 @@ mm.cancel()
 -- the countdown stays as the fallback
 press(3); mm.pick("e1"); T = T + 20; mm.tick(); eq(mm.learn.state, "idle", "the countdown still ends it")
 
+-- ---- P2k: in the plug-in the system's MIDI ports are in the DEVICE list (CLOSED) and the ports a mapping names are the ones the companion opens
+do
+  local real_in_plugin = S.in_plugin
+  S.in_plugin = function() return true end
+  local allowed = {}
+  _norns.host_midi_ports = function() return "Ableton Push 2 1\nAbleton Push 2 2\nMinilab\nmio" end -- (mio is open already: add(2, "mio") above)
+  _norns.host_midi_allow = function(t) allowed[#allowed + 1] = t end
+  fresh()
+  S.host_allowed = nil
+  mm.load()
+  eq(allowed[#allowed], "", "at load: no port is named, none is opened (the list is empty)")
+  page.mode = "rows"; page.pos = find_row(page.rows(), "DEVICE")
+  local labels = {}
+  for _, c in ipairs(page.device_choices(true)) do labels[#labels + 1] = c.label end
+  local txt = table.concat(labels, "|")
+  check(txt:find("ABLETON PUSH 2 2 (CLOSED)", 1, true) and txt:find("MINILAB (CLOSED)", 1, true), "the closed ports are listed: " .. txt)
+  check(not txt:find("MIO (CLOSED)", 1, true), "a port that is open is not listed twice")
+  eq(labels[1], "ANY OPEN", "ANY says what it covers in the plug-in")
+  S.set_global("dev", "Ableton Push 2 2")
+  eq(allowed[#allowed], "Ableton Push 2 2", "choosing a port names it to the companion")
+  S.set("e1", "dev", "=Minilab"); S.set("k1", "dev", "Verdandi host"); S.set("k2", "dev", "*")
+  eq(allowed[#allowed], "Ableton Push 2 2\nMinilab", "a control's port too ('=' off), the host device, ANY and * name none")
+  local n = #allowed
+  S.set("e2", "ch", 3)
+  eq(#allowed, n, "a change that names no other port does not call the companion again")
+  S.set_global("dev", "ANY"); S.set("e1", "dev", "ANY")
+  eq(allowed[#allowed], "", "no port named again: the companion closes them")
+  S.in_plugin = function() return false end
+  _norns.host_midi_allow = function() error("the standalone never calls this") end
+  S.host_allowed = nil
+  S.set_global("dev", "mio")
+  eq(S.state.global.dev, "mio", "the standalone: nothing is called")
+  S.in_plugin = real_in_plugin
+  _norns.host_midi_ports, _norns.host_midi_allow = nil, nil
+end
+
 -- ---- the right order of the system list
 local getenv = os.getenv
 os.getenv = function(k) if k == "NORNS_PLATFORM" then return "linux" end return getenv(k) end

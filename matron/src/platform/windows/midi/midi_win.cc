@@ -99,23 +99,23 @@ static void poke_all(void) {
 }
 
 #ifdef VERDANDI_COMPANION
-// plugin stage P1: norns-companion opens no MIDI hardware. The only device is "Verdandi host": the notes and controllers of the DAW's track, which the pump hands over (device_midi_win.inc).
-static int none_list(int, char[][64], int) { return 0; }
-static void *none_open_in(int, vmidi_rx_fn, void *, char *err, size_t errn, int *busy) { snprintf(err, errn, "no MIDI hardware in the plug-in companion"); *busy = 0; return NULL; }
-static void none_close(void *) {}
-static void *none_open_out(int, char *err, size_t errn, int *busy) { snprintf(err, errn, "no MIDI hardware in the plug-in companion"); *busy = 0; return NULL; }
-static int none_send(void *, const uint8_t *, size_t) { return -1; }
-static double none_now(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec * 1e6 + ts.tv_nsec / 1e3; }
-static const vmidi_backend COMPANION_BACKEND = {"plug-in companion", none_list, none_open_in, none_close, none_open_out, none_send, none_close, none_now};
+// P2k: the companion lists the system's MIDI ports but opens none of them until a mapping names it (lua/core/midimap_settings.lua: _norns.host_midi_allow); the device 'Verdandi host' carries the host's notes and
+// controllers as before (device_midi_win.inc). The standalone's backend (WinMM) is the same code.
+extern "C" void vmidi_win_host_allow(const char *names) {
+    vmidi_monitor_set_allow(names ? names : "");
+    vmidi_monitor_poke();
+}
+extern "C" int vmidi_win_host_ports(char *buf, size_t n) { return vmidi_monitor_all_ports(buf, n); }
 #endif
 
 void vmidi_win_monitor_init(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
         static vmidi_sink csink = {sink_add, sink_remove, sink_listed};
-        vmidi_monitor_init(&COMPANION_BACKEND, &csink, NULL);
+        vmidi_monitor_init(&vmidi_winmm_backend, &csink, NULL);
+        vmidi_monitor_set_allow(""); // nothing is opened until a mapping names a port
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
-        fprintf(stderr, "midi: plug-in companion: no MIDI hardware is opened; the device 'Verdandi host' carries the host's notes and controllers\n");
+        fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");
         return;
     }
 #endif

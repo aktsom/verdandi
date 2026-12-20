@@ -51,6 +51,11 @@ jobs:
           # fix round P2a-fix: the CLOCK page's question "do ticks come in?" for the port of the device "Verdandi host" (a port without a backend clock)
           g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"
           "$RUNNER_TEMP/midi_push_clockin_test"
+          # P2k: the plug-in reads real MIDI ports directly: only the named ports open; a slow nudge (single messages 200 ms apart) arrives once each, bursts in order
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_direct_port_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_direct_port_test"
+          "$RUNNER_TEMP/midi_direct_port_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src linux/tests/midi_allow_test.cpp matron/src/platform/windows/midi/midi_monitor.cc -o "$RUNNER_TEMP/midi_allow_test"
+          "$RUNNER_TEMP/midi_allow_test"
           lua5.3 plugin/tests/companion_log_test.lua
           # P2b: the device manager against FAKE serial devices (claim, release, conflict between two instances, a port held by another program, unplug and reclaim, the thread) and its Lua side
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src plugin/tests/comp_real_test.cc matron/src/platform/windows/companion/comp_real.cc -x c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/comp_real_test"

@@ -68,7 +68,7 @@ std::string busName(int aux) {
 
 CompanionProcessor::CompanionProcessor() {
     if (const char *e = std::getenv("VERDANDI_PUSH_TRACE")) traceCtl_ = e[0] && e[0] != '0';
-    if (const char *e = std::getenv("VERDANDI_CC_RESET")) resetCtl_ = !(e[0] == '0');
+    if (const char *e = std::getenv("VERDANDI_CC_RESET")) resetCtl_ = (e[0] == '1');
     setControllerClass(kControllerUID);
     info_ = std::make_shared<SharedInfo>();
     for (int i = 0; i < kMaxChannels; i++) {
@@ -572,7 +572,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                 }
                 // P2j (the owner's slow Push turns): a host that hands a MIDI controller to a plug-in as a parameter change may only tell it when the value CHANGED. A relative encoder sends the same value (1) for every click of
                 // a slow turn, so the 2nd, 3rd, ... click would never arrive. After the points are read the hidden parameter is put back to 0 through the output parameter changes, so that the host's own copy of it is 0 again and the
-                // next 1 is a change. (An experiment: whether it works depends on the host; the trace shows what it did. VERDANDI_CC_RESET=0 switches it off.)
+                // next 1 is a change. (An experiment: whether it works depends on the host; the trace shows what it did. Off by default since P2k: it had no effect in Live. VERDANDI_CC_RESET=1 switches it on.)
                 if (resetCtl_ && data.outputParameterChanges && ctrl < 128) {
                     int32 lastOff = 0;
                     ParamValue lastV = 0;

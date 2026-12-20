@@ -325,6 +325,8 @@ midi_m4_ok() {
     "$T/midi_port_test" || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/midi_monitor_test.cpp $MD/midi_monitor.cc -lpthread -o "$T/midi_monitor_test" || return 1
     "$T/midi_monitor_test" 2> /dev/null || return 1
+    g++ -std=c++17 -Wall -I matron/src linux/tests/midi_allow_test.cpp $MD/midi_monitor.cc -lpthread -o "$T/midi_allow_test" || return 1
+    "$T/midi_allow_test" 2> /dev/null || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/osc_midi_test.cpp $MD/osc_in.cc $MD/midi_port.cc -lpthread -o "$T/osc_midi_test" || return 1
     "$T/osc_midi_test" || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/midi_measure_test.cpp $MD/midi_measure.cc $MD/midi_port.cc -lpthread -o "$T/midi_measure_test" || return 1

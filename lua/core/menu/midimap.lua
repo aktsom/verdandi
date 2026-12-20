@@ -101,6 +101,18 @@ function m.device_choices(for_global)
   for _, d in pairs(midi.devices or {}) do
     if d.name and not seen[d.name] then seen[d.name] = true; names[#names + 1] = d.name end
   end
+  -- P2k (the plug-in): the MIDI ports of the system that the companion has not opened yet are in the list too ("CLOSED"): choosing one opens it (the ports a mapping names are the ones that are opened)
+  local closed = {}
+  if S.in_plugin() and _norns ~= nil and _norns.host_midi_ports ~= nil then
+    local ok, text = pcall(_norns.host_midi_ports)
+    if ok and type(text) == "string" then
+      for line in text:gmatch("[^\n]+") do
+        local have = false
+        for _, n in ipairs(names) do if V.norm_name(n) == V.norm_name(line) then have = true end end
+        if not have then closed[#closed + 1] = line end
+      end
+    end
+  end
   local bases = {}
   for _, n in ipairs(names) do
     local base = n:match("^(.-) %d+$")
@@ -108,15 +120,16 @@ function m.device_choices(for_global)
   end
   local list = {}
   for _, n in ipairs(names) do list[#list + 1] = {value = n, label = n:upper()} end
+  for _, n in ipairs(closed) do list[#list + 1] = {value = n, label = n:upper() .. " (CLOSED)"} end
   for base, count in pairs(bases) do
     if count >= 2 and not seen[base] then list[#list + 1] = {value = base, label = base:upper() .. " (ALL PORTS)"} end
   end
   table.sort(list, function(a, b) return a.value:lower() < b.value:lower() end)
-  table.insert(list, 1, {value = "ANY", label = "ANY"})
+  table.insert(list, 1, {value = "ANY", label = S.in_plugin() and "ANY OPEN" or "ANY"}) -- (the plug-in: every device that is open, 'Verdandi host' and the ports a mapping has named)
   -- M32: in the view of a control or an action the first choice is GLOBAL (stored as ANY: follow the top DEVICE row) and the second is ANY (stored as *: any device even when the top row names one)
   if not for_global then
     list[1] = {value = "ANY", label = "GLOBAL"}
-    table.insert(list, 2, {value = "*", label = "ANY"})
+    table.insert(list, 2, {value = "*", label = S.in_plugin() and "ANY OPEN" or "ANY"})
   end
   local c
   if for_global then c = S.state.global

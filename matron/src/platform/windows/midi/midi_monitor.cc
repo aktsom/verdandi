@@ -26,6 +26,11 @@ static std::map<std::string, std::string> EXTRA;        // key -> name
 static std::map<std::string, std::string> NOTES;        // key -> "name: text"
 static std::map<std::string, bool> IGNORE_TOLD;
 static std::vector<std::string> VIRT;
+static bool ALLOW_ON;                                    // P2k: only the ports named in ALLOW are opened (the companion)
+static std::vector<std::string> ALLOW;                   // normalised names
+static std::vector<std::string> ALLPORTS;                // every input port of the system, in the names norns shows
+static std::map<std::string, std::string> PORTSIG;     // key -> the ports that were opened for it (a change means: take the device out and add it again)
+static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
 
 static double mono(void) {
     struct timespec ts;
@@ -46,6 +51,49 @@ void vmidi_monitor_set_extra(const char *key, const char *name) {
     pthread_mutex_unlock(&LK);
 }
 
+
+static std::string norm(const std::string &s) {
+    std::string t = vmidi::trim(s), o;
+    bool sp = false;
+    for (char c : t) {
+        if (isspace((unsigned char)c)) { sp = true; continue; }
+        if (sp && !o.empty()) o += ' ';
+        sp = false;
+        o += (char)tolower((unsigned char)c);
+    }
+    return o;
+}
+
+static std::string port_label(const vmidi::Device &d, int k) { return d.nports > 1 ? d.name + " " + std::to_string(k + 1) : d.name; }
+
+void vmidi_monitor_set_allow(const char *names) {
+    pthread_mutex_lock(&LK);
+    ALLOW_ON = names != NULL;
+    ALLOW.clear();
+    if (names) {
+        std::string all = names;
+        size_t pos = 0;
+        while (pos <= all.size()) {
+            size_t e = all.find('\n', pos);
+            if (e == std::string::npos) e = all.size();
+            std::string one = norm(all.substr(pos, e - pos));
+            if (!one.empty()) ALLOW.push_back(one);
+            pos = e + 1;
+        }
+    }
+    pthread_mutex_unlock(&LK);
+}
+
+int vmidi_monitor_all_ports(char *buf, size_t n) {
+    std::string s;
+    pthread_mutex_lock(&LK);
+    for (size_t i = 0; i < ALLPORTS.size(); i++) s += (i ? "\n" : "") + ALLPORTS[i];
+    int c = (int)ALLPORTS.size();
+    pthread_mutex_unlock(&LK);
+    snprintf(buf, n, "%s", s.c_str());
+    return c;
+}
+
 int vmidi_monitor_scan(void) {
     if (!BE) return 0;
     static char ins[64][64], outs[64][64];
@@ -57,7 +105,36 @@ int vmidi_monitor_scan(void) {
     std::vector<vmidi::Device> scan;
     std::map<std::string, std::string> raw;
     std::vector<std::string> virt;
-    for (auto &d : all) {
+    {   // P2k: every input port of the system (opened or not) in the names norns shows; and, when it changes, one log line with the names and numbers the system gave (the Push's two ports are named by Windows, and the numbers depend on what is open)
+        std::vector<std::string> ap;
+        for (auto &d : all) for (int k = 0; k < d.nports; k++) if (d.in_idx[k] >= 0) ap.push_back(port_label(d, k));
+        std::string logline;
+        for (int i = 0; i < ni; i++) logline += (i ? ", " : "") + std::string("in") + std::to_string(i) + "='" + ins[i] + "'";
+        pthread_mutex_lock(&LK);
+        ALLPORTS = ap;
+        bool changed = logline != PORTS_LOGGED;
+        PORTS_LOGGED = logline;
+        bool log_it = ALLOW_ON;
+        pthread_mutex_unlock(&LK);
+        if (changed && log_it) fprintf(stderr, "midi: the system's input ports (WinMM index, name as Windows gives it): %s\n", logline.empty() ? "none" : logline.c_str());
+    }
+    pthread_mutex_lock(&LK);
+    bool allow_on = ALLOW_ON;
+    std::vector<std::string> allow = ALLOW;
+    pthread_mutex_unlock(&LK);
+    for (auto &dd : all) {
+        vmidi::Device &d = dd;
+        if (allow_on) {
+            // only the ports that are named: the others stay closed (index -1: the device layer does not open them and does not count them)
+            bool any = false;
+            bool whole = std::find(allow.begin(), allow.end(), norm(d.name)) != allow.end();
+            for (int k = 0; k < d.nports; k++) {
+                bool ok = whole || std::find(allow.begin(), allow.end(), norm(port_label(d, k))) != allow.end();
+                if (!ok) { d.in_idx[k] = -1; d.out_idx[k] = -1; }
+                else if (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) any = true;
+            }
+            if (!any) continue;
+        }
         std::vector<std::string> names;
         for (int k = 0; k < d.nports; k++) {
             if (d.in_idx[k] >= 0) names.push_back(vi[d.in_idx[k]]);
@@ -83,6 +160,19 @@ int vmidi_monitor_scan(void) {
     SCAN = scan;
     RAWNAMES = raw;
     VIRT = virt;
+    std::vector<std::string> resync;
+    if (allow_on) {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports
+        for (auto &d : scan) {
+            std::string sig;
+            for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';
+            auto f = PORTSIG.find(d.key);
+            if (f != PORTSIG.end() && f->second != sig && std::find(LISTED.begin(), LISTED.end(), d.key) != LISTED.end()) {
+                LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
+                resync.push_back(d.key);
+            }
+            PORTSIG[d.key] = sig;
+        }
+    }
     for (auto &kv : EXTRA) {
         vmidi::Device d;
         d.key = kv.first;
@@ -107,6 +197,12 @@ int vmidi_monitor_scan(void) {
         }
     }
     pthread_mutex_unlock(&LK);
+    for (auto &k : resync) {
+        fprintf(stderr, "midi: %s: the ports that are opened changed: taken out and added again\n", k.c_str());
+        LAST_TRY.erase(k);
+        if (SINK.remove) SINK.remove(k.c_str());
+        changes++;
+    }
     for (auto &k : to_remove) {
         fprintf(stderr, "midi: removed %s: it is gone\n", k.c_str());
         vmidi_note_clear(k.c_str());
@@ -123,7 +219,14 @@ int vmidi_monitor_scan(void) {
         // a device whose ports are not all in the list (one was held by another program, one did not answer): tried again
         int want = 1;
         std::string name;
-        for (auto &d : scan) if (d.key == k) { want = d.nports; name = d.name; }
+        for (auto &d : scan) if (d.key == k) {
+            want = d.nports;
+            name = d.name;
+            if (allow_on) { // the ports that are not opened are not wanted
+                want = 0;
+                for (int q = 0; q < d.nports; q++) if (d.in_idx[q] >= 0 || d.out_idx[q] >= 0) want++;
+            }
+        }
         if (SINK.ports_listed && SINK.ports_listed(k.c_str()) < want && SINK.add) {
             SINK.add(k.c_str(), name.c_str());
         }

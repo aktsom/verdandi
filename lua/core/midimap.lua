@@ -130,6 +130,7 @@ function M.load()
   M.cancel_quiet()
   release_arc_key(false) -- a mapped press that is held or latched is let go before the states are made new
   S.load()
+  S.host_ports_sync() -- (P2k, the plug-in) the ports the mapping names are opened
   rt = {}
   M.guess = {}
   seen_version = S.version
