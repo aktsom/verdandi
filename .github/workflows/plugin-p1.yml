@@ -66,6 +66,7 @@ jobs:
           NORNS_PLATFORM=windows VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           # P2i: the Windows standalone's PUSH 2 picks the Push's (ALL PORTS) entry (never "Ableton Push 2 2"), ANY if there is no Push 2
           NORNS_PLATFORM=windows lua5.3 linux/tests/midimap_push2_p2g_test.lua
+          NORNS_PLATFORM=windows lua5.3 linux/tests/push_slow_turn_test.lua
           NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
           for t in midimap_settings_test midimap_page_test midimap_global_test arc_key_test arc_touch_test midimap_sens_test midimap_layer_test; do for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/$t.lua; done; done

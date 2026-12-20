@@ -137,6 +137,8 @@ std::string describe(const LogRecord &r) {
         }
         }
     }
+    case LT_CTLTRACE:
+        return fmt("push-trace (plug-in): controller %u value %d of 127 (point %u of %u in this block's queue, sample offset %lld, plug-in block %.0f)", (unsigned)r.c, (int)(r.v[0] * 127 + 0.5), (unsigned)r.b + 1u, (unsigned)r.a, (long long)r.i, r.v[1]);
     case LT_OFFLINE:
         if (r.a == 2) return "OFFLINE (Freeze or bounce): Verdandi is real-time only, so the output is silent. Record the output to an audio track, then freeze that.";
         if (r.a == 4) return fmt("the offline pass is over: back in real-time, Verdandi plays again (%.0f MIDI events during the pass were not played)", r.v[0]);

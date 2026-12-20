@@ -38,6 +38,7 @@ struct SharedInfo {
     std::atomic<uint32_t> saveCount{0};
     std::atomic<uint64_t> midi[kMidiKeep];
     std::atomic<uint32_t> midiCount{0};
+    std::atomic<uint32_t> midiCtrlReset{0}; // P2j: controller parameters put back to 0 after they were read (output parameter changes)
     std::atomic<uint32_t> midiCtrlSeen{0}; // number of controller messages
     // ---- the companion (P1): written by the supervisor thread and the audio thread, read by the window
     std::atomic<int32_t> linkState{0};        // LinkState

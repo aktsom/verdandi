@@ -66,6 +66,8 @@ std::string busName(int aux) {
 } // namespace
 
 CompanionProcessor::CompanionProcessor() {
+    if (const char *e = std::getenv("VERDANDI_PUSH_TRACE")) traceCtl_ = e[0] && e[0] != '0';
+    if (const char *e = std::getenv("VERDANDI_CC_RESET")) resetCtl_ = !(e[0] == '0');
     setControllerClass(kControllerUID);
     info_ = std::make_shared<SharedInfo>();
     for (int i = 0; i < kMaxChannels; i++) {
@@ -556,7 +558,31 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     r.c = ctrl;
                     r.d = d2;
                     r.i = off;
+                    if (traceCtl_) {
+                        // P2j trace: the plug-in's own line for every controller point: which block of the plug-in, the point's number in the queue and how many points the host gave in that queue, the value as the host gave it (0..1)
+                        r.type = LT_CTLTRACE;
+                        r.b = (uint8_t)p;
+                        r.a = (uint8_t)(pts > 255 ? 255 : pts);
+                        r.v[0] = v;
+                        r.v[1] = (double)blockNo_;
+                        push(r);
+                    } else
                     if (seenCtl <= 32 || seenCtl % 64 == 0) push(r); // controller streams are counted; the log gets the first ones and every 64th, and a summary every 10 s
+                }
+                // P2j (the owner's slow Push turns): a host that hands a MIDI controller to a plug-in as a parameter change may only tell it when the value CHANGED. A relative encoder sends the same value (1) for every click of
+                // a slow turn, so the 2nd, 3rd, ... click would never arrive. After the points are read the hidden parameter is put back to 0 through the output parameter changes, so that the host's own copy of it is 0 again and the
+                // next 1 is a change. (An experiment: whether it works depends on the host; the trace shows what it did. VERDANDI_CC_RESET=0 switches it off.)
+                if (resetCtl_ && data.outputParameterChanges && ctrl < 128) {
+                    int32 lastOff = 0;
+                    ParamValue lastV = 0;
+                    if (queue->getPoint(pts - 1, lastOff, lastV) == kResultTrue && lastV > 0.0) {
+                        int32 qi = 0;
+                        if (IParamValueQueue *oq = data.outputParameterChanges->addParameterData(id, qi)) {
+                            int32 pi = 0;
+                            oq->addPoint(lastOff, 0.0, pi);
+                            I.midiCtrlReset.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    }
                 }
                 continue;
             }

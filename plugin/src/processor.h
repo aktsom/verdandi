@@ -70,6 +70,8 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     uint64_t blockNo_ = 0;
     cipc_midi mbuf_[256];
     uint32_t nMidi_ = 0;
+    bool traceCtl_ = false;  // P2j: VERDANDI_PUSH_TRACE=1 in the host's environment: every controller point the host gives is logged (block, point number, value, offset)
+    bool resetCtl_ = true;   // P2j: after a controller point is read, its hidden parameter is put back to 0 (VERDANDI_CC_RESET=0 switches it off), see process()
     int32_t setupMaxBlock_ = 512;
     int32_t procMode_ = 0; // the host's process mode from the last setupProcessing (0 real-time, 1 prefetch, 2 offline)
     int fastWindows_ = 0;  // consecutive half seconds in which the host ran faster than real-time (a render that says it is real-time)

@@ -197,6 +197,14 @@ typedef struct {
 } vcomp_pace;
 static vcomp_pace PACE;
 static double pace_fixed_us = -1;
+static int push_trace = -1; /* P2j: VERDANDI_PUSH_TRACE=1: one line per host controller message (norns.log, capped like the other logs) */
+static int trace_on(void) {
+    if (push_trace < 0) {
+        const char *e = getenv("VERDANDI_PUSH_TRACE");
+        push_trace = (e && e[0] && e[0] != '0') ? 1 : 0;
+    }
+    return push_trace;
+}
 static double pace_delay_us; /* of the event being handed over: read by the callback through vcomp_midi_event_delay_us() */
 double vcomp_midi_event_delay_us(void) { return pace_delay_us; }
 
@@ -310,6 +318,16 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
             double now_us = (double)cipc_now_us();
             pace_delay_us = pace_event(&PACE, ev[i].offset, c_rate, pace_us, now_us);
             pm_gap(b[1], now_us, now_us + pace_delay_us);
+            if (trace_on()) {
+                static double t_first = -1, t_last[128];
+                if (t_first < 0) t_first = now_us;
+                unsigned cc = b[1] & 0x7f;
+                fprintf(stderr, "companion: push-trace: t=%.3f ms block %llu cc %u value %u (raw %u) offset %u timeline %.3f ms delay %.0f us gap to the last cc %u %.1f ms; %s\n",
+                        (now_us - t_first) / 1000.0, (unsigned long long)d->block_no, cc, (unsigned)b[2], (unsigned)ev[i].d2, (unsigned)ev[i].offset,
+                        ((double)PACE.cum + (double)ev[i].offset) * 1000.0 / (double)c_rate, pace_delay_us, cc, t_last[cc] > 0 ? (now_us - t_last[cc]) / 1000.0 : -1.0,
+                        mf ? (pace_delay_us > 0 ? "held for its time" : "handed over at once") : "NO DEVICE: lost");
+                t_last[cc] = now_us;
+            }
         }
         if (mf) {
             mf(b, len, midi_user);

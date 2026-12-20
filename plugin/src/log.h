@@ -18,7 +18,8 @@ enum LogType : uint8_t {
     LT_MIDI,         // a: kind, b: channel, c: data1, d: data2 (0..16383 or velocity*16383), i: sampleOffset
     LT_OFFLINE,      // a: reason (0 processMode, 1 speed), v0: speed
     LT_PARAM,        // a: id low, i: value as double in v0
-    LT_OVERLOAD      // not used in P0
+    LT_OVERLOAD,     // not used in P0
+    LT_CTLTRACE      // P2j: v[0] value (0..1), v[1] block number, c: controller, b: point number, a: points in the queue, i: sample offset
 };
 
 struct LogRecord {

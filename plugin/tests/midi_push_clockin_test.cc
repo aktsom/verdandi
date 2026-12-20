@@ -76,6 +76,41 @@ int main() {
         vmidi_port_close(q);
         vmidi_port_unref(q);
     }
+    // P2j: lone messages (a slow turn) 200 ms apart are each released once, none is lost or held for the next one; and a burst comes out as many as went in, in order
+    {
+        vmidi_port *q = vmidi_port_new_push(&hooks, &enabled);
+        uint8_t buf[64];
+        int got = 0, late = 0;
+        for (int i = 0; i < 5; i++) {
+            const uint8_t m[3] = {0xb0, 71, (uint8_t)(i + 1)};
+            struct timespec t0, t1;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            vmidi_port_push_in(q, m, 3, 3000.0 + 200.0); // a lone controller with the pump's delay
+            long k = vmidi_port_read(q, buf, sizeof buf);
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            double ms = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+            if (k == 3 && buf[0] == 0xb0 && buf[2] == (uint8_t)(i + 1)) got++;
+            if (ms > 30.0) late++;
+            nap(200);
+        }
+        CHECK(got == 5, "five lone controller messages 200 ms apart: all five come out, each with its own value (%d)", got);
+        CHECK(late == 0, "none of them is held for a successor (%d held longer than 30 ms)", late);
+        for (int i = 0; i < 40; i++) {
+            const uint8_t m[3] = {0xb0, 71, (uint8_t)(1 + i % 100)};
+            vmidi_port_push_in(q, m, 3, 3000.0 + i * 100.0);
+        }
+        int n = 0, ordered = 1;
+        long total = 0;
+        while (total < 120) {
+            long k = vmidi_port_read(q, buf, sizeof buf);
+            if (k <= 0) break;
+            for (long j = 0; j + 2 < k; j += 3, n++) if (buf[j + 2] != (uint8_t)(1 + n % 100)) ordered = 0;
+            total += k;
+        }
+        CHECK(n == 40 && ordered, "a burst of 40 with growing delays: 40 come out, in order (%d)", n);
+        vmidi_port_close(q);
+        vmidi_port_unref(q);
+    }
     printf("midi_push_clockin_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

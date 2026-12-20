@@ -38,7 +38,7 @@ struct vmidi_port {
     unsigned long long dropped, bytes;
 
     /* P2i: messages that wait for their time (vmidi_port_push_in): a small FIFO, due times in wall_now_us(), never decreasing */
-    struct { double due; uint8_t n, b[3]; } pend[PEND];
+    struct { double due, queued, planned; uint8_t n, b[3]; } pend[PEND];
     size_t pend_head, pend_count;
 };
 
@@ -125,6 +125,14 @@ void vmidi_port_push(vmidi_port *p, const uint8_t *d, size_t n) {
 
 /* P2i: bytes that belong to a later moment (the plug-in's host controllers, spread the way the host's block timeline spreads them). They go into the ring when their time has come, by the reader. A message of
  * 1 to 3 bytes; anything else, no delay, or a full queue = at once (nothing is ever lost or reordered by this: the queue is a FIFO and the reader only takes from its head) */
+static int port_trace(void) {
+    static int t = -1;
+    if (t < 0) {
+        const char *e = getenv("VERDANDI_PUSH_TRACE");
+        t = (e && e[0] && e[0] != '0') ? 1 : 0;
+    }
+    return t;
+}
 void vmidi_port_push_in(vmidi_port *p, const uint8_t *d, size_t n, double delay_us) {
     if (delay_us <= 0 || n == 0 || n > 3) {
         vmidi_port_push(p, d, n);
@@ -137,7 +145,9 @@ void vmidi_port_push_in(vmidi_port *p, const uint8_t *d, size_t n, double delay_
         return;
     }
     size_t at = (p->pend_head + p->pend_count) % PEND;
-    p->pend[at].due = wall_now_us() + delay_us;
+    p->pend[at].queued = wall_now_us();
+    p->pend[at].planned = delay_us;
+    p->pend[at].due = p->pend[at].queued + delay_us;
     p->pend[at].n = (uint8_t)n;
     memcpy(p->pend[at].b, d, n);
     p->pend_count++;
@@ -151,6 +161,10 @@ static double release_due(vmidi_port *p) {
     while (p->pend_count > 0) {
         double due = p->pend[p->pend_head].due;
         if (due > now) return due - now;
+        if (port_trace()) {
+            fprintf(stderr, "companion: push-trace: delivered to norns: %02x %u %u after %.0f us (planned %.0f us)%s\n", p->pend[p->pend_head].b[0], p->pend[p->pend_head].n > 1 ? p->pend[p->pend_head].b[1] : 0,
+                    p->pend[p->pend_head].n > 2 ? p->pend[p->pend_head].b[2] : 0, now - p->pend[p->pend_head].queued, p->pend[p->pend_head].planned, p->count + p->pend[p->pend_head].n > RING ? "; RING FULL: DROPPED" : "");
+        }
         for (size_t i = 0; i < p->pend[p->pend_head].n; i++) {
             if (p->count >= RING) {
                 p->dropped++;
