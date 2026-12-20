@@ -148,3 +148,9 @@ THE STANDALONE WITH PUSH 2 (Verdandi-Standalone-P2g-<commit>.zip, same release)
 CTRL+S AND THE X OF THE NORNS WINDOW (build of P2h)
   Ctrl+S in the norns window does not reach Live: a box says "NOT SAVED. CLICK IN LIVE, THEN PRESS CTRL+S" for 5 seconds. While Ctrl is held the letter knob keys (Q W A S Z X) do nothing.
   The X of the norns window only HIDES it: Verdandi keeps running (audio, MIDI, grids). To bring the window back, open the small plug-in window (the device's own window in Live) and press "Show/hide norns". The same button hides it again.
+
+SLOW PUSH TURNS AND THE TRACE (build of P2j)
+  To see what reaches Verdandi from Live when you turn a Push encoder slowly, start Live with the environment variable VERDANDI_PUSH_TRACE=1 (set it in Windows, then start Live). The log gets lines "push-trace" for every controller message. Send them to the one who builds Verdandi. VERDANDI_CC_RESET=0 switches the experiment off that puts the hidden parameter back to 0 after each message. VERDANDI_HOST_CC_PACE_US=0 switches the pacing off.
+
+SYSTEM > CONTROLS, THE RIGHT-CLICK MENU, FULLSCREEN (build of P2j)
+  SYSTEM > CONTROLS replaces SYSTEM > MIDI MAP (the MIDI MAP folder is inside). The right-click menu of the norns window has Show dust folder and Show tape folder (and Show the page buttons). The FULLSCREEN button detaches the screen and goes fullscreen; press again to come back.

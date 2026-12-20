@@ -309,7 +309,7 @@ File-drop test build, messages for a missing script, mod or sample when a projec
 
 **Idea only (status window, not touched now).** One line in the status window with the size of the companion folders, so the owner can see where space goes.
 
-## J. The CONTROLS menu (design only, nothing built; the owner has not seen it yet). Redone for the owner's complete task text
+## J. The CONTROLS menu (DECIDED and built in P2j; see phase-p2j.md for what was built). The design as the owner decided it
 **Nothing is removed or renamed in the program before the owner has decided row by row.** The words in capitals are what the norns screen would show.
 
 ### J1. The screens (norns screen 128 x 64: five rows and one help line at the foot, as the MIDI MAP page has today)

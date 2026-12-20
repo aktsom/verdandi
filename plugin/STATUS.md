@@ -112,3 +112,12 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 2 built: the Windows standalone's PUSH 2 picks the Push's (ALL PORTS) entry, or ANY.
 - Task 3 (menu) and Task 4 (notes): design-next.md sections J and L, no build.
 - Not proved by CI: the feel on a real Push in Ableton, host timestamps from Live, the real Windows port naming.
+
+
+## P2j (local until the push)
+- Task 1 built: push-trace, controller reset experiment, slow-turn tests. Cause inferred, not proved in a real host.
+- Task 2 built: SYSTEM > CONTROLS, MIDI MAP folder, UI BUTTONS list, help lines, RESET PUSH 2 / DELETE PRESET, preset settings; status window scrolls.
+- Task 3 built: LEARN cancel by Esc and a click on the norns screen.
+- Task 4 built: two-row right-click menu (Windows and Linux), text scales with the window. Task 5 built: FULLSCREEN detaches and attaches again.
+- Task 6: notes in `docs/phase-p2j.md`.
+- Not proved by CI: a real Push in Live, real keyboard and mouse, the Windows UI. Details: `docs/phase-p2j.md`.
