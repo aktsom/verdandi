@@ -910,7 +910,7 @@ if os.getenv("NORNS_PLATFORM") ~= nil then
   if os.getenv("NORNS_PLATFORM") == "linux" or os.getenv("NORNS_PLATFORM") == "windows" then m["LOOK"] = require 'core/menu/look' end
   m["SCREEN"] = m["UI"]
   m["THEME"] = m["BOX"]
-  m["MIDIMAP"] = require 'core/menu/midimap' -- MIDI control of E1-E3 and K1-K3 (docs/port/midi-map-plan.md)
+  m["MIDIMAP"] = require(os.getenv("NORNS_PLATFORM") == "macos" and 'core/menu/midimap_legacy' or 'core/menu/midimap') -- (P2j: the Mac keeps the page as it was; Windows and Linux have SYSTEM > CONTROLS) MIDI control of E1-E3 and K1-K3 (docs/port/midi-map-plan.md)
   m["PICKER"] = require 'core/menu/picker' -- the colour picker, opened by K3 on a hex row (docs/port/colour-picker-plan.md)
   require 'core/clipboard' -- the window's answer to Ctrl+V (_norns.clipboard_text)
   m["CLEANUP"] = require 'core/menu/cleanup' -- docs/port/clean-layout.md

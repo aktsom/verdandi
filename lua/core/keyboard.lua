@@ -174,6 +174,14 @@ local function hardware(c, value)
     end
     return true
   end
+  -- (P2j) while a MIDI MAP learn waits, Esc on the computer keyboard cancels it (it is not a mappable control, unlike K2) and goes no further
+  if value == 1 and c == 'ESC' then
+    local mm = norns.midimap
+    if mm ~= nil and mm.learn ~= nil and mm.learn.state ~= "idle" then
+      mm.cancel()
+      return true
+    end
+  end
   if value ~= 1 or not keyboard.hardware_keys then return false end
   if te_kbd_cb.code or te_kbd_cb.char then return false end
   if not _menu.mode and script_wants_keyboard() then return false end

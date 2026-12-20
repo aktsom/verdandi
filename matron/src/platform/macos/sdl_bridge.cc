@@ -5359,6 +5359,8 @@ static void handle_button(const SDL_MouseButtonEvent *b) {
                 call_lua("midimap_pick", {"k", std::to_string(c - SKIN_K1 + 1)});
             } else if (c >= SKIN_E1 && c <= SKIN_E3) {
                 call_lua("midimap_pick", {"e", std::to_string(c - SKIN_E1 + 1)});
+            } else if (skin_oled_pixel(&geom, px, py, &ox, &oy)) {
+                call_lua("midimap_pick", {"c", "0"}); // P2j: a click on the norns screen cancels the learn (K2 is a control that can be mapped, a click on it picks it)
             } else {
                 call_lua("midimap_pick", {"x", "0"});
             }

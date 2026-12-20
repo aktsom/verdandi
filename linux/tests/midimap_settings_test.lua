@@ -178,7 +178,7 @@ check(ptext ~= nil and ptext:find("^verdandi%-midimap%-preset=1\n"), "the preset
 check(ptext:find("name=My Push", 1, true) and ptext:find("e1.num=20", 1, true), "the preset file has the name and the mapping")
 check(not ptext:find("%.dev="), "a preset file has no device line")
 check(not ptext:find("%.ch="), "a preset file has no channel line")
-check(not ptext:find("on_clash", 1, true), "a preset file has no clash rule")
+check(ptext:find("on_clash=", 1, true) and ptext:find("arc_keys=", 1, true) and ptext:find("arc_keys_accel=", 1, true) and ptext:find("arc_drag=", 1, true) and ptext:find("arc_trail=", 1, true), "a preset file has the five CONTROLS settings (P2j)")
 eq(S.state.preset, "My Push", "the saved preset is in use")
 local found = S.preset_by_name("My Push"); check(found and not found.builtin, "it is in the list as one of his own")
 -- exists
@@ -368,8 +368,8 @@ check(text:find("act.mix.type=note", 1, true) and text:find("act.mix.num=36", 1,
 check(text:find("act.tape.type=note", 1, true) and text:find("act.pin.dev=mio", 1, true), "and a device")
 logs = {}
 again = S.load()
-eq(again.actions_on, false, "round trip: the switch"); eq(again.actions.mix.num, 36, "round trip: note"); eq(again.actions.mute.mode, "relob", "round trip: step"); eq(again.actions.pin.dev, "mio", "round trip: device")
-eq(again.actions.mix.ch, 5, "round trip: channel"); eq(#logs, 0, "a good file logs nothing")
+eq(again.actions_on, true, "round trip: the switch is always on after a load (P2j: UI buttons always active)"); eq(again.actions.mix.num, 36, "round trip: note"); eq(again.actions.mute.mode, "relob", "round trip: step"); eq(again.actions.pin.dev, "mio", "round trip: device")
+eq(again.actions.mix.ch, 5, "round trip: channel"); eq(#logs, 1, "a file with actions=0 logs one line (it is ignored, P2j)")
 -- damaged values fall back with a log line
 st = load_text("verdandi-midimap=1\nactions=maybe\nact.mix.type=note\nact.mix.num=300\nact.tape.type=step\nact.tape.num=5\nact.tape.mode=zigzag\nact.tape.dir=sideways\nact.home.type=ccbutton\nact.home.num=9\nact.home.threshold=500\nact.params.type=bogus\nact.params.num=3\nact.input.type=note\n")
 eq(st.actions_on, true, "a damaged switch is on"); check(logged("actions=maybe"), "and logged")

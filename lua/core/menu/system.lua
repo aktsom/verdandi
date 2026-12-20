@@ -15,7 +15,7 @@ end
 -- LOOK (M53 C2, Linux desktop and Windows): SCREEN and THEME are two sections of one page (core/menu/look.lua); the Mac keeps the two pages
 local platform = os.getenv("NORNS_PLATFORM")
 if platform == "linux" or platform == "windows" then
-  m.list = {"DEVICES > ", "AUDIO >", "MODS >", "LOOK >", "MIDI MAP >", "CLEAN UP >", "RESET", "RESTART"}
+  m.list = {"DEVICES > ", "AUDIO >", "MODS >", "LOOK >", "CONTROLS >", "CLEAN UP >", "RESET", "RESTART"}
   m.pages = {"DEVICES", "AUDIO", "MODS", "LOOK", "MIDIMAP", "CLEANUP", "RESET", "RESTART"}
 end
 

@@ -333,14 +333,32 @@ end
 -- a built-in preset from text in the format of a preset file (without the header and the name): the same fields, read through the same checks as a preset file (finish_ctl, finish_action), no device and no channel.
 -- the numbers are on the CURRENT sensitivity scale (sens_scale=2): nothing is converted here, so a built-in is never converted a second time. an action that does not exist on this platform (pin is "keys" on the Mac)
 -- is skipped without a word. a preset made like this carries the arc encoders and the actions as well
+--- P2j: the settings a preset carries besides its mappings (ARC KEYS, ARC KEYS ACCEL, ARC DRAG, ARC ENC TRAIL LENGTH, ON CLASH): one preset is one complete setup. A line with a value that is not valid is ignored; a preset that has
+--- none of them (every older one) leaves the current settings alone. Returns true if the key is one of these (whatever the value).
+local PRESET_SETTING_KEYS = {on_clash = true, arc_keys = true, arc_keys_accel = true, arc_drag = true, arc_trail = true}
+local function read_setting(t, k, v)
+  if not PRESET_SETTING_KEYS[k] then return false end
+  v = v:match("^%s*(.-)%s*$")
+  if k == "on_clash" then if in_list(M.CLASH, v) then t[k] = v end
+  elseif k == "arc_keys" or k == "arc_keys_accel" then if v == "1" or v == "0" then t[k] = (v == "1") end
+  elseif k == "arc_drag" then if v == "updown" or v == "circle" then t[k] = v end
+  elseif k == "arc_trail" then
+    local n = clean_trail(v)
+    if n ~= nil then t[k] = n end
+  end
+  return true
+end
+
 local function builtin_from_text(name, label, text)
   local p = {name = name, label = label, builtin = true, unverified = false, ctl = {}, arcs = {}, actions = {}}
   local fields, afields = {}, {}
-  for k, v in text:gmatch("([%w%.]+)=(%S+)") do
+  for k, v in text:gmatch("([%w_%.]+)=(%S+)") do
     local id, field = k:match("^([eka]%d)%.(%w+)$")
     if id == nil then id, field = k:match("^(ak)%.(%w+)$") end
     local aid, afield = k:match("^act%.(%l+)%.(%l+)$")
-    if id then
+    p.settings = p.settings or {}
+    if read_setting(p.settings, k, v) then -- (P2j) a setting of the preset
+    elseif id then
       fields[id] = fields[id] or {}
       fields[id][field] = v
     elseif aid and in_list(M.ACTION_IDS, aid) then
@@ -425,6 +443,7 @@ act.mute.type=step act.mute.num=27 act.mute.mode=rel2c act.mute.dir=down
 act.detach.type=step act.detach.num=26 act.detach.mode=rel2c act.detach.dir=down
 act.fullscreen.type=none
 act.screenshot.type=none
+on_clash=params arc_keys=1 arc_keys_accel=0 arc_drag=updown arc_trail=42
 ]]
 local PUSH2 = (WINDOWS or LINUX) and PUSH2_NEW or PUSH2_OLD
 M.push2_own_allowed = (WINDOWS or LINUX) -- P2g: a preset file named "push 2" is allowed (and wins over the built-in one) everywhere but on the Mac
@@ -507,7 +526,13 @@ function M.load()
       if in_list(M.CLASH, v) then st.on_clash = v
       else M.log(string.format("on_clash=%s is not params or both, using params", v:sub(1, 40))) end
     elseif k == "actions" then
-      if v == "1" or v == "0" then st.actions_on = v == "1"
+      if v == "1" or v == "0" then
+        if M.push2_own_allowed then
+          st.actions_on = true -- P2j (Windows and Linux): the UI buttons are always on; the row MIDI ACTIONS is gone from the menu, an old actions=0 is read and not followed (Ctrl+Shift+M still switches them for this session)
+          if v == "0" then M.log("actions=0: the UI buttons are always on now (the switch is gone from the menu), read as 1") end
+        else
+          st.actions_on = v == "1"
+        end
       else M.log(string.format("actions=%s is not 0 or 1, using 1", v:sub(1, 40))) end
     elseif aid and in_list(ACTION_FIELDS, afield) then
       afields[aid] = afields[aid] or {}
@@ -836,6 +861,7 @@ local function read_preset_file(path, file)
     return nil, "does not start with verdandi-midimap-preset=1"
   end
   local p = {builtin = false, ctl = {}}
+  local settings = {}
   local fields, afields = {}, {}
   local file_scale = 1
   local gain_scale = 1
@@ -853,6 +879,7 @@ local function read_preset_file(path, file)
       afields[aid] = afields[aid] or {}
       afields[aid][afield] = v:match("^%s*(.-)%s*$")
     elseif k == "name" then p.name = v
+    elseif read_setting(settings, k, v) then -- (P2j) the settings of the preset
     elseif id and in_list({"type", "num", "mode", "sens", "threshold", "gain", "accel"}, field) then
       fields[id] = fields[id] or {}
       fields[id][field] = v:match("^%s*(.-)%s*$")
@@ -894,6 +921,7 @@ local function read_preset_file(path, file)
       finish_action(id, afields[id], p.actions[id], "preset " .. file .. ": ")
     end
   end
+  if next(settings) ~= nil then p.settings = settings end
   p.label = p.name
   p.file = M.DIR .. file
   return p
@@ -1015,6 +1043,7 @@ function M.select_preset(name)
   if p == nil then return false, "no such preset" end
   copy_preset(p)
   M.state.preset = p.name
+  if p.settings ~= nil then for k, v in pairs(p.settings) do M.state[k] = v end end -- P2j: a preset that carries settings sets them; one that does not (every older one) leaves them
   if M.slug(p.name) == "push-2" then
     local d = M.push2_device()
     if d ~= nil then
@@ -1061,6 +1090,12 @@ function M.save_preset(name, overwrite)
   local f = io.open(tmp, "w")
   if f == nil then return false, "cannot write " .. file end
   f:write("verdandi-midimap-preset=1\n", "sens_scale=" .. V.SENS_SCALE .. "\n", "gain_scale=" .. V.GAIN_SCALE .. "\n", "name=" .. n .. "\n")
+  -- P2j: the settings too, so that one preset is one complete setup (never a device or a channel)
+  local st = M.state
+  if M.push2_own_allowed then -- (Windows and Linux; a preset saved on the Mac is as it was)
+  f:write("on_clash=" .. st.on_clash .. "\n", "arc_keys=" .. (st.arc_keys and "1" or "0") .. "\n", "arc_keys_accel=" .. (st.arc_keys_accel and "1" or "0") .. "\n",
+    "arc_drag=" .. st.arc_drag .. "\n", "arc_trail=" .. (st.arc_trail == 0 and "off" or tostring(st.arc_trail)) .. "\n")
+  end
   for _, id in ipairs(M.ALL_IDS) do write_ctl(f, id, M.state.ctl[id], false) end
   for _, id in ipairs(M.ACTION_IDS) do write_action(f, id, M.state.actions[id], false) end
   f:close()

@@ -592,8 +592,8 @@ mm.set_actions(true); reset_out(); T = T + 1; note_on(2, 1, 36, 100); eq(wa(), "
 -- the window menu and Ctrl+Shift+M reach it through one callback; the file keeps it; a restart shows the tick
 _norns.midi_actions_changed(false)
 eq(S.state.actions_on, false, "master: the menu / shortcut callback turns it off"); eq(menu_tick, false, "master: and the callback does not need a second tick push")
-S.load(); eq(S.state.actions_on, false, "master: saved, loaded off")
-menu_tick = nil; mm.load(); eq(menu_tick, false, "master: after a restart the menu is given the saved state")
+S.load(); eq(S.state.actions_on, true, "master: P2j: a saved off is ignored at load, the UI buttons are always active")
+menu_tick = nil; mm.load(); eq(menu_tick, true, "master: after a restart the menu is given on")
 _norns.midi_actions_changed(true); S.load(); eq(S.state.actions_on, true, "master: on again, saved"); mm.load(); eq(menu_tick, true, "master: the tick after a restart is on")
 -- the window passes "1" and "0" (call_lua sends strings)
 _norns.midi_actions_changed("0"); eq(S.state.actions_on, false, "master: the string 0 turns it off"); _norns.midi_actions_changed("1"); eq(S.state.actions_on, true, "master: the string 1 turns it on")

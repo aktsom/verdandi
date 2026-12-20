@@ -220,7 +220,9 @@ function M.arc_keys_ramp() return S.state.arc_keys_accel == true end
 function M.install()
   _norns.midimap_pick = function(kind, n)
     local ok, err = pcall(function()
-      if kind == "x" then
+      if kind == "c" then
+        M.cancel() -- P2j: a click on the norns screen cancels a pick and a listen (the screen is nothing a MIDI control can be mapped to; K2 is a control, so a click on it picks it)
+      elseif kind == "x" then
         if M.learn.state == "pick" then M.cancel() end -- a click on nothing ends a pick (not a listen: a stray click must not lose a nearly done learn)
       else
         M.pick(tostring(kind) .. tostring(n))

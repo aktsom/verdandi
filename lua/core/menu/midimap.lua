@@ -9,7 +9,7 @@ local S = require 'core/midimap_settings'
 local mm = require 'core/midimap'
 local V = require 'core/midimap_value'
 
-local m = {pos = 3, top = 3, mode = "rows", dpos = 1, dtop = 1, apos = 1, atop = 1, act = nil, ctl = nil, msg = nil, confirm = nil, browse = nil}
+local m = {pos = 1, top = 1, cpos = 1, ctop = 1, mode = "controls", dpos = 1, dtop = 1, apos = 1, atop = 1, act = nil, ctl = nil, msg = nil, confirm = nil, browse = nil}
 
 local VISIBLE = 5
 local CTLS = {"e1", "e2", "e3", "k1", "k2", "k3"}
@@ -18,12 +18,17 @@ local function is_enc(id) return id:sub(1, 1) == "e" end
 local function is_arc(id) return id:match("^a%d$") ~= nil end -- A1 to A4 ("ak" is ARC KEY, M62)
 local function is_knob(id) return id:match("^[ea]%d$") ~= nil end
 
---- the rows of the page, in order (DELETE only for one of his own presets)
+--- P2j: SYSTEM > CONTROLS is a short list: the folder MIDI MAP and the settings of the arc and of a clash. The folder (mode "rows") holds everything a MIDI control can be mapped to.
+function m.crows()
+  return {"MIDI MAP", "ARC KEYS", "ARC KEYS ACCEL", "ARC DRAG", "ARC ENC TRAIL LENGTH", "ON CLASH"}
+end
+
+--- the rows of the MIDI MAP folder, in order. The row before the last changes its name: RESET PUSH 2 while the preset in use is PUSH 2, else DELETE PRESET
 function m.rows()
-  local r = {"DEVICE", "CHANNEL", "PRESET", "LEARN", "E1", "E2", "E3", "K1", "K2", "K3", "A1", "A2", "A3", "A4", "ARC KEY", "ACTIONS", "WATCH", "ON CLASH", "ARC KEYS", "ARC DRAG", "ARC TRAIL", "MIDI ACTIONS", "SAVE AS"}
+  local r = {"PRESET", "DEVICE", "CHANNEL", "LEARN", "E1", "E2", "E3", "K1", "K2", "K3", "A1", "A2", "A3", "A4", "ARC KEY", "UI BUTTONS", "SAVE AS"}
   if S.push2_own_allowed then r[#r + 1] = "SAVE AS PUSH 2" end -- P2g (Windows and Linux): the mapping as it is now becomes the preset "push 2"
-  local p = S.preset_by_name(S.state.preset)
-  if p ~= nil and not p.builtin then r[#r + 1] = "DELETE" end
+  r[#r + 1] = S.slug(S.state.preset or "") == "push-2" and "RESET PUSH 2" or "DELETE PRESET"
+  r[#r + 1] = "MIDI MONITOR"
   return r
 end
 
@@ -40,11 +45,19 @@ function m.drows()
   return r
 end
 
---- the rows of the actions list: ASSIGN ALL, the 14 actions, CLEAR ALL
+--- the UI BUTTONS list (the old "actions"): the 14 buttons, in the owner's order. No ASSIGN ALL, no CLEAR ALL: each button has its own row (E3 left clears it)
+m.ACTION_ORDER = {"mix", "tape", "home", "params", "grid", "arc", "pin", "mute", "detach", "input", "maiden", "manual", "fullscreen", "screenshot"}
 function m.arows()
-  local r = {"ASSIGN ALL"}
-  for _, id in ipairs(S.ACTION_IDS) do r[#r + 1] = id:upper() end
-  r[#r + 1] = "CLEAR ALL"
+  local r = {}
+  for _, id in ipairs(m.ACTION_ORDER) do
+    if S.state.actions[id] ~= nil then r[#r + 1] = id:upper() end
+  end
+  for _, id in ipairs(S.ACTION_IDS) do -- (an action that is not in the list above would still be reachable)
+    local up = id:upper()
+    local have = false
+    for _, x in ipairs(r) do if x == up then have = true end end
+    if not have then r[#r + 1] = up end
+  end
   return r
 end
 
@@ -272,15 +285,16 @@ local function row_text(row, clash)
   elseif row == "PRESET" then return preset_text()
   elseif row == "LEARN" then return "CLICK A CONTROL"
   elseif row == "ON CLASH" then return S.state.on_clash == "both" and "BOTH" or "PARAMS MAP"
-  elseif row == "WATCH" then return "WHAT DOES IT SEND?"
-  elseif row == "ACTIONS" then return S.count_actions() .. " OF " .. #S.ACTION_IDS
-  elseif row == "MIDI ACTIONS" then return S.state.actions_on and "ON" or "OFF"
+  elseif row == "MIDI MONITOR" then return ""
+  elseif row == "MIDI MAP" then return ">"
+  elseif row == "UI BUTTONS" then return S.count_actions() .. " OF " .. #S.ACTION_IDS
   elseif row == "ARC KEYS" then return S.state.arc_keys and "ON" or "OFF"
+  elseif row == "ARC KEYS ACCEL" then return S.state.arc_keys_accel and "ON" or "OFF"
   elseif row == "ARC DRAG" then return S.state.arc_drag == "updown" and "UP/DOWN" or "CIRCLE"
-  elseif row == "ARC TRAIL" then return S.state.arc_trail == 0 and "OFF" or tostring(S.state.arc_trail) -- M62: OFF or 1 to 64
+  elseif row == "ARC ENC TRAIL LENGTH" then return S.state.arc_trail == 0 and "OFF" or tostring(S.state.arc_trail) -- M62: OFF or 1 to 64
   elseif row == "SAVE AS" then return "NAME..."
-  elseif row == "SAVE AS PUSH 2" then return "K3"
-  elseif row == "DELETE" then local p = S.preset_by_name(S.state.preset) return p and ("* " .. p.name) or ""
+  elseif row == "SAVE AS PUSH 2" or row == "RESET PUSH 2" then return "K3"
+  elseif row == "DELETE PRESET" then local p = S.preset_by_name(S.state.preset) return (p and not p.builtin) and ("* " .. p.name) or ""
   else return ctl_text(S.id_of_row(row), clash) end
 end
 
@@ -331,6 +345,14 @@ local function clamp_rows()
   m.top = math.max(1, math.min(m.top, math.max(1, n - VISIBLE + 1)))
 end
 
+local function clamp_controls()
+  local n = #m.crows()
+  m.cpos = math.max(1, math.min(n, m.cpos))
+  if m.cpos < m.ctop then m.ctop = m.cpos end
+  if m.cpos > m.ctop + VISIBLE - 1 then m.ctop = m.cpos - VISIBLE + 1 end
+  m.ctop = math.max(1, math.min(m.ctop, math.max(1, n - VISIBLE + 1)))
+end
+
 local function clamp_actions()
   local n = #m.arows()
   m.apos = math.max(1, math.min(n, m.apos))
@@ -362,7 +384,8 @@ end
 m.init = function()
   mm.load()
   mm.on_change = m.changed
-  m.mode, m.confirm, m.msg, m.browse, m.ctl, m.wait = "rows", nil, nil, nil, nil, nil
+  m.mode, m.confirm, m.msg, m.browse, m.ctl, m.wait = "controls", nil, nil, nil, nil, nil
+  m.cpos, m.ctop = 1, 1
   clamp_rows()
 end
 
@@ -475,9 +498,35 @@ local function after_preset()
   if t then m.msg = t end
 end
 
-local function key_rows(n)
+--- the settings rows of the CONTROLS list: K3 steps them (the same as E3)
+local function key_setting(row)
+  if row == "ON CLASH" then S.set_clash(S.state.on_clash == "params" and "both" or "params")
+  elseif row == "ARC KEYS" then S.set_arc_keys(not S.state.arc_keys)
+  elseif row == "ARC KEYS ACCEL" then S.set_arc_keys_accel(not S.state.arc_keys_accel)
+  elseif row == "ARC DRAG" then S.set_arc_drag(S.state.arc_drag == "updown" and "circle" or "updown")
+  elseif row == "ARC ENC TRAIL LENGTH" then S.set_arc_trail((S.state.arc_trail + 1) % (S.TRAIL_FREE + 1)) -- K3 steps up by one, 64 goes round to OFF
+  end
+end
+
+local function key_controls(n)
   if n == 2 then
     _menu.set_page("SYSTEM")
+    return
+  end
+  if n ~= 3 then return end
+  local row = m.crows()[m.cpos]
+  if row == "MIDI MAP" then
+    m.mode = "rows"
+    clamp_rows()
+  else
+    key_setting(row)
+  end
+end
+
+local function key_rows(n)
+  if n == 2 then
+    m.mode = "controls" -- out of the folder, back to the CONTROLS list
+    clamp_controls()
     return
   end
   if n ~= 3 then return end
@@ -493,20 +542,10 @@ local function key_rows(n)
     m.browse = nil
   elseif row == "LEARN" then
     mm.start_pick()
-  elseif row == "ON CLASH" then
-    S.set_clash(S.state.on_clash == "params" and "both" or "params")
-  elseif row == "ARC KEYS" then
-    S.set_arc_keys(not S.state.arc_keys)
-  elseif row == "ARC DRAG" then
-    S.set_arc_drag(S.state.arc_drag == "updown" and "circle" or "updown")
-  elseif row == "ARC TRAIL" then
-    S.set_arc_trail((S.state.arc_trail + 1) % (S.TRAIL_FREE + 1)) -- K3 steps up by one, 64 goes round to OFF
-  elseif row == "MIDI ACTIONS" then
-    mm.set_actions(not S.state.actions_on)
-  elseif row == "ACTIONS" then
+  elseif row == "UI BUTTONS" then
     m.mode = "actions"
     m.apos, m.atop = 1, 1
-  elseif row == "WATCH" then
+  elseif row == "MIDI MONITOR" then
     mm.watch_start()
     m.mode = "watch"
   elseif row == "SAVE AS PUSH 2" then
@@ -522,11 +561,17 @@ local function key_rows(n)
     end
   elseif row == "SAVE AS" then
     require('textentry').enter(name_done, "", "NAME FOR THIS PRESET:", name_hint, {accept = name_accept})
-  elseif row == "DELETE" then
+  elseif row == "RESET PUSH 2" then
+    -- P2j: the owner's saved "push 2" (if there is one) is removed and the shipped PUSH 2 is loaded at once: mappings, the UI buttons, devices and settings
+    m.mode = "confirm"
+    m.confirm = {kind = "reset_push2", text = "RESET PUSH 2 TO SHIPPED?"}
+  elseif row == "DELETE PRESET" then
     local p = S.preset_by_name(S.state.preset)
     if p and not p.builtin then
       m.mode = "confirm"
-      m.confirm = {kind = "delete", name = p.name, text = "DELETE " .. p.name .. "?"}
+      m.confirm = {kind = "delete", name = p.name, text = "DELETE " .. p.name .. "? PUSH 2 LOADS"}
+    else
+      m.msg = "ONLY YOUR OWN PRESETS"
     end
   else
     m.ctl = S.id_of_row(row)
@@ -568,14 +613,7 @@ local function key_actions(n)
   end
   if n ~= 3 then return end
   local row = m.arows()[m.apos]
-  if row == "ASSIGN ALL" then
-    mm.walk_start()
-  elseif row == "CLEAR ALL" then
-    m.mode = "confirm"
-    m.confirm = {kind = "clear_actions", back = "actions", text = "CLEAR ALL ACTIONS?"}
-  else
-    mm.start_listen_action(row:lower()) -- K3 on an action learns it (E3 right opens its view, E3 left clears it)
-  end
+  mm.start_listen_action(row:lower()) -- K3 on a UI button learns its MIDI key (E3 right opens its view, E3 left clears it)
 end
 
 local function key_aview(n)
@@ -614,7 +652,7 @@ local function key_raw(n, z)
   -- M33: K2 on a DEVICE or CHANNEL row with a choice waiting only drops the choice (the row shows the value in use again); the next K2 goes back
   if n == 2 and (m.mode == "rows" or m.mode == "detail" or m.mode == "aview") and waiting_here() then m.wait = nil return end
   if m.mode == "watch" then
-    if n == 2 then mm.watch_stop(); m.mode = "rows"; clamp_rows() end
+    if n == 2 then mm.watch_stop(); m.mode = "rows"; clamp_rows() end -- (MIDI MONITOR)
     return
   end
   if m.mode == "turn" then
@@ -636,7 +674,18 @@ local function key_raw(n, z)
         m.msg = ok and ("saved: " .. S.state.preset) or why
       elseif c.kind == "delete" then
         local ok, why = S.delete_preset(c.name)
-        m.msg = ok and ("deleted: " .. c.name) or why
+        if ok then
+          S.select_preset("PUSH 2") -- P2j: the preset is gone and PUSH 2 loads at once (mappings, UI buttons, devices, settings)
+          after_preset()
+          m.msg = "deleted: " .. c.name
+        else m.msg = why end
+      elseif c.kind == "reset_push2" then
+        for _, o in ipairs(S.own or {}) do
+          if S.slug(o.name) == "push-2" then S.delete_preset(o.name) end
+        end
+        S.select_preset("PUSH 2")
+        after_preset()
+        m.msg = "PUSH 2 IS THE SHIPPED ONE"
       elseif c.kind == "move" then
         mm.clear(c.other)
         S.set(c.id, "num", c.num)
@@ -654,6 +703,7 @@ local function key_raw(n, z)
     clamp_rows()
     return
   end
+  if m.mode == "controls" then key_controls(n) clamp_controls() return end
   if m.mode == "detail" then key_detail(n) clamp_detail() return end
   if m.mode == "actions" then key_actions(n) clamp_actions() return end
   if m.mode == "aview" then key_aview(n) clamp_detail() return end
@@ -754,21 +804,35 @@ local function enc_raw(n, delta)
   if m.mode == "confirm" or m.mode == "watch" or m.mode == "turn" then return end
   if m.mode == "detail" then enc_detail(n, delta) return end
   if m.mode == "aview" then enc_aview(n, delta) return end
+  if m.mode == "controls" then
+    if n == 2 then
+      m.cpos = m.cpos + delta
+      clamp_controls()
+    elseif n == 3 and delta ~= 0 then
+      local row = m.crows()[m.cpos]
+      if row == "ON CLASH" then S.set_clash(delta > 0 and "both" or "params")
+      elseif row == "ARC KEYS" then S.set_arc_keys(delta > 0)
+      elseif row == "ARC KEYS ACCEL" then S.set_arc_keys_accel(delta > 0)
+      elseif row == "ARC DRAG" then S.set_arc_drag(delta > 0 and "updown" or "circle")
+      elseif row == "ARC ENC TRAIL LENGTH" then
+        S.set_arc_trail(math.max(0, math.min(S.TRAIL_FREE, S.state.arc_trail + (delta > 0 and 1 or -1)))) -- one number for each click, as the other number rows
+      end
+    end
+    return
+  end
   if m.mode == "actions" then
     if n == 2 then
       m.apos = m.apos + delta
       clamp_actions()
     elseif n == 3 and delta ~= 0 then
       local row = m.arows()[m.apos]
-      if row ~= "ASSIGN ALL" and row ~= "CLEAR ALL" then
-        local id = S.id_of_row(row)
-        if delta > 0 then
-          m.act, m.mode = id, "aview"
-          m.dpos, m.dtop = 1, 1
-        elseif S.state.actions[id].type ~= "none" then
-          mm.clear(id)
-          m.msg = row .. " CLEARED"
-        end
+      local id = S.id_of_row(row)
+      if delta > 0 then
+        m.act, m.mode = id, "aview"
+        m.dpos, m.dtop = 1, 1
+      elseif S.state.actions[id].type ~= "none" then
+        mm.clear(id)
+        m.msg = row .. " CLEARED"
       end
     end
     return
@@ -786,16 +850,6 @@ local function enc_raw(n, delta)
       for i, p in ipairs(list) do if p.name == (m.browse or S.state.preset) then idx = i end end
       idx = math.max(1, math.min(#list, idx + delta))
       m.browse = list[idx].name
-    elseif row == "ON CLASH" then
-      S.set_clash(delta > 0 and "both" or "params")
-    elseif row == "ARC KEYS" then
-      S.set_arc_keys(delta > 0)
-    elseif row == "ARC DRAG" then
-      S.set_arc_drag(delta > 0 and "updown" or "circle")
-    elseif row == "ARC TRAIL" then
-      S.set_arc_trail(math.max(0, math.min(S.TRAIL_FREE, S.state.arc_trail + (delta > 0 and 1 or -1)))) -- one number for each click, as the other number rows
-    elseif row == "MIDI ACTIONS" then
-      mm.set_actions(delta > 0)
     end
   end
 end
@@ -825,11 +879,62 @@ local function banner()
   screen.text_center(text)
 end
 
+-- P2j: the help line. One line at the foot of the screen under a thin line, at most 24 characters, upper case, plain words; it follows the row under the cursor. docs: plugin/docs/design-next.md section J
+m.HELP = {
+  ["MIDI MAP"] = "ASSIGN MIDI TO CONTROLS",
+  ["ARC KEYS"] = "COMPUTER KEYS ACT AS ARC",
+  ["ARC KEYS ACCEL"] = "KEYS SPEED UP WHEN HELD",
+  ["ARC DRAG"] = "MOUSE DRAG DIRECTION",
+  ["ARC ENC TRAIL LENGTH"] = "FLICK KEEPS ARC TURNING",
+  ["ON CLASH"] = "IF A CC IS MAPPED TWICE",
+  ["PRESET"] = "PICK A SAVED MAPPING",
+  ["DEVICE"] = "WHICH MIDI DEVICE TO USE",
+  ["CHANNEL"] = "MIDI CHANNEL TO USE",
+  ["LEARN"] = "CLICK CONTROL, MOVE MIDI",
+  ["E1"] = "MIDI KNOB FOR ENCODER 1",
+  ["E2"] = "MIDI KNOB FOR ENCODER 2",
+  ["E3"] = "MIDI KNOB FOR ENCODER 3",
+  ["K1"] = "MIDI KEY FOR KEY 1",
+  ["K2"] = "MIDI KEY FOR KEY 2",
+  ["K3"] = "MIDI KEY FOR KEY 3",
+  ["A1"] = "MIDI KNOB FOR ARC RING 1",
+  ["A2"] = "MIDI KNOB FOR ARC RING 2",
+  ["A3"] = "MIDI KNOB FOR ARC RING 3",
+  ["A4"] = "MIDI KNOB FOR ARC RING 4",
+  ["ARC KEY"] = "MIDI KEY FOR ARC BUTTON",
+  ["UI BUTTONS"] = "MIDI KEYS FOR UI BUTTONS",
+  ["SAVE AS"] = "SAVE SETUP UNDER A NAME",
+  ["SAVE AS PUSH 2"] = "SAVE SETUP AS PUSH 2",
+  ["RESET PUSH 2"] = "BACK TO SHIPPED MAPPING",
+  ["DELETE PRESET"] = "REMOVE IT, LOAD PUSH 2",
+  ["MIDI MONITOR"] = "SHOWS LAST MIDI PRESS",
+}
+-- the pages of one control (E, K, A, ARC KEY) and of one UI button
+m.HELP_DETAIL = {
+  ["LEARN"] = "PRESS K3, THEN MOVE MIDI", ["NUMBER"] = "TYPE THE CC NUMBER", ["TYPE"] = "NOTE OR CC BUTTON", ["DEVICE"] = "DEVICE FOR THIS CONTROL",
+  ["CHANNEL"] = "CHANNEL FOR THIS CONTROL", ["MODE"] = "HOW THE KNOB COUNTS", ["SENS"] = "HIGHER = FASTER TURNS", ["GAIN"] = "HIGHER = FASTER RING",
+  ["ACCEL"] = "FAST TURNS GO FURTHER", ["ONE TURN"] = "TURN KNOB ONCE ROUND", ["THRESHOLD"] = "PRESS ABOVE THIS VALUE", ["CLEAR"] = "REMOVE THIS MAPPING",
+}
+m.HELP_KEYMODE = "HOLD OR LATCH THE KEY" -- the MODE row of ARC KEY
+m.HELP_ADETAIL = {
+  ["LEARN"] = "PRESS K3, THEN PRESS PAD", ["KIND"] = "NOTE, CC OR ENCODER STEP", ["NUMBER"] = "TYPE THE NUMBER", ["DEVICE"] = "DEVICE FOR THIS BUTTON",
+  ["CHANNEL"] = "CHANNEL FOR THIS BUTTON", ["THRESHOLD"] = "PRESS ABOVE THIS VALUE", ["FORMAT"] = "HOW THE KNOB COUNTS", ["DIRECTION"] = "WHICH TURN PRESSES IT", ["CLEAR"] = "REMOVE THIS MAPPING",
+}
+--- the help for a UI button row: "MIDI KEY FOR <NAME> BUTTON", without BUTTON where the line would be too long
+function m.help_button(name)
+  local a = "MIDI KEY FOR " .. name .. " BUTTON"
+  if #a <= 24 then return a end
+  return "MIDI KEY FOR " .. name
+end
+
 local function hint(default)
   local L = mm.learn
   local text, level = default, 2
+  screen.level(3) -- the thin line above the help line
+  screen.rect(0, 57, 128, 1)
+  screen.fill()
   if L.state ~= "idle" then
-    text, level = L.msg or (mm.walk_index() and "K3 SKIP  K2 STOP" or "K2 CANCEL"), 15
+    text, level = L.msg or (mm.walk_index() and "K3 SKIP  ESC STOP" or "ESC/CLICK SCREEN: CANCEL"), 15
     local left = mm.seconds_left()
     if left > 0 then
       screen.level(3)
@@ -865,7 +970,7 @@ local function redraw_watch()
   local w = mm.watch_view()
   screen.level(15)
   screen.move(0, 8)
-  screen.text("WATCH")
+  screen.text("MIDI MONITOR")
   screen.level(4)
   screen.move(126, 8)
   screen.text_right("MIDI MAP")
@@ -980,9 +1085,8 @@ local function redraw_raw()
   screen.level(15)
   screen.move(0, 8)
   if m.mode == "actions" then
-    if mm.walk_index() then m.apos = mm.walk_index() + 1 end
     clamp_actions()
-    screen.text("ACTIONS")
+    screen.text("UI BUTTONS")
     banner()
     local rows = m.arows()
     local on_action = rows[m.apos] ~= nil and S.state.actions[rows[m.apos]:lower()] ~= nil
@@ -999,8 +1103,6 @@ local function redraw_raw()
         local target = L.state ~= "idle" and L.target ~= nil and row == S.name(L.target)
         local value
         if target then value = L.state == "ask" and "" or "PRESS A BUTTON"
-        elseif row == "ASSIGN ALL" then value = "ONE BY ONE"
-        elseif row == "CLEAR ALL" then value = S.count_actions() .. " SET"
         else value = action_text(row:lower()) end
         draw_row(i, 10 + 9 * i, row, value, m.atop + i - 1 == m.apos, target)
       end
@@ -1012,7 +1114,7 @@ local function redraw_raw()
     elseif a and a.type ~= "none" and a.num ~= nil and L.state == "idle" then
       -- the line under the list: which action has which message (a pad that opened the wrong thing: the name next to the message)
       hint(string.format("%s = %s%s", S.name(sel), (a.type == "note" and "NOTE " or "CC ") .. a.num, a.ch ~= 0 and (" CH " .. a.ch) or ""))
-    else hint(on_action and "K3 LEARN  E3 > MORE  < CLEAR" or "K3 LEARN  E3 < CLEAR  VIEW >") end
+    else hint(sel and m.help_button(sel:upper()) or "") end
   elseif m.mode == "aview" then
     clamp_detail()
     screen.text(m.act:upper() .. " ACTION")
@@ -1027,7 +1129,7 @@ local function redraw_raw()
       end
     end
     scrollbar(m.dtop, #rows)
-    hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or "E2 row  E3 change  K3")
+    hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or (m.HELP_ADETAIL[rows[m.dpos]] or ""))
   elseif m.mode == "detail" then
     clamp_detail()
     screen.text(S.name(m.ctl) .. " MIDI")
@@ -1042,7 +1144,18 @@ local function redraw_raw()
       end
     end
     scrollbar(m.dtop, #rows)
-    hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or "E2 row  E3 change  K3")
+    local drow = rows[m.dpos]
+    hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or ((drow == "MODE" and m.ctl == "ak") and m.HELP_KEYMODE or m.HELP_DETAIL[drow] or ""))
+  elseif m.mode == "controls" then
+    clamp_controls()
+    screen.text("CONTROLS")
+    local rows = m.crows()
+    for i = 1, VISIBLE do
+      local row = rows[m.ctop + i - 1]
+      if row then draw_row(i, 10 + 9 * i, row, row_text(row), m.ctop + i - 1 == m.cpos, false) end
+    end
+    scrollbar(m.ctop, #rows)
+    hint(m.HELP[rows[m.cpos]] or "")
   else
     clamp_rows()
     screen.text("MIDI MAP")
@@ -1063,9 +1176,8 @@ local function redraw_raw()
     local p = S.preset_by_name(m.browse or S.state.preset)
     local sel = rows[m.pos] and S.id_of_row(rows[m.pos])
     if rows[m.pos] == "PRESET" and p and p.unverified then hint("UNVERIFIED: USE LEARN")
-    elseif rows[m.pos] == "ARC TRAIL" and m.wait == nil then hint(S.trail_info(S.state.arc_trail)) -- M62: what the number means, in the fixed line at the foot
     elseif sel and overlap[sel] then hint(string.format("CC%d ALSO %s", S.state.ctl[sel].num, S.name(overlap[sel])))
-    else hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or "E2 row  E3 change  K3") end
+    else hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or (m.HELP[rows[m.pos]] or "")) end
   end
   screen.update()
 end
@@ -1074,7 +1186,7 @@ end
 -- is logged and leaves the page in a whole state (rows mode, its own handlers)
 local function recover(what, err)
   dbg(what .. " raised an error: " .. tostring(err))
-  m.mode, m.confirm, m.wait = "rows", nil, nil
+  m.mode, m.confirm, m.wait = "controls", nil, nil
   m.msg = "ERROR, SEE THE LOG"
   pcall(clamp_rows)
   reclaim()

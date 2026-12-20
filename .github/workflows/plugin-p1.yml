@@ -69,7 +69,7 @@ jobs:
           NORNS_PLATFORM=windows lua5.3 linux/tests/push_slow_turn_test.lua
           NORNS_PLATFORM=linux VERDANDI_COMPANION_ACTIVE=1 lua5.3 linux/tests/midimap_push2_p2g_test.lua
           NORNS_PLATFORM=macos lua5.3 linux/tests/midimap_push2_test.lua
-          for t in midimap_settings_test midimap_page_test midimap_global_test arc_key_test arc_touch_test midimap_sens_test midimap_layer_test; do for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/$t.lua; done; done
+          for t in midimap_settings_test midimap_page_test midimap_legacy_page_test midimap_global_test arc_key_test arc_touch_test midimap_sens_test midimap_layer_test; do for P in windows linux; do NORNS_PLATFORM=$P lua5.3 linux/tests/$t.lua; done; done
       - name: Steinberg validator
         run: |
           set -o pipefail
