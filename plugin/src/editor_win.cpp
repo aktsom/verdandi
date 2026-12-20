@@ -86,7 +86,8 @@ class CompanionView : public CPluginView {
     }
     void build(HWND h) {
         font_ = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
-        text_ = CreateWindowExA(0, "STATIC", "starting", WS_CHILD | WS_VISIBLE, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
+        // (P2j) a read-only edit field with a scroll bar: the status text is longer than the window and was cut off in a plain label; long lines wrap, the mouse wheel and the bar scroll
+        text_ = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "starting", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
         SendMessageA(text_, WM_SETFONT, (WPARAM)font_, TRUE);
         struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}, {"Test tones on/off", kIdTones, 434}, {"Show/hide norns", kIdShow, 576}};
         for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
@@ -198,7 +199,10 @@ class CompanionView : public CPluginView {
         if (si) n += std::snprintf(buf + n, sizeof buf - n, "norns window: %s (the X of the window only hides it; the button below brings it back)\r\n", si->normsWinHidden.load() ? "HIDDEN" : "shown");
         n += std::snprintf(buf + n, sizeof buf - n, "Log: %s\r\n", logPath().c_str());
         if (n != last_ || last_text_ != buf) {
+            // the text is set again when it changes (every 100 ms at most): the place in it stays (the first visible line), else a scrolled-down reader would be thrown to the top
+            LRESULT top = SendMessageA(text_, EM_GETFIRSTVISIBLELINE, 0, 0);
             SetWindowTextA(text_, buf);
+            if (top > 0) SendMessageA(text_, EM_LINESCROLL, 0, top);
             last_text_ = buf;
             last_ = n;
         }

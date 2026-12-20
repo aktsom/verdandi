@@ -5209,7 +5209,11 @@ static bool menu_event(const SDL_Event *ev) {
         return false;
     }
     int w = surf->w, h = surf->h;
-    double scale = geom.s > 0.5 ? geom.s : 1.0;
+    // (P2j) the menu's text follows the size of the norns window: its base size (13 px) was made for a full-size window, a smaller or a larger window now scales it the same way, and never below 1
+    double scale = (geom.s > 0.0 ? geom.s : 1.0) * 1.8;
+    if (scale < 1.0) {
+        scale = 1.0;
+    }
     double px = 0, py = 0;
     int r = 0;
     switch (ev->type) {
@@ -5598,6 +5602,7 @@ static Uint32 action_flash_cb(Uint32 interval, void *control) {
 
 // a MIDI action (window_actions.h): the same call a click on the button ends in (button_action), so a mapped note and the mouse do the same thing. the pressed look lasts
 // 150 ms, only while the row of buttons is drawn; nothing is said when it worked
+static bool fs_auto_detached = false; // the FULLSCREEN control detached the screen itself: its next press attaches it again
 static void run_window_action(int index) {
     const wa_entry_t *e = window_action_get(index);
     if (e == NULL) {
@@ -5611,10 +5616,27 @@ static void run_window_action(int index) {
         }
         button_action(e->control);
     } else if (e->kind == WA_FULLSCREEN) {
-        if (!skin.screen_out || !screen_window_is_open()) {
-            show_toast(window_action_fullscreen_message());
+        // (P2j) the control goes fullscreen at once. Attached: the screen is detached first (it is the screen window that goes fullscreen) and the next press leaves fullscreen and attaches it again.
+        // Detached before: it goes fullscreen and the next press only leaves fullscreen (the screen stays detached).
+        if (skin.screen_out && screen_window_is_open()) {
+            if (screen_window_is_fullscreen()) {
+                screen_window_set_fullscreen(false);
+                if (fs_auto_detached) {
+                    fs_auto_detached = false;
+                    screen_toggle(); // back where it was: attached
+                }
+            } else {
+                fs_auto_detached = false;
+                screen_window_set_fullscreen(true);
+            }
         } else {
-            screen_window_toggle_fullscreen();
+            screen_toggle(); // detach
+            if (skin.screen_out && screen_window_is_open()) {
+                fs_auto_detached = true;
+                screen_window_set_fullscreen(true);
+            } else {
+                show_toast(window_action_fullscreen_message());
+            }
         }
     } else if (e->kind == WA_SCREENSHOT) {
         save_screenshot();

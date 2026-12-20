@@ -168,35 +168,17 @@ static void add_separator(void) {
 
 static void menu_build(void) {
     menu.n = 0;
-#ifndef NORNS_WINDOWS
-    // (the three import items and Ctrl+O are gone since M27: ext folders (SYSTEM > EXT FOLDERS, "Ext folders" below) replace them, the same on Windows and Linux. docs/port/phase-m27.md)
-    add_item(SHELL_MENU_FILE_DIALOG, "Open the file dialog when a script loads a file", "", file_dialog.load());
-#endif
-    add_item(SHELL_MENU_SHOW_BUTTONS, "Show the page buttons", "", buttons_shown);
-    add_separator();
+    // P2j: the right-click menu has two rows, "Show dust folder" and "Show tape folder". Everything else is reachable another way (the UI buttons of the norns window, Ctrl+M, F6 to F9, Ctrl+Q,
+    // Ctrl+Shift+S, Ctrl+Shift+M, SYSTEM > FILES for the ext folders), except the rows below the line, which have no other way in and stay: "Show the page buttons" (box.conf), on Linux the file
+    // dialog tick, and on Linux the inputs of single applications. docs: plugin/docs/design-next.md section J, plugin/docs/phase-p2j.md
     add_item(SHELL_MENU_DUST, "Show dust folder", "", 0);
     add_item(SHELL_MENU_TAPE, "Show tape folder", "", 0);
-    add_item(SHELL_MENU_EXTRA_FOLDERS, "Ext folders", "", 0);
     add_separator();
-    add_item(SHELL_MENU_SCREENSHOT, "Screenshot", "Ctrl+Shift+S", 0);
-    add_item(SHELL_MENU_GIF, recording ? "Stop GIF recording" : "Record GIF", GIF_MENU_HINT, recording);
-    add_separator();
+    add_item(SHELL_MENU_SHOW_BUTTONS, "Show the page buttons", "", buttons_shown);
 #ifndef NORNS_WINDOWS
-    add_item(SHELL_MENU_GRID, "Virtual grid", "F6", 0);
-#endif
-    add_item(SHELL_MENU_ARC, "Virtual arc", "F8", 0);
-    add_item(SHELL_MENU_KEYS, "Always on top (PIN)", "F7", pin_on);
-    add_item(SHELL_MENU_SCREEN, "Screen in its own window", "F9", screen_out);
-    add_separator();
-    add_item(SHELL_MENU_MAIDEN, "Open maiden", "", 0);
-    add_item(SHELL_MENU_MANUAL, "Open the manual", "", 0);
-    add_separator();
-    add_item(SHELL_MENU_MUTE, "Mute output", "Ctrl+M", muted);
-    add_item(SHELL_MENU_MIDI_ACTIONS, "MIDI actions enabled", "Ctrl+Shift+M", midi_actions.load());
-    // what norns hears: the sound card's input, every application but norns, one application, off
+    add_item(SHELL_MENU_FILE_DIALOG, "Open the file dialog when a script loads a file", "", file_dialog.load());
+    // what norns hears besides the INPUT button's MIC, all apps and off: one application, the sink monitor (only these have no other way in)
     const char *cur = app_audio_current();
-    add_item(SHELL_MENU_INPUT_MIC, "Input: microphone", "", input_now == 1);
-    add_item(SHELL_MENU_INPUT_SYSTEM, "Input: all apps", "", cur != NULL && strcmp(cur, APP_AUDIO_SYSTEM) == 0);
     if (input_route_monitor_enabled()) {
         add_item(SHELL_MENU_INPUT_MONITOR, "Input: sink monitor (hears norns)", "",
                  cur != NULL && strcmp(cur, APP_AUDIO_SINK_MONITOR) == 0);
@@ -209,9 +191,7 @@ static void menu_build(void) {
         snprintf(label, sizeof label, "Input: %s", apps[i].name);
         add_item(SHELL_MENU_INPUT_APP + i, label, "", cur != NULL && strcmp(cur, apps[i].bundle) == 0);
     }
-    add_item(SHELL_MENU_INPUT_OFF, "Input: off", "", input_now == 0);
-    add_separator();
-    add_item(SHELL_MENU_QUIT, "Quit", "Ctrl+Q", 0);
+#endif
 }
 
 static void menu_do(int id) {

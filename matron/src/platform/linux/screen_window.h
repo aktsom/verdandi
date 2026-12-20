@@ -39,6 +39,9 @@ extern void screen_window_draw(cairo_surface_t *picture, const char *toast, bool
 extern bool screen_window_event(const SDL_Event *ev, sw_action_t *act);
 // fullscreen on and back, as F11 does (a MIDI action, docs/port/midi-actions-plan.md); false when the screen is not in its own window
 extern bool screen_window_toggle_fullscreen(void);
+// (P2j) the state, and fullscreen on or off by name (the FULLSCREEN control detaches the screen first and attaches it again)
+extern bool screen_window_is_fullscreen(void);
+extern void screen_window_set_fullscreen(bool on);
 
 // at quit: writes the state now (it also saves itself half a second after a change)
 extern void screen_window_save_now(void);

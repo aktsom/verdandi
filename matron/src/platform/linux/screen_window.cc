@@ -390,6 +390,14 @@ bool screen_window_toggle_fullscreen(void) {
     return true;
 }
 
+bool screen_window_is_fullscreen(void) {
+    return win != NULL && conf.fullscreen != 0;
+}
+
+void screen_window_set_fullscreen(bool on) {
+    set_fullscreen(on);
+}
+
 bool screen_window_event(const SDL_Event *ev, sw_action_t *act) {
     *act = SW_NONE;
     if (ev->type == own_event) {

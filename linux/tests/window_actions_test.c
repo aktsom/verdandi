@@ -45,7 +45,7 @@ int main(int argc, char **argv) {
     CHECK(ss != NULL && ss->kind == WA_SCREENSHOT, "screenshot kind");
     CHECK(WA_DETACH_CONTROL == 99, "the detach control is the placeholder's id");
     // the messages
-    CHECK(strcmp(window_action_fullscreen_message(), "FULLSCREEN: DETACH THE SCREEN FIRST (F9)") == 0, "the fullscreen message");
+    CHECK(strcmp(window_action_fullscreen_message(), "FULLSCREEN: THE SCREEN WINDOW COULD NOT OPEN") == 0, "the fullscreen message");
     CHECK(strcmp(window_actions_switch_message(1), "MIDI actions on") == 0, "on message");
     CHECK(strcmp(window_actions_switch_message(0), "MIDI actions off") == 0, "off message");
     // the lua side names the same 14, in the same order

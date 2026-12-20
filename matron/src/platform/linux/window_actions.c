@@ -47,7 +47,7 @@ int window_action_find(const char *name) {
 }
 
 const char *window_action_fullscreen_message(void) {
-    return "FULLSCREEN: DETACH THE SCREEN FIRST (F9)";
+    return "FULLSCREEN: THE SCREEN WINDOW COULD NOT OPEN";
 }
 
 const char *window_actions_switch_message(int on) {

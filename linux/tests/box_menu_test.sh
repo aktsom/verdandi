@@ -12,13 +12,9 @@ bad() { echo "  FAIL  $1"; FAIL=1; }
 SH=matron/src/platform/linux/desktop_shell_linux.cc
 BR=matron/src/platform/macos/sdl_bridge.cc
 grep -q 'add_item(SHELL_MENU_SHOW_BUTTONS, "Show the page buttons", "", buttons_shown)' $SH && ok "item: Show the page buttons (a tick)" || bad "no 'Show the page buttons' item"
-grep -q 'add_item(SHELL_MENU_MUTE, "Mute output", "Ctrl+M", muted)' $SH && ok "item: Mute output, hint Ctrl+M, ticked while muted" || bad "no 'Mute output  Ctrl+M' item"
-grep -q 'add_item(SHELL_MENU_MAIDEN, "Open maiden"' $SH && grep -q 'add_item(SHELL_MENU_MANUAL, "Open the manual"' $SH && ok "items: Open maiden, Open the manual" || bad "maiden / manual items"
-awk '/add_item\(SHELL_MENU_MUTE/ {m=NR} /add_item\(SHELL_MENU_INPUT_MIC/ {i=NR} END {exit !(m && i && m < i && i - m <= 6)}' $SH && ok "Mute output sits next to the Input items (the MIDI actions item between)" || bad "Mute output is not next to the Input items"
 grep -q 'ctrl && !shift && scancode == SDL_SCANCODE_M' $SH && ok "Ctrl+M (without Shift) is handled in the shell, next to Ctrl+Q" || bad "no Ctrl+M handler"
 awk '/ctrl && scancode == SDL_SCANCODE_Q/ {o=NR} /scancode == SDL_SCANCODE_M/ {m=NR} /if \(!menu.open\)/ {c=NR} END {exit !(c && o && m && c < o && o < m)}' $SH && ok "the shortcut is in the branch for a closed menu (an open menu takes every key)" || bad "Ctrl+M not in the closed-menu branch"
 # MIDI actions (docs/port/midi-actions-plan.md): the ticked item built like the file dialog item, Ctrl+Shift+M next to Ctrl+M, the bridge tells lua
-grep -q 'add_item(SHELL_MENU_MIDI_ACTIONS, "MIDI actions enabled", "Ctrl+Shift+M", midi_actions.load())' $SH && ok "item: MIDI actions enabled, hint Ctrl+Shift+M, ticked from the stored state" || bad "no 'MIDI actions enabled' item"
 grep -q 'ctrl && shift && scancode == SDL_SCANCODE_M' $SH && ok "Ctrl+Shift+M is handled in the shell (closed-menu branch), next to Ctrl+M" || bad "no Ctrl+Shift+M handler"
 awk '/if \(!menu.open\)/ {c=NR} /ctrl && shift && scancode == SDL_SCANCODE_M/ {m=NR} /\/\/ open: it takes every key/ {o=NR} END {exit !(c && m && o && c < m && m < o)}' $SH && ok "Ctrl+Shift+M is in the branch for a closed menu" || bad "Ctrl+Shift+M is not in the closed-menu branch"
 grep -q 'case SHELL_MENU_MIDI_ACTIONS:' $BR && grep -q 'call_lua("midi_actions_changed"' $BR && grep -q 'window_actions_switch_message' $BR && ok "the bridge tells lua (midi_actions_changed) and says MIDI actions on/off in the window" || bad "MIDI actions wiring"
@@ -27,7 +23,7 @@ grep -q 'ctrl && scancode == SDL_SCANCODE_Q' $SH && grep -q 'ev->key.windowID ==
 grep -q 'case SHELL_MENU_MUTE:' $BR && grep -q 'call_lua("output_mute"' $BR && ok "the bridge calls lua's output_mute (the same as the MUTE button)" || bad "mute is not wired"
 grep -q 'call_lua("box_buttons_changed"' $BR && ok "the tick is told to lua (box_buttons_changed), which saves it" || bad "box_buttons_changed"
 grep -q 'case SHELL_MENU_MAIDEN:' $BR && grep -q 'case SHELL_MENU_MANUAL:' $BR && ok "the maiden and manual items are wired" || bad "maiden / manual wiring"
-# room: the most the menu can hold = the add_item/add_separator lines of menu_build (fixed ones) + the apps + the optional monitor
+# room: the most the menu can hold = the add_item/add_separator lines of menu_build + the apps
 fixed=$(awk '/^static void menu_build/ {on=1} on && /^}/ {exit} on && /add_item\(|add_separator\(/ {n++} END {print n}' $SH)
 apps=$(sed -n 's/^#define MENU_APPS \([0-9]*\).*/\1/p' $SH)
 max=$(sed -n 's/^#define MENU_MAX \([0-9]*\).*/\1/p' matron/src/platform/linux/menu_skin.h)
@@ -35,17 +31,22 @@ max=$(sed -n 's/^#define MENU_MAX \([0-9]*\).*/\1/p' matron/src/platform/linux/m
 most=$((fixed - 1 + apps))
 [ "$max" -ge "$most" ] && ok "MENU_MAX $max holds the most the menu can have ($most items)" || bad "MENU_MAX $max is too small for $most items"
 # the rest of the menu is where it was: the items of the earlier steps are all still there
-for l in "Open the file dialog when a script loads a file" "Show dust folder" "Show tape folder" "Screenshot" "Virtual grid" "Virtual arc" "Always on top (PIN)" "Screen in its own window" "Input: microphone" "Input: all apps" "Input: off" "Quit"; do
+# P2j: the menu has two rows (Show dust folder, Show tape folder); below them only what has no other way in stays
+for l in "Show dust folder" "Show tape folder" "Show the page buttons" "Open the file dialog when a script loads a file"; do
     grep -qF "\"$l\"" $SH || bad "the menu lost '$l'"
 done
-ok "the earlier items are all still in the menu"
+ok "the two rows and the ones with no other way in are in the menu"
+# P2j: everything else is gone from the right-click menu (each is reachable by a UI button, a key, or SYSTEM > FILES)
+for l in "Record GIF" "Stop GIF recording" "Screenshot" "Virtual grid" "Virtual arc" "Always on top (PIN)" "Screen in its own window" "Open maiden" "Open the manual" "Mute output" "MIDI actions enabled" "Input: microphone" "Input: all apps" "Input: off" "Ext folders" "Quit"; do
+    grep -qF "add_item(SHELL_MENU_" $SH && awk '/^static void menu_build/ {on=1} on && /^}/ {exit} on {print}' $SH | grep -qF "\"$l\"" && bad "the menu still has '$l'" || :
+done
+ok "the right-click menu lost the rows that have another way"
+awk '/^static void menu_build/ {on=1} on && /^}/ {exit} on && /add_item\(/ {print}' $SH | head -2 | grep -q 'Show dust folder' && ok "the first two rows are Show dust folder and Show tape folder" || bad "the first two rows are not Show dust folder and Show tape folder"
 # M27: the import items and Ctrl+O are gone from the Linux menu, "Ext folders" is in it on Linux and Windows (not behind NORNS_WINDOWS)
 for l in "Import files..." "Import folder..." "Copy samples into dust"; do
     grep -qF "\"$l\"" $SH && bad "the menu still has '$l'" || :
 done
 grep -q 'SCANCODE_O' $SH && bad "Ctrl+O is still handled" || ok "no import items in the menu and no Ctrl+O (M27)"
-grep -q 'add_item(SHELL_MENU_EXTRA_FOLDERS, "Ext folders", "", 0);' $SH && ok "the item Ext folders is in the menu" || bad "no 'Ext folders' item"
-awk '/^static void menu_build/ {on=1} on && /add_item\(SHELL_MENU_EXTRA_FOLDERS/ {inside=0; for (i=0;i<depth;i++) inside=1; print (depth==0 ? "plain" : "guarded")} on && /^#if/ {depth++} on && /^#endif/ {depth--} on && /^}/ {exit}' $SH | grep -q plain && ok "Ext folders is not behind a platform guard: the same on Windows and Linux" || bad "Ext folders sits behind a platform guard"
 grep -q 'file_dialog.load());' $SH && ok "'Open the file dialog when a script loads a file' is kept" || bad "the file dialog item was lost"
 # a drop: a folder goes to lua's ext_dropped, a file gets the one refusal message, nothing is imported (Windows and Linux; the macOS drop is the #else branch)
 awk '/case SDL_DROPFILE:/ {on=1} on && /drop_path\(ev.drop.file\)/ {a=1} on && /#else/ {b=1} on && /import_path\(ev.drop.file/ {c=NR} on && /break;/ {exit} END {exit !(a && b && c)}' $BR && ok "SDL_DROPFILE: drop_path on Windows/Linux, import_path stays for the Mac" || bad "the drop code is not split by platform"
