@@ -56,6 +56,9 @@ jobs:
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src plugin/tests/comp_real_test.cc matron/src/platform/windows/companion/comp_real.cc -x c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/comp_real_test"
           "$RUNNER_TEMP/comp_real_test"
           lua5.3 plugin/tests/companion_devices_test.lua
+          # P2k: restart-only snapshot entries (the look and the MIDI MAP settings) are kept by the plug-in while it runs and never written into the project
+          g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/snap_text_test.cc -o "$RUNNER_TEMP/snap_text_test"
+          "$RUNNER_TEMP/snap_text_test"
           # P2c: the snapshot of an instance's settings: made by Lua (a real folder), restored by C++ into an empty folder, compared file by file; paths outside the settings are refused; nothing that is there is overwritten
           lua5.3 plugin/tests/companion_snapshot_test.lua "$RUNNER_TEMP/p2c-snap" "$RUNNER_TEMP/p2c-snap.txt"
           g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/comp_snap_test.cc matron/src/platform/windows/companion/comp_snap.cc -o "$RUNNER_TEMP/comp_snap_test"

@@ -63,6 +63,8 @@ function M.files()
   out[#out + 1] = {"ui.conf", h .. "/ui.conf"}
   -- P2f: where the owner left the norns window (size and place), the grid and the arc window: the standalone's own files, kept by the project so that a reopened project looks as it was left (the working folder is a borrowed one)
   for _, n in ipairs({"main-window.conf", "grid-window.conf", "arc-window.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
+  -- P2k: for a restart of the companion only (the plug-in never writes "restart/" entries into the project): the look of the box (box.conf), the MIDI MAP settings and the detached screen's place
+  for _, n in ipairs({"box.conf", "midimap.conf", "screen-window.conf"}) do out[#out + 1] = {"restart/" .. n, h .. "/" .. n} end
   local name = norns and norns.state and norns.state.name or ""
   if type(name) == "string" and name ~= "" and not name:find("%.%.") and not name:find("[:\\]") then
     local sd = d .. "/" .. name

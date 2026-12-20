@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cmath>
 #include "processor.h"
+#include "snap_text.h"
 
 #include <cmath>
 #include <cstdio>
@@ -291,7 +292,7 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
         if (!rec.empty()) s.writeRaw(rec.data(), (int32)rec.size());
     }
     {   // P2c: the snapshot of the settings (script, params, mods, system settings, grid slots, audio settings): nothing else of the folder, no audio, tape or samples
-        std::string snap = info_->getSnapshot();
+        std::string snap = dropRestartOnly(info_->getSnapshot()); // P2k: what is for a restart only is not the project's
         if (snap.size() > kMaxSnap) snap.clear();
         if (!snap.empty()) {
             s.writeInt32u(kChunkSnap);
@@ -369,7 +370,7 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     info_->setDevRecord(newRec);
     info_->setSnapshot(newSnap);
     info_->saveCount.store(count);
-    if (wasStarted && (newRec != oldRec || newSnap != oldSnap || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
+    if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
     char b[200];
     std::snprintf(b, sizeof b, "state RESTORED from the host (it had been saved %u times): test value %d, gain %.1f dB, tones %s, this instance is %08x", count, (int)test, gain, tones ? "on" : "off", id);
     logText(&tag_, b);

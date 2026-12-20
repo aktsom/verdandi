@@ -83,6 +83,7 @@ extern "C" int csn_path_ok(const char *rel) {
     }
     if (r[0] == '/' || r.find("..") != std::string::npos || r.find("//") != std::string::npos) return 0;
     if (r == "audio.conf" || r == "ui.conf") return 1;
+    if (r == "restart/box.conf" || r == "restart/midimap.conf" || r == "restart/screen-window.conf") return 1; // P2k: for a restart of the companion only; written to the home under the name after "restart/"
     if (csn_is_project_entry(rel)) return 1;
     if (r.compare(0, 10, "dust/data/") != 0) return 0;
     int depth = 0;
@@ -120,7 +121,7 @@ extern "C" int csn_restore(const char *snapshot, const char *home_utf8, char *re
             refused++;
             continue;
         }
-        std::string full = home + "/" + rel;
+        std::string full = home + "/" + (rel.compare(0, 8, "restart/") == 0 ? rel.substr(8) : rel);
         if (rel.compare(0, 17, "dust/data/system.") == 0 && rel.find('/', 10) == std::string::npos) // P2e: the system's files (system.state, ...) are in this instance's own folder <home>/system/, dust/data is shared by every instance. The snapshot keeps its names (projects of earlier builds read the same way)
             full = home + "/system/" + rel.substr(10);
         if (csn_is_project_entry(rel.c_str())) { // P2d: always written, a file of an earlier start is not newer than the project (it is taken away when norns has read it)

@@ -101,6 +101,17 @@ int main(int argc, char **argv) {
         CHECK(st.find("script = '/home/we/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script path is back");
         CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");
     }
+    {   // P2k: "restart/" entries (the look, the MIDI MAP settings, the screen window) are written to the home under the name after "restart/"; a file that is there stays; other names after restart/ are refused
+        std::string home4 = dir + "/id-restart/home";
+        CHECK(csn_path_ok("restart/box.conf") && csn_path_ok("restart/midimap.conf") && csn_path_ok("restart/screen-window.conf") && !csn_path_ok("restart/audio.conf") && !csn_path_ok("restart/../x") && !csn_path_ok("restart/"), "the restart-only paths");
+        std::string sn = "VSNAP1\n" + entry("restart/box.conf", "style=pixel\nbox=ff8800\n") + entry("restart/midimap.conf", "on_clash=both\n") + entry("restart/evil.sh", "no\n") + entry("audio.conf", "monome_serial=m2\n");
+        csn_restore(sn.c_str(), home4.c_str(), rep, sizeof rep);
+        CHECK(slurp(home4 + "/box.conf") == "style=pixel\nbox=ff8800\n" && slurp(home4 + "/midimap.conf") == "on_clash=both\n", "the look and the MIDI MAP settings are back under their own names");
+        CHECK(!exists(home4 + "/restart") && !exists(home4 + "/evil.sh") && !exists(home4 + "/restart/evil.sh"), "no restart folder, nothing else written");
+        put(home4 + "/box.conf", "style=aluminium\n");
+        csn_restore(sn.c_str(), home4.c_str(), rep, sizeof rep);
+        CHECK(slurp(home4 + "/box.conf") == "style=aluminium\n", "a file that is there is kept");
+    }
     printf("comp_snap_test: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
