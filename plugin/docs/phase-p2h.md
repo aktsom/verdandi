@@ -19,3 +19,6 @@ No change: every line is under `VERDANDI_COMPANION` (C++), `VERDANDI_COMPANION_A
 | `linux/tests/ctrl_s_test.lua` | linux job (windows and linux settings, plug-in and standalone) | box text and time, no knob from Ctrl+letter, standalone unchanged |
 | `plugin/tests/companion_snapshot_test.lua` (18) | linux job | the box is drawn, goes after 5 s |
 | `plugin/ci/p2h-chain.ps1` | assemble job, real companion | two X: the program lives; hidden / shown reports; the plug-in's log has no "ended" |
+
+## Push measurement (step 1, approved by the owner)
+Log line "push-measure" in norns.log every 5 s while controller messages arrive. Step 2 not built.

@@ -331,3 +331,9 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - Q5: One shared dust (junctions) or a separate dust per instance?
 - Q6 (fix round 1): The companion is kept 30 s after the host deactivates the plug-in (D-P1-9). Shorter, longer, or never kept?
 - Q7 (fix round 2): Packs a script installs into the standalone's extensions are not visible to the plug-in (D-P1-13). Is that acceptable, or should the plug-in also read the standalone's extensions when they exist (risk: the same class twice, sclang stops)?
+
+
+## D-P2H-5 (owner's P2h answers, measurement built)
+- The owner accepted that Ctrl+Q and F10 only hide the window in the plug-in's norns.
+- The owner approved the Push measurement (Task 3, step 1): built, log only, plug-in only (`audio_backend_pump.c`, companion-only file; the standalone is untouched). Every 5 s with controller messages it writes one "push-measure" line to norns.log: messages, host blocks, blocks that held two or more, most in one block, block size range, widest spread inside one block. **Step 2 (the fix) is NOT built; it waits until the owner has seen the numbers.**
+- Task 4 redone as a full design in design-next.md section J (screens, table, answers). Nothing built; the owner decides row by row. Open for the owner: WATCH drop?, MIDI ACTIONS drop?, name UI BUTTONS?, presets holding the settings (J6) yes/no, DELETE loads shipped (J5), add ARC KEYS ACCEL row, help line style (J9).

@@ -182,10 +182,44 @@ static pthread_t thread;
 static float carry[2 * (CHUNK_MAX + 8192)]; /* interleaved: what crone made but the host has not asked for yet */
 static unsigned carry_n;
 
+/* P2h, Push encoder feel, step 1: a MEASUREMENT, log only. How the host's controller messages (0xB0) are spread over the host blocks: Live gives the MIDI of one block together, and run_block hands them to norns in one loop.
+ * Every 5 seconds in which a controller message came, one line in norns.log: the blocks with controller messages, how many held two or more, the most in one block, the block sizes, and the widest spread (in frames,
+ * from the events' own sample offsets) between the first and the last controller message of one block. It changes nothing a script or norns sees. */
+static struct {
+    uint64_t start_us;
+    uint32_t cc_total, blocks_cc, blocks_multi, max_in_block, fmin, fmax, max_spread;
+} PM;
+static void pm_block(const cipc_desc *d, const cipc_midi *ev) {
+    uint32_t n = 0, lo = 0xffffffffu, hi = 0;
+    for (uint32_t i = 0; i < d->midi_count; i++) {
+        if ((ev[i].status & 0xf0) != 0xb0) continue;
+        n++;
+        if (ev[i].offset < lo) lo = ev[i].offset;
+        if (ev[i].offset > hi) hi = ev[i].offset;
+    }
+    if (n == 0) return;
+    if (PM.start_us == 0) PM.start_us = cipc_now_us();
+    PM.cc_total += n;
+    PM.blocks_cc++;
+    if (n >= 2) PM.blocks_multi++;
+    if (n > PM.max_in_block) PM.max_in_block = n;
+    if (PM.fmin == 0 || d->frames < PM.fmin) PM.fmin = d->frames;
+    if (d->frames > PM.fmax) PM.fmax = d->frames;
+    if (hi - lo > PM.max_spread) PM.max_spread = hi - lo;
+}
+static void pm_report(uint64_t now) {
+    if (PM.start_us == 0 || now - PM.start_us < 5000000ull) return;
+    fprintf(stderr, "companion: push-measure: %u controller messages in %u host blocks; %u blocks held two or more; the most in one block %u; block size %u to %u frames; widest spread inside one block %u frames (%.1f ms at 48 kHz)\n",
+            PM.cc_total, PM.blocks_cc, PM.blocks_multi, PM.max_in_block, PM.fmin, PM.fmax, PM.max_spread, PM.max_spread * 1000.0 / 48000.0);
+    fflush(stderr);
+    memset(&PM, 0, sizeof PM);
+}
+
 static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     static float outL[CIPC_MAX_BLOCK], outR[CIPC_MAX_BLOCK], tmp[2 * CHUNK_MAX];
     unsigned n = d->frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d->frames;
     vcomp_midi_fn mf = __atomic_load_n(&midi_fn, __ATOMIC_ACQUIRE);
+    pm_block(d, ev); /* (P2h, the measurement above: it only counts) */
     for (uint32_t i = 0; i < d->midi_count; i++) {
         uint8_t b[3] = {ev[i].status, ev[i].d1, ev[i].d2};
         int len = (b[0] >= 0xC0 && b[0] < 0xE0) ? 2 : 3; /* program change and channel pressure have one data byte */
@@ -294,6 +328,7 @@ static void pump_loop(void) {
         int r = cipc_comp_next(&C, 20, &d, ev, 256);
         uint64_t now = cipc_now_us();
         cipc_add(&C.sh->comp_heartbeat, 1);
+        pm_report(now);
         uint64_t hb = cipc_load(&C.sh->plug_heartbeat);
         if (hb != hb_seen) {
             hb_seen = hb;

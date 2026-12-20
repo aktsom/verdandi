@@ -309,43 +309,98 @@ File-drop test build, messages for a missing script, mod or sample when a projec
 
 **Idea only (status window, not touched now).** One line in the status window with the size of the companion folders, so the owner can see where space goes.
 
-## J. The CONTROLS menu (design only, nothing built; the owner has not seen it yet)
-**The owner's message for this task was cut off after "Directly below the MIDI MAP folder, in the CONTROLS list, the related settings as rows:"**. What follows uses the settings that are rows of the page today; the rest of the list and the table the owner asked for must be checked against the owner's full text before anything is built.
+## J. The CONTROLS menu (design only, nothing built; the owner has not seen it yet). Redone for the owner's complete task text
+**Nothing is removed or renamed in the program before the owner has decided row by row.** The words in capitals are what the norns screen would show.
 
-**Rename.** The SYSTEM entry MIDI MAP becomes CONTROLS. It opens a list; the first row is the folder MIDI MAP, and below it the related settings as rows.
-
+### J1. The screens (norns screen 128 x 64: five rows and one help line at the foot, as the MIDI MAP page has today)
 ```
-SYSTEM                      CONTROLS (list)                 MIDI MAP (the folder)
- DEVICES >                   > MIDI MAP        >              > PRESET      PUSH 2
- AUDIO >                       ON CLASH        PARAMS MAP       DEVICE      VERDANDI HOST
- MODS >                        ARC KEYS        ON               CHANNEL     1
- SCREEN >                      ARC DRAG        UP/DOWN          LEARN
- THEME >                       ARC TRAIL       42               E1  E2  E3
- > CONTROLS >                  MIDI ACTIONS    ON               K1  K2  K3
- CLEAN UP >                                                     A1  A2  A3  A4
- RESET                                                          ARC KEY
- RESTART                                                        UI BUTTONS    14 OF 14
-                                                                SAVE AS
-                                                                SAVE AS PUSH 2
-                                                                DELETE
+SYSTEM                  CONTROLS                       CONTROLS > MIDI MAP
+ DEVICES >               > MIDI MAP          >           > PRESET        PUSH 2
+ AUDIO >                   ARC KEYS          ON            DEVICE        VERDANDI HOST
+ MODS >                    ARC KEYS ACCEL    OFF           CHANNEL       1
+ SCREEN >                  ARC DRAG          UP/DOWN       LEARN         K3
+ THEME >                   ARC TRAIL         42            E1  E2  E3    (three rows)
+ > CONTROLS >              ON CLASH          PARAMS MAP    K1  K2  K3    (three rows)
+ CLEAN UP >                                                A1 A2 A3 A4   (four rows)
+ RESET                                                     ARC KEY
+ RESTART                                                   UI BUTTONS    14 OF 14
+                                                           SAVE AS       NAME...
+                                                           SAVE AS PUSH 2   K3
+                                                           DELETE        * MY PRESET
 ```
-Keys as everywhere in norns: E2 moves, E3 changes a value or opens, K3 opens / confirms, K2 goes back one level (from the folder to the list, from the list to SYSTEM).
+Inside the folder the screen shows five rows at a time and scrolls, as the page does today. The settings of the CONTROLS list are the rows that are on the one flat page today: there is no separate settings page. The detail pages of E1 to E3, K1 to K3, A1 to A4, ARC KEY and the UI BUTTONS are as today (J7).
+```
+ 128 x 64 pixels, the CONTROLS list                    the MIDI MAP folder, row PRESET selected
++--------------------------------------------+       +--------------------------------------------+
+| CONTROLS                                   |       | MIDI MAP                                   |
+|--------------------------------------------|       |--------------------------------------------|
+| > MIDI MAP                              >  |       | > PRESET                         PUSH 2    |
+|   ARC KEYS                             ON  |       |   DEVICE                  VERDANDI HOST    |
+|   ARC KEYS ACCEL                      OFF  |       |   CHANNEL                             1    |
+|   ARC DRAG                        UP/DOWN  |       |   LEARN                              K3    |
+|   ARC TRAIL                            42  |       |   E1                          CC15 REL 2S  |
+|                                            |       |                                            |
+| ALL MY MAPPINGS, PRESETS AND UI BUTTONS    |       | THE SAVED SET OF MAPPINGS IN USE           |
++--------------------------------------------+       +--------------------------------------------+
+```
+(ON CLASH is the sixth row of the list; the list scrolls by one row.)
 
-**Where each row of today's page goes** (today: one flat page with 24 rows):
-| Today (MIDI MAP page) | New place | Note |
-|---|---|---|
-| DEVICE, CHANNEL, PRESET, LEARN | CONTROLS > MIDI MAP, top | PRESET first: it is the choice the owner makes most |
-| E1 E2 E3, K1 K2 K3, A1 to A4, ARC KEY | CONTROLS > MIDI MAP | the same detail pages as today |
-| ACTIONS | CONTROLS > MIDI MAP, named UI BUTTONS | the owner's name; the pages inside stay (ASSIGN ALL, the 14 actions, CLEAR ALL) |
-| SAVE AS, SAVE AS PUSH 2, DELETE | CONTROLS > MIDI MAP, bottom | DELETE only for the owner's own preset, as today |
-| WATCH | CONTROLS > MIDI MAP, below ARC KEY (to be confirmed) | the owner did not name it |
-| ON CLASH | CONTROLS list | setting |
-| ARC KEYS | CONTROLS list | setting |
-| ARC DRAG | CONTROLS list | setting |
-| ARC TRAIL | CONTROLS list | setting |
-| MIDI ACTIONS | CONTROLS list | setting (on / off for the UI buttons) |
-Nothing changes in what is stored (`midimap.conf`, presets) or in the key names; this only moves rows and renames one entry. Mac: the entry does not exist there (computers only, as today).
+### J2. "Actions" renamed UI BUTTONS: what the official name is
+The Verdandi manual (`linux/manual/manual.html`) calls the buttons "the buttons above the device" and "the page buttons" (the right-click item "Show the page buttons", "hide the row of buttons"), and the MIDI MAP rows ACTIONS and MIDI ACTIONS ("MIDI actions enabled" in the right-click menu). **There is no official name "UI BUTTONS" in the docs; it is the owner's name.** The buttons are MIX, TAPE, HOME, PARAMS, MIC (input), GRID, ARC, KEYS, MAIDEN, MANUAL, MUTE (the 11 of the row) and, as actions that have no button: DETACH, FULLSCREEN, SCREENSHOT; in the file: mix, tape, home, params, input, grid, arc, pin, maiden, manual, mute, detach, fullscreen, screenshot (14). Two of those are not buttons of the row (DETACH, FULLSCREEN, SCREENSHOT); and PIN is a button in the plug-in's window. "UI BUTTONS" is therefore a fair name for the 11 and slightly off for the other three; "WINDOW BUTTONS" would cover them. The word in the stored files (`actions=`, `act.*`) stays: only the label on the screen would change.
 
+### J3. MIDI ACTIONS: exactly what it does
+It is the switch `actions=1` (on) / `actions=0` (off) in `midimap.conf`. **Off: none of the 14 UI buttons answers to MIDI; the mappings of E, K and A keep working and nothing is forgotten. On: a mapped pad or button presses the UI button.** The same switch is the right-click item "MIDI actions enabled" and Ctrl+Shift+M in the standalone's window. The owner does not think a toggle is needed: if there are UI button mappings he wants them on; if there are none, nothing happens either way. Cost of removing the row: the only way to switch them all off without clearing them is then the window's menu item. **Suggestion: drop the row, keep the switch in the window's menu and on Ctrl+Shift+M; the owner decides.**
+
+### J4. ON CLASH: what clashes with what
+Some CCs are used twice: once as a map of a script's params (PARAMS > EDIT > MAP: a CC is assigned to a parameter of the running script) and once as a control of MIDI MAP (e.g. E1 = CC 15). When the Push sends that CC, both could answer. `on_clash=params` (shown PARAMS MAP, the default): the script's params MAP gets the message and the MIDI MAP control stays quiet for it. `on_clash=both` (BOTH): the parameter moves and the knob/key turns too. A control that clashes is marked `!` in the list. It only matters when a script's params are mapped to the same CC as a control; otherwise the row does nothing.
+
+### J5. SAVE AS, SAVE AS PUSH 2, DELETE
+- **SAVE AS ...** exists today (asks for a name; the new preset holds the mappings and the actions, not DEVICE and CHANNEL). It stays next to SAVE AS PUSH 2. Name rules as today (the name "push 2" is only for SAVE AS PUSH 2).
+- **DELETE.** Today (P2g): deletes the owner's file, sets the label CUSTOM and **keeps the values on the screen** (the shipped mapping is only loaded when PRESET is chosen again). Proposal: the confirm line says what it does ("DELETE MY PUSH 2? THE SHIPPED ONE LOADS"), and for the preset "push 2" the shipped PUSH 2 mapping is loaded at once (mapping lines, devices and settings as if PRESET PUSH 2 had been chosen). For another own preset there is no shipped one with that name: it would say "DELETE <name>? THE MAPPING STAYS AS CUSTOM" and keep the values. The owner asked for "loads the shipped one": if he means every delete should load a shipped preset, the choice is which one (NONE, or PUSH 2). **Not built: waits for the owner.**
+
+### J6. The settings are saved and shared together with the preset (proposal; changes what a preset holds)
+Today the settings ARC KEYS, ARC KEYS ACCEL, ARC DRAG, ARC TRAIL, ON CLASH and MIDI ACTIONS are in `midimap.conf` (the active file, per home) and not in a preset, so SAVE AS PUSH 2 does not save them, and a new instance gets them only from the program's defaults for a new plug-in instance (P2g). Proposal: a preset file also holds those settings (as lines like `arc_trail=42`), SAVE AS and SAVE AS PUSH 2 write them, choosing a preset applies them; **DEVICE and CHANNEL stay out** (they belong to the instance / the machine). Result: the plug-in's new instance starts exactly as the owner left "push 2", and the standalone and every instance read the same settings from the same file. **What changes:** (1) choosing a preset that carries settings changes those settings (a preset without them, all existing files and the shipped GENERIC and NONE, leaves them as they are: nothing old changes); (2) the shipped PUSH 2 carries the owner's settings (trail 42, arc keys on, drag up/down, clash params, MIDI actions on), so the special "new instance" defaults of P2g go away; (3) an old build reading a new preset file sees lines it does not know (it keeps going; one log line). **Needs the owner's yes.**
+
+### J7. ARC KEYS ACCEL: the plug-in menu against the standalone menu
+The two menus are the same file (`lua/core/menu/midimap.lua`), so there is no difference between them. **There is no row for `arc_keys_accel` in either, and none in the build of 0.10.22 (8238eaf):** the setting is read from and written to the file (`S.set_arc_keys_accel`, used by the layer) but the menu never had a row for it. What the owner remembers in the standalone is probably ACCEL of the arc encoders (A1 to A4: off / low / high) or the file line. In E1 to E3 only SENS is shown (MODE, SENS, NUMBER, DEVICE, CHANNEL, CLEAR; gain and accel belong to the arc encoders A1 to A4: correct as built). **ARC KEYS ACCEL in plain words:** when you hold one of the computer keys 5/6, T/Y, G/H, B/N that turn the virtual arc, the turn speeds up (a ramp) while held; off = every repeat is one step. Needs a row (it is in the owner's list for CONTROLS): a small build, after the owner's yes.
+
+### J8. WATCH, in one sentence, and whether it is needed
+WATCH shows what a MIDI control sends (the device, the last six values and which format they look like) while the owner turns or presses it. **It is a tool to find out what an unknown controller sends; LEARN does the same job while mapping and suggests the format, so WATCH is not needed for daily use.** Suggestion: drop it from the list (or keep it at the very end of the MIDI MAP folder); the owner decides.
+
+### J9. A help line for the selected row
+The page has one line at the foot (y 64, 126 pixels, about 24 characters in the norns font), used today for hints and messages. The plain sentences below are 50 to 90 characters: they do **not** fit as written. Ways to show them: (a) a short form of at most 24 characters in the line ("HOLD KEYS: SPEED UP"); (b) the full sentence scrolls slowly through the line (marquee) after the row has been selected for a second; (c) K1 held shows the whole sentence over the screen as a box (K1 is the norns menu key: not free); (d) the sentences stay in the manual and the table below. **Suggestion: (a) always, (b) for the long ones**; nothing is built.
+
+### J10. Show/hide: the button in Live's own device header (later wish; how it could work)
+Live draws a button in the header of a plug-in device that shows and hides the plug-in's window; for a VST3 this opens and closes the plug-in's editor view. The plug-in already gets both calls (`attachedToParent` when Live opens the view, `removedFromParent` when it closes it). So: view attached = show the norns window (and bring it to the front), view removed = hide it; the small status window becomes a part of the view or a line on it (secondary, as the owner said). **Limits:** (1) the X of the norns window hides the window but Live's button still thinks it is open: the next click on Live's button closes the view (nothing visible) and the one after opens it: two clicks; Live cannot be told to close its view from the plug-in; (2) a project that is opened with Live's view closed would start with the norns window hidden unless the plug-in remembers the last state in the project (proposal: remember, default shown); (3) Live creates the view only when the owner opens it: the companion must not depend on it for anything else (it does not). The "Show/hide norns" button of the status window is built and stays as the way that does not depend on Live.
+
+### J11. The table: one row per row of the menu (nothing is removed before the owner decides row by row)
+(Standalone: Windows and Linux; the Mac has no MIDI MAP. "yes" = the row exists and works there.)
+| Name | What it does (one sentence) | Standalone | Plug-in | Suggestion |
+|---|---|---|---|---|
+| MIDI MAP (folder) | holds everything a MIDI control can be mapped to | yes (the flat page) | yes | keep (new: a folder) |
+| PRESET | chooses the saved set of mappings: NONE, PUSH 2, GENERIC REL 2S or one of the owner's | yes | yes | keep, first row of the folder |
+| DEVICE | which MIDI device the mappings listen to (ANY, one device, or "Verdandi host" in the plug-in) | yes | yes | keep |
+| CHANNEL | which MIDI channel they listen to (ANY or 1 to 16) | yes | yes | keep |
+| LEARN | click a control in the norns window, then move the knob or press the button on the controller | yes | yes | keep |
+| E1, E2, E3 | which MIDI knob turns norns' encoder 1, 2, 3 | yes | yes | keep |
+| K1, K2, K3 | which MIDI button presses norns' key 1, 2, 3 | yes | yes | keep |
+| A1 to A4 | which MIDI knob turns the four rings of the virtual arc (with GAIN, ACCEL, ONE TURN) | yes | yes | keep |
+| ARC KEY | which MIDI button is the arc's round key (HOLD or LATCH) | yes | yes | keep |
+| ACTIONS (UI BUTTONS) | which pads or buttons press the buttons of the norns window (MIX, TAPE, HOME, PARAMS ...) | yes | yes | keep; rename (J2) |
+| WATCH | shows what an unknown MIDI control sends | yes | yes | drop (J8) |
+| SAVE AS | saves the mappings (and the UI buttons) as a preset with a name the owner types | yes | yes | keep |
+| SAVE AS PUSH 2 | writes the current mappings over the preset "push 2" (the one all instances and the standalone share) | yes (Windows, Linux) | yes | keep |
+| DELETE | deletes the owner's saved preset (only for one of his own) | yes | yes | keep; say what it does and load the shipped one at once (J5) |
+| ON CLASH | who answers when a CC is also a script's params MAP: PARAMS MAP or BOTH | yes | yes | keep, in the CONTROLS list (J4) |
+| ARC KEYS | switches the computer keys 5/6 T/Y G/H B/N that turn the virtual arc on or off | yes | yes (needs the arc window open) | keep, in the CONTROLS list |
+| ARC KEYS ACCEL | a held arc key speeds up (a ramp) | file only | file only | add the row (J7); the owner asked for it |
+| ARC DRAG | how a mouse drag turns an arc ring: UP/DOWN or round the ring | yes | yes | keep, in the CONTROLS list |
+| ARC TRAIL | how long the arc ring keeps turning after a flick (OFF, 1 to 64) | yes | yes | keep, in the CONTROLS list |
+| MIDI ACTIONS | switches all the UI-button mappings on or off at once | yes | yes | drop (J3); the owner decides |
+The detail pages (kept as they are): E1 to E3: LEARN, NUMBER, DEVICE, CHANNEL, MODE, SENS, CLEAR. K1 to K3: LEARN, TYPE, NUMBER, DEVICE, CHANNEL, THRESHOLD, CLEAR. A1 to A4: LEARN, NUMBER, DEVICE, CHANNEL, MODE, GAIN, ACCEL, ONE TURN, CLEAR. ARC KEY: as K plus MODE. UI BUTTONS: ASSIGN ALL, the 14, CLEAR ALL; one button: LEARN, KIND, NUMBER, DEVICE, CHANNEL, THRESHOLD or FORMAT and DIRECTION, CLEAR.
+
+### J12. Left open (the owner's NOT NOW list; nothing is built)
+Push 2 stages 2 to 4 (instance switching, lights, screen), the Live macro parameters, Maiden in the plug-in, instance names, the file drop, the "save as default for new" button.
 
 ## K. Push encoder feel in the plug-in (P2h, task 3): what the code does; nothing changed
 **What the owner sees:** E1 to E3 of the Push (CC15/71/72, rel2c, sens 2) are jumpy in the plug-in, not in the standalone; very slow turns hardly move a row, fast turns jump; the sensitivity does not help much.

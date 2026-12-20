@@ -103,3 +103,5 @@ Stage P2 (stems on the six mono / three stereo buses) after the owner's results 
 
 ### P2f result
 Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-run of a timing check). See `plugin/docs/phase-p2f.md`. Waiting for the owner's hands-on test and answers (`plugin/DECISIONS.md` D-P2F-1..5, `plugin/docs/design-next.md` section G).
+
+- P2h (local): Push measurement built (log only, plug-in only, not yet in CI); CONTROLS menu design redone in design-next.md section J (design only). Push waits for the standalone zip on the release.
