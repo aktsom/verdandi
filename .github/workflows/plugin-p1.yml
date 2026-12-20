@@ -392,3 +392,12 @@ jobs:
         run: |
           export BASE_SHA="$(git rev-parse 'safe-before-plugin^{commit}')"
           plugin/ci/publish-release.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: m1-zip
+          path: standalone-zip
+      - name: add the standalone zip of this build to plugin-test-latest (Verdandi-Standalone-P2g-<commit>.zip; windows-latest and the Linux package are not touched)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP: standalone-zip/Verdandi-windows-latest.zip
+        run: plugin/ci/publish-standalone.sh

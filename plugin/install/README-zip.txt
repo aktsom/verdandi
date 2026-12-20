@@ -140,3 +140,7 @@ PUSH 2 AND THE MIDI MAP PRESET "push 2" (build of P2g)
 
 LOG SIZE
   The logs of the plug-in and of the program next to it never grow without limit: at 5 MB a log moves to name.1.log (the older one is replaced). At most 26 log files, about 130 MB in all. You do not have to delete anything.
+
+THE STANDALONE WITH PUSH 2 (Verdandi-Standalone-P2g-<commit>.zip, same release)
+  The Windows standalone built from the same commit. Unpack it into a NEW empty folder (it holds a folder called Verdandi: never unpack over your 0.10.22 folder). Do not use update-and-run.cmd of this build (it fetches the older windows-latest).
+  Your files in %USERPROFILE%\Verdandi are not replaced. To go back: close Verdandi and start Verdandi.exe from the old folder.

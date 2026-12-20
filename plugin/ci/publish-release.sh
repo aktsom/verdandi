@@ -23,6 +23,8 @@ cat > "$WORK/notes.md" <<EON
 **Verdandi Companion Test, stage P1** (a VST3 instrument for Ableton Live on Windows: Verdandi runs inside it; the six mono / three stereo extra outputs stay silent until stage P2). Build of commit \`$SHORT\` ([run]($RUN_URL)).
 
 Download \`$NAME\` (the same file as \`Verdandi-Companion-Test-latest.zip\`), unzip it, run \`install.cmd\`. README.txt is inside the zip. This is a separate project from the Verdandi standalone: it has its own release and does not touch \`windows-latest\` or the Linux package.
+
+The release also holds \`Verdandi-Standalone-P2g-<commit>.zip\`: the Windows STANDALONE built from the same commit (0.10.22 with the P2g changes of the MIDI MAP preset push 2). It unpacks to a folder named \`Verdandi\`: unpack it into a NEW empty folder, never over your 0.10.22 folder, and do not run its update-and-run.cmd (that fetches windows-latest).
 The commit of the build is in the file name and in BUILD.txt (the tag of this release stays on the commit the plug-in project started from).
 EON
 ASSETS=("$WORK/$NAME" "$WORK/$NAME.sha256" "$WORK/Verdandi-Companion-Test-latest.zip" "$WORK/Verdandi-Companion-Test-latest.zip.sha256" "$WORK/BUILD.txt")

@@ -93,6 +93,8 @@ Log cap (P2g, after the owner's yes): every plug-in and companion log moves to `
 ### P2g result
 Build 48f3d28 on `plugin-test-latest` (run 50527656421, green). See `plugin/docs/phase-p2g.md`. Waiting for the owner's hands-on test and answers (D-P2G-1 Ctrl+S, window question).
 
+P2g standalone: the publish job adds `Verdandi-Standalone-P2g-<commit>.zip` to `plugin-test-latest` (D-P2G-7). Not yet run: it runs on the push that carries it.
+
 ## Next
 Stage P2 (stems on the six mono / three stereo buses) after the owner's results of P1.
 
