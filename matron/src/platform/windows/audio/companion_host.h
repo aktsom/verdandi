@@ -61,6 +61,12 @@ void vcomp_dev_set_choice(const char *text);
 void vcomp_dev_set_status(const char *text);
 void vcomp_set_stop_hook(void (*fn)(void));
 
+/* P2o: the "active instance" for the Push (plugin/src/push_active.h). push_pass: 1 = this instance may read the Push's own MIDI port (it is the active instance, or no instance is yet; also 1 when there is no plug-in).
+ * push_readers: the number of Push ports this instance has open for reading (the plug-in only lets an instance with one take part). push_counts: what the gates of those ports dropped / gave to norns after a handover. */
+int vcomp_push_pass(void);
+void vcomp_push_readers(int delta);
+void vcomp_push_counts(unsigned long long dropped, unsigned long long replayed);
+
 /* the latest host facts (thread safe: a seqlock inside) */
 void vcomp_get_host_state(vcomp_host_state *out);
 

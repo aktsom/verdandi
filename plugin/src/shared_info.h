@@ -81,6 +81,12 @@ struct SharedInfo {
     void setDevText(const std::string &t) { std::lock_guard<std::mutex> g(devMx); devText = t; }
     std::string getSnapshot() const { std::lock_guard<std::mutex> g(devMx); return snapshot; }
     void setSnapshot(const std::string &t) { std::lock_guard<std::mutex> g(devMx); snapshot = t; }
+    // P2o: the "active instance" for the Push (push_active.h): may this instance read the Push's own port now (what the plug-in wrote into the shared memory), does it have a Push port open (the companion says), what its gates did,
+    // and the last time this instance became the active one (what claimed, how long the handover took)
+    std::atomic<bool> pushPass{true}, pushReader{false};
+    std::atomic<uint64_t> pushDropped{0}, pushReplayed{0};
+    std::atomic<uint32_t> pushLastKind{0}, pushLastD1{0}, pushHandovers{0};
+    std::atomic<int64_t> pushLastAtMs{0}, pushLastLatencyUs{0};
     std::atomic<uint64_t> midiDropStarting{0}, midiDropOffline{0}; // P2a: what "MIDI dropped" is made of
     std::atomic<uint64_t> compDelivered{0}, compNoDev{0}, compTicks{0}, compStarts{0}, compStops{0}, compSpps{0}, compClockNoDev{0};
     std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so

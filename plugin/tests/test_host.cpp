@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <new>
 #include <sstream>
 #include <string>
@@ -1285,6 +1286,103 @@ int main(int argc, char **argv) {
     checkTones(C, -30.0, "instance C gain -30 dB");
     checkTones(A, companion::kDefaultGainDb, "instance A still at its own gain");
     shutdown(C);
+
+    // ---- P2o: the active instance for the Push. Two instances whose (stand-in) companions read a Push port: before any claim both may read it; a note that Live hands to one of them (a touched encoder) makes it
+    // the active instance and the other one is held; a note for the other moves it back. The stand-in writes every change of the flag into a file ("inst=<n> pass=<0|1>").
+    {
+        std::string pf = g_logPath + ".push";
+        std::remove(pf.c_str());
+        setEnvVar("STUB_PUSH_READER", "1");
+        setEnvVar("STUB_PUSH_FILE", pf.c_str());
+        Inst P, Q;
+        CHECK(createInst(mod, host, P, audio, nullptr) && createInst(mod, host, Q, audio, nullptr), "P2o: create two instances");
+        CHECK(prepare(P, kRealtime, 1) && prepare(Q, kRealtime, 1), "P2o: prepare two instances");
+        auto flags = [&](std::map<int, int> &m) {
+            m.clear();
+            std::string txt;
+            fileBytes(pf.c_str(), txt);
+            std::istringstream is(txt);
+            std::string line;
+            while (std::getline(is, line)) {
+                int a = 0, b = 0;
+                if (std::sscanf(line.c_str(), "inst=%d pass=%d", &a, &b) == 2) m[a] = b;
+            }
+        };
+        auto pace = [&](int ms) { // real-time blocks of both instances (128 frames = 2.7 ms), so the plug-in's confirm time passes
+            auto t0 = std::chrono::steady_clock::now();
+            while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < ms) {
+                runBlock(P, 128);
+                runBlock(Q, 128);
+                sleepMs(3);
+            }
+        };
+        auto note = [&](Inst &I, int pitch) {
+            Event e{};
+            e.type = Event::kNoteOnEvent;
+            e.noteOn.channel = 0;
+            e.noteOn.pitch = (int16)pitch;
+            e.noteOn.velocity = 1.0f;
+            e.noteOn.noteId = -1;
+            I.events.addEvent(e);
+            runBlock(I, 128);
+            I.events.clear();
+        };
+        auto waitFlags = [&](int wantLow, int wantHigh, int ms) { // the stand-ins report: flag of the lower instance number = wantLow, of the higher = wantHigh
+            auto t0 = std::chrono::steady_clock::now();
+            std::map<int, int> m;
+            while (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < ms) {
+                pace(30);
+                flags(m);
+                if (m.size() == 2 && m.begin()->second == wantLow && m.rbegin()->second == wantHigh) return true;
+            }
+            return false;
+        };
+        pace(1500); // both companions are up (the stand-in is quick)
+        std::map<int, int> fm;
+        flags(fm);
+        CHECK(fm.size() == 2, "P2o: both stand-in companions report their flag (%zu)", fm.size());
+        int lo = fm.empty() ? 0 : fm.begin()->first, hi = fm.empty() ? 0 : fm.rbegin()->first;
+        bool both = fm.size() == 2 && fm.begin()->second == 1 && fm.rbegin()->second == 1;
+        CHECK(both, "P2o: before any claim both instances may read the Push (as in P2m)");
+        Inst &low = P; // P was made first: the lower instance number
+        auto t0 = std::chrono::steady_clock::now();
+        note(low, 3); // a touched encoder reaches the first instance only
+        bool ok1 = waitFlags(1, 0, 3000);
+        double ms1 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ok1, "P2o: a note for the first instance: it stays the reader and the second one is held");
+        CHECK(logHas("Push active instance: " + std::to_string(lo), 3000), "P2o: the log says the first instance is the active one");
+        std::printf("P2o: first claim to the stand-in's flag change seen: about %.0f ms (includes this test's polling)\n", ms1);
+        t0 = std::chrono::steady_clock::now();
+        note(Q, 4); // now the second track is armed and touched
+        bool ok2 = waitFlags(0, 1, 3000);
+        double ms2 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(ok2, "P2o: a note for the second instance moves the Push to it: the first is held");
+        CHECK(logHas("Push active instance: " + std::to_string(hi), 3000), "P2o: the log says the second instance is the active one now");
+        {
+            std::string l = readLog();
+            size_t at = l.find("Push active instance: " + std::to_string(hi));
+            if (at != std::string::npos) std::printf("P2o: log line: %s\n", l.substr(at, l.find('\n', at) - at).c_str());
+        }
+        std::printf("P2o: handover to the second instance, claim to the stand-in's flag: about %.0f ms (includes this test's polling)\n", ms2);
+        // silence changes nothing: no note for a while
+        pace(500);
+        flags(fm);
+        CHECK(fm.size() == 2 && fm.begin()->second == 0 && fm.rbegin()->second == 1, "P2o: with nothing armed (no notes) the last active instance keeps the Push");
+        // the active instance goes away: the other one may read again
+        shutdown(Q);
+        bool back = false;
+        for (int i = 0; i < 100 && !back; i++) {
+            runBlock(P, 128);
+            sleepMs(3);
+            flags(fm);
+            back = fm.count(lo) && fm[lo] == 1;
+        }
+        CHECK(back, "P2o: when the active instance is closed the other one reads the Push again");
+        shutdown(P);
+        setEnvVar("STUB_PUSH_READER", nullptr);
+        setEnvVar("STUB_PUSH_FILE", nullptr);
+        std::remove(pf.c_str());
+    }
 
     // ---- transport and MIDI (A), then the log
     {

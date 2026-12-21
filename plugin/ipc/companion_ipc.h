@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 7u
+#define CIPC_VERSION 8u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
@@ -123,6 +123,9 @@ typedef struct {
     volatile uint64_t plug_stop;         /* 1: end now */
     volatile uint64_t plug_show_seq;     /* P2h (version 7): +1 per press of the plug-in's button "Show or hide the norns window" (the companion flips the window at every count) */
     volatile uint64_t comp_win_hidden;   /* P2h: 1 while the companion's norns window is hidden (the X hides it; written by the companion, shown by the plug-in's window) */
+    volatile uint64_t plug_push_pass;    /* P2o (version 8): 1 = this instance may read the Push's own MIDI port (it is the active instance, or no instance is yet); 0 = it is not the active instance: what the Push sends is held a moment, then dropped. Written by the plug-in (1 at creation) */
+    volatile uint64_t comp_push_reader;  /* P2o: how many Push ports this instance has open for reading (0 = it never takes part in the choice of the active instance) */
+    volatile uint64_t comp_push_dropped, comp_push_replayed; /* P2o: messages of the Push's port dropped because this instance was not the active one / held a moment and then given to norns when it became the active one */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
@@ -241,6 +244,7 @@ static inline int cipc_host_create(cipc_t *b, const char *name, uint32_t instanc
     s->instance_id = instance_id;
     s->rate = rate;
     s->max_block = max_block;
+    s->plug_push_pass = 1; /* P2o: until the plug-in says otherwise this instance reads the Push's port (as before P2o) */
     if (prime > CIPC_FIFO / 2) prime = CIPC_FIFO / 2;
     s->fifo_w = prime; /* the zeros are already there */
     s->magic = CIPC_MAGIC; /* last: the companion accepts the memory only with the magic */

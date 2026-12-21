@@ -166,3 +166,19 @@ THE PROJECT'S CROSS, THE DEVICE ROW AND THE PUSH (build of P2m)
   The DEVICE row shows a mark before the name: - closed port, ? saved port that is missing, + all ports, = this port only. A port that is open has the plain name. A saved port that is missing: the note PORT MISSING: USING HOST shows and the saved name is kept; the port works again when it is plugged in.
   A new instance starts on the Push's user port (ABLETON PUSH 2 2 with Live open) when it is there, else on Verdandi host.
   With DEVICE = ANY a MIDI clock from a real port (a Midronome, loopMIDI) can reach norns too, because norns's midi clock in is set to all devices. Choose a single port as DEVICE, or PARAMS > CLOCK > midi clock in = Verdandi host, to avoid it.
+
+SEVERAL INSTANCES AND THE PUSH: THE ACTIVE INSTANCE (build of P2o)
+  With several Verdandi tracks, the Push controls ONE of them: the "active instance". The rule in one line: the Push controls the Verdandi track that is armed (or on Monitor In) and that you touched the Push for.
+  What you set up, once per Verdandi track:
+    1. DEVICE (SYSTEM > CONTROLS > MIDI MAP) stays on the Push's user port, ABLETON PUSH 2 2 (the default of a new instance). That is where the smooth turning comes from.
+    2. In Live, the track's "MIDI From" must be "Ableton Push 2 (Port 2)" (the Push's user port), NOT "From Push". With "From Push" nothing reaches the plug-in while the Push is in user mode (tested: the plug-in's counters "note on" and "controllers" stay at 0), so the plug-in never learns that this track is meant.
+    3. In Live's MIDI settings, "Track" must be ON for "Ableton Push 2 (Port 2)".
+    4. Arm the track (Monitor Auto) or set Monitor to In, and touch the Push once (touch an encoder, or press a pad). From then on this instance has the Push; the others stop reacting to it. The window's status text says "Push: THIS is the active instance", the log says "Push active instance: 2 (touch note 3)".
+  Good to know:
+    - Until the first touch nobody is active and every instance with DEVICE on the Push port reads the Push, as before. A single instance always works, also if the track's MIDI From is not the Push port (no touch ever arrives, so nothing is held back).
+    - An instance with DEVICE on "Verdandi host" or on another port is never held back and never counts.
+    - Two armed Verdandi tracks: the one with the lowest instance number gets the Push and keeps it. No Verdandi track armed: the last active instance keeps the Push.
+    - Your other tracks can keep "From Push": they are not Verdandi and are not touched by this.
+    - The Push's first message after a switch (a pad or an encoder touch) is held for a moment and given to the new instance, so it is not lost. A Push message in the few milliseconds before the switch can still reach the old instance once.
+    - If the Push does not move a Verdandi track you expect it to: look at the status window of that instance (is "note on" or "controllers" counting when you touch the Push?). If not, the track's MIDI From or "Track" is not on the Push's user port.
+

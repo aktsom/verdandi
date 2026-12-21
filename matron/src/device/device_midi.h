@@ -45,6 +45,7 @@ struct dev_midi {
     // the Windows MIDI layer (platform/windows/midi): the port pair of this device (midi_port.h)
     void *win_port;
     bool win_osc;
+    bool win_push; // P2o (the plug-in's companion): a Push port that is open for reading and behind the gate of the active instance
 #endif
 #endif
 #endif

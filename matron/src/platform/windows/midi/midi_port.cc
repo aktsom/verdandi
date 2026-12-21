@@ -10,6 +10,8 @@
 
 #define RING 8192
 #define PEND 256
+#define HELD 128
+#define HELD_BYTES 64
 
 struct vmidi_port {
     const vmidi_backend *be;
@@ -40,6 +42,14 @@ struct vmidi_port {
     /* P2i: messages that wait for their time (vmidi_port_push_in): a small FIFO, due times in wall_now_us(), never decreasing */
     struct { double due, queued, planned; uint8_t n, b[3]; } pend[PEND];
     size_t pend_head, pend_count;
+
+    /* P2o: the gate (vmidi_port_set_gate): while it says "closed" what comes in is held for hold_us, then dropped; when it opens the held messages that are still fresh go to norns, in order */
+    vmidi_gate_fn gate;
+    void *gate_user;
+    double gate_hold_us;
+    struct { double t; uint8_t n, b[HELD_BYTES]; } held[HELD];
+    size_t held_head, held_count;
+    unsigned long long gate_dropped, gate_replayed;
 };
 
 static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us);
@@ -47,6 +57,29 @@ static double wall_now_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec / 1e3;
+}
+/* (lock held) P2o: held messages: the ones that waited too long are dropped; when the gate is open the rest go into the ring, oldest first */
+static void gate_step(vmidi_port *p, double now) {
+    if (!p->gate) return;
+    int open = -1;
+    while (p->held_count > 0) {
+        size_t h = p->held_head;
+        if (now - p->held[h].t > p->gate_hold_us) {
+            p->gate_dropped++;
+        } else {
+            if (open < 0) open = p->gate(p->gate_user) ? 1 : 0;
+            if (!open) break;
+            for (size_t i = 0; i < p->held[h].n; i++) {
+                if (p->count >= RING) { p->dropped++; continue; }
+                p->ring[(p->head + p->count) % RING] = p->held[h].b[i];
+                p->count++;
+                p->bytes++;
+            }
+            p->gate_replayed++;
+        }
+        p->held_head = (p->held_head + 1) % HELD;
+        p->held_count--;
+    }
 }
 static void rx(void *user, const uint8_t *d, size_t n) {
     vmidi_port *p = (vmidi_port *)user;
@@ -110,6 +143,23 @@ static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double
 
 void vmidi_port_push(vmidi_port *p, const uint8_t *d, size_t n) {
     pthread_mutex_lock(&p->lock);
+    if (p->gate) {
+        gate_step(p, wall_now_us());
+        if (p->held_count > 0 || !p->gate(p->gate_user)) { /* closed (or older messages still wait: the order stays) */
+            if (n > 0 && n <= HELD_BYTES && p->held_count < HELD) {
+                size_t at = (p->held_head + p->held_count) % HELD;
+                p->held[at].t = wall_now_us();
+                p->held[at].n = (uint8_t)n;
+                memcpy(p->held[at].b, d, n);
+                p->held_count++;
+            } else {
+                p->gate_dropped++;
+            }
+            pthread_cond_signal(&p->cond); /* the reader looks again in a moment (it waits in short slices while something is held) */
+            pthread_mutex_unlock(&p->lock);
+            return;
+        }
+    }
     for (size_t i = 0; i < n; i++) {
         if (p->count >= RING) {
             p->dropped++;
@@ -156,8 +206,15 @@ void vmidi_port_push_in(vmidi_port *p, const uint8_t *d, size_t n, double delay_
 }
 
 /* (lock held) moves the messages whose time has come into the ring; returns the wait in microseconds until the next one, or -1 if none waits */
+static double release_due_pend(vmidi_port *p, double now);
 static double release_due(vmidi_port *p) {
     double now = wall_now_us();
+    gate_step(p, now);
+    double w = release_due_pend(p, now);
+    if (p->held_count > 0 && (w < 0 || w > 2000.0)) w = 2000.0; /* P2o: held messages: look again in 2 ms (the gate may open) */
+    return w;
+}
+static double release_due_pend(vmidi_port *p, double now) {
     while (p->pend_count > 0) {
         double due = p->pend[p->pend_head].due;
         if (due > now) return due - now;
@@ -331,4 +388,20 @@ double vmidi_port_tick_age_us(vmidi_port *p) {
      * tick" for such a port, and the CLOCK page of the plug-in said "midi: no clock coming in" while the clock was running */
     if (wall <= 0) return -1;
     return wall_now_us() - wall;
+}
+
+/* P2o */
+void vmidi_port_set_gate(vmidi_port *p, vmidi_gate_fn fn, void *user, double hold_us) {
+    if (!p) return;
+    pthread_mutex_lock(&p->lock);
+    p->gate = fn;
+    p->gate_user = user;
+    p->gate_hold_us = hold_us;
+    pthread_mutex_unlock(&p->lock);
+}
+void vmidi_port_gate_counts(vmidi_port *p, unsigned long long *dropped, unsigned long long *replayed) {
+    pthread_mutex_lock(&p->lock);
+    if (dropped) *dropped = p->gate_dropped;
+    if (replayed) *replayed = p->gate_replayed;
+    pthread_mutex_unlock(&p->lock);
 }

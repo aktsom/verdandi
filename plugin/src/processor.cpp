@@ -5,6 +5,8 @@
 #include <cmath>
 #include "processor.h"
 #include "snap_text.h"
+#include "push_active.h"
+#include <chrono>
 
 #include <cmath>
 #include <cstdio>
@@ -128,6 +130,7 @@ tresult PLUGIN_API CompanionProcessor::terminate() {
     terminated_ = true;
     { std::lock_guard<std::mutex> g(info_->hookMx); info_->dirtyHook = nullptr; } // P2m
     if (link_) link_->stop();
+    pushActive().remove(info_->instanceNo.load()); // P2o: this instance is no candidate for the Push any more (if it was the active one, every other instance reads the Push again)
     if (acquired_) {
         acquired_ = false;
         info_->active.store(false);
@@ -546,6 +549,12 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     SharedInfo &I = *info_;
     nMidi_ = 0;
     blockNo_++;
+    // P2o: the active instance for the Push (push_active.h): a waiting claim whose confirm time is over is decided; the notes and controllers this block carries are claims
+    const int64_t pushNowUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const uint32_t pushNo = I.instanceNo.load(std::memory_order_relaxed);
+    int64_t pushBlockUs = 3000;
+    { double sr = I.sampleRate.load(std::memory_order_relaxed); if (sr > 1000.0 && data.numSamples > 0) pushBlockUs = (int64_t)(data.numSamples * 1e6 / sr); }
+    pushActive().poll(pushNowUs);
 
     // 1. parameters (the test value, the gain, the tones switch) and MIDI controllers (they arrive as parameter changes)
     if (data.inputParameterChanges) {
@@ -565,7 +574,10 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     uint16_t d2 = (uint16_t)(v * 16383.0 + 0.5);
                     I.pushMidi(packMidi(kController, 0, ctrl, d2, (uint16_t)(off > 0xffff ? 0xffff : off)));
                     uint32_t seenCtl = I.midiCtrlSeen.fetch_add(1, std::memory_order_relaxed) + 1;
-                    if (ctrl < 128) queueMidi(0xB0, (uint8_t)ctrl, (uint8_t)(v * 127.0 + 0.5), off);
+                    if (ctrl < 128) {
+                        queueMidi(0xB0, (uint8_t)ctrl, (uint8_t)(v * 127.0 + 0.5), off);
+                        pushActive().claim(pushNo, pushClaimKey(kController, 0, ctrl, d2), PushClaimInfo{kController, ctrl}, pushNowUs, pushBlockUs);
+                    }
                     else if (ctrl == 128) queueMidi(0xD0, (uint8_t)(v * 127.0 + 0.5), 0, off);                 // channel pressure
                     else if (ctrl == 129) { int b14 = (int)(v * 16383.0 + 0.5); queueMidi(0xE0, (uint8_t)(b14 & 0x7f), (uint8_t)(b14 >> 7), off); } // pitch bend
                     else if (ctrl == 130) queueMidi(0xC0, (uint8_t)(v * 127.0 + 0.5), 0, off);                 // program change
@@ -647,6 +659,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                 else if (kind == kNoteOff) queueMidi(0x80 | chn, (uint8_t)d1, v7, off);
                 else queueMidi(0xA0 | chn, (uint8_t)d1, v7, off);
             }
+            if (kind == kNoteOn || kind == kNoteOff) pushActive().claim(pushNo, pushClaimKey(kind, ch, d1, d2), PushClaimInfo{kind, d1}, pushNowUs, pushBlockUs);
             if (kind == kNoteOn) I.midiNoteOn.fetch_add(1, std::memory_order_relaxed);
             else if (kind == kNoteOff) I.midiNoteOff.fetch_add(1, std::memory_order_relaxed);
             else {

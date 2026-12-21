@@ -5,6 +5,7 @@
 #endif
 #include <windows.h>
 
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -14,6 +15,7 @@
 #include "controller.h"
 #include "ids.h"
 #include "log.h"
+#include "push_active.h"
 #include "version.h"
 
 using namespace Steinberg;
@@ -170,6 +172,17 @@ class CompanionView : public CPluginView {
             }
             n += std::snprintf(buf + n, sizeof buf - n, "Host MIDI: note on %llu, note off %llu, pressure %llu (merged %llu), controllers %llu%s\r\n", (unsigned long long)si->midiNoteOn.load(), (unsigned long long)si->midiNoteOff.load(),
                                (unsigned long long)si->midiPressure.load(), (unsigned long long)si->midiPressureMerged.load(), (unsigned long long)si->midiCtrlSeen.load(), si->midiBad.load() ? "   (some keys above 127 were skipped)" : "");
+            {   // P2o: the Push and the active instance, one short line
+                uint32_t me = si->instanceNo.load(), act = pushActive().active();
+                if (!si->pushReader.load()) n += std::snprintf(buf + n, sizeof buf - n, "Push: this instance reads no Push port (DEVICE is not a Push port)\r\n");
+                else if (act == 0) n += std::snprintf(buf + n, sizeof buf - n, "Push: no active instance yet, every instance on the Push port reads it (arm this track and touch the Push once)\r\n");
+                else if (act == me) {
+                    int64_t ago = si->pushLastAtMs.load() ? (int64_t)(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count() - si->pushLastAtMs.load()) / 1000 : -1;
+                    char when[48] = "";
+                    if (ago >= 0) std::snprintf(when, sizeof when, " (taken %lld s ago)", (long long)ago);
+                    n += std::snprintf(buf + n, sizeof buf - n, "Push: THIS is the active instance%s   given on %llu, dropped %llu\r\n", when, (unsigned long long)si->pushReplayed.load(), (unsigned long long)si->pushDropped.load());
+                } else n += std::snprintf(buf + n, sizeof buf - n, "Push: instance %u is the active instance; this one waits (arm this track and touch the Push once)   dropped %llu\r\n", act, (unsigned long long)si->pushDropped.load());
+            }
             n += std::snprintf(buf + n, sizeof buf - n, "Into norns: MIDI delivered to the device 'Verdandi host' %llu, found no device %llu   Clock: ticks %llu, start %llu, stop %llu, position %llu\r\n", (unsigned long long)si->compDelivered.load(),
                                (unsigned long long)si->compNoDev.load(), (unsigned long long)si->compTicks.load(), (unsigned long long)si->compStarts.load(), (unsigned long long)si->compStops.load(), (unsigned long long)si->compSpps.load());
             {

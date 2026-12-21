@@ -146,3 +146,10 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 1: PLAN only (`docs/plan-push-owner.md`): the hybrid works (claims by notes from Live's feed; the direct Push port only for the owner). Waiting for the owner's yes. Nothing built.
 - Task 2 built: a new plug-in instance opens its norns window at the smallest size, 496 x 331 points; saved instances keep their size; the standalone is unchanged.
 - Not proved by CI: the real window size on Windows, Live.
+
+## P2o (local until the push)
+- Task 1 built (owner's yes to D-P2N-1): the **active instance** for the Push: only the Verdandi track that is armed / on Monitor In and that the owner touched the Push for reads the Push's direct port; gate in the companion's MIDI port, claims from the host feed (notes, controllers), confirm time 20 ms, held messages replayed for 80 ms. No new menu row or setting. Single instance or no claim: as in P2m.
+- Task 2: P2n window size kept as it is (not yet hand-tested by the owner).
+- Tests: `push_active_test.cc`, `midi_push_gate_test.cc`, two-instance part in `test_host.cpp`. Details: `docs/phase-p2o.md`, README-zip.
+- Not proved by CI: Live, a real Push, real ports, the feel of the handover, the Windows UI.
+

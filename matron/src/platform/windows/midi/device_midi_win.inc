@@ -33,6 +33,13 @@ int dev_midi_node_present(const char *path) {
 
 #ifdef VERDANDI_COMPANION
 #include "../audio/companion_host.h"
+// P2o: the Push's own port is behind the gate of the active instance (plugin/src/push_active.h): only the instance the owner touched the Push for gets what it sends. Any port with "push" in its name (the Push's two ports);
+// 80 ms is how long a message waits for the plug-in to say "this instance is the active one now" (a host block is 3 to 45 ms)
+static int vcomp_push_gate_fn(void *) { return vcomp_push_pass(); }
+static bool vcomp_name_is_push(const char *name) {
+    for (const char *c = name; c && *c; c++) if (strncasecmp(c, "push", 4) == 0) return true;
+    return false;
+}
 static void vcomp_midi_to_port(const uint8_t *bytes, int len, void *user) { vmidi_port_push_in((vmidi_port *)user, bytes, (size_t)len, vcomp_midi_event_delay_us()); }
 
 // plugin stage P1, fix round 3: the host's tempo and transport arrive as real MIDI clock on this device (24 ppq, start, continue, stop, song position), as a hardware sequencer sends it, so that a norns with
@@ -72,6 +79,7 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
 
     midi->win_port = NULL;
     midi->win_osc = false;
+    midi->win_push = false;
     midi->port_index = port_index;
     midi->gone = 0;
     if (!vmidi_monitor_find(base->path, &f) || port_index >= (unsigned)f.nports) {
@@ -126,6 +134,15 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
         vmidi_note_clear(base->path);
     }
     midi->win_port = p;
+    midi->win_push = false;
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion() && !f.extra && vmidi_port_has_input(p) && vcomp_name_is_push(f.name)) {
+        vmidi_port_set_gate(p, vcomp_push_gate_fn, NULL, 80000.0);
+        vcomp_push_readers(1);
+        midi->win_push = true;
+        fprintf(stderr, "midi: %s is a Push port: only the active instance reads it (the one the owner touched the Push for; nobody is active until the first touch)\n", shown);
+    }
+#endif
     vmidi_win_port_opened(base->path, f.name, p);
     if (!vmidi_port_has_output(p)) {
         fprintf(stderr, "midi: %s opened (only input)\n", shown);
@@ -154,6 +171,12 @@ void dev_midi_deinit(void *self) {
         vcomp_clear_midi_callback(midi->win_port); // only if it is still this port's: a device that was opened again has set its own already
         vcomp_clear_clock_callback(midi->win_port);
         fprintf(stderr, "midi: the host device is closed\n");
+    }
+#endif
+#ifdef VERDANDI_COMPANION
+    if (midi->win_push) {
+        midi->win_push = false;
+        vcomp_push_readers(-1);
     }
 #endif
     if (midi->win_port != NULL) {

@@ -94,6 +94,11 @@ int main(int argc, char **argv) {
         cipc_text_put(&s->comp_dev_text_seq, s->comp_dev_text, CIPC_DEVTEXT, tx.c_str());
         if (const char *choice = std::getenv("STUB_DEV_CHOICE")) cipc_text_put(&s->have_dev_seq, s->have_dev, CIPC_DEVTEXT, choice);
     }
+    // P2o: this stand-in reads a Push port (STUB_PUSH_READER=1), and tells every change of the flag "may read the Push" (plug_push_pass) in STUB_PUSH_FILE: a line "inst=<number> pass=<0|1>"
+    const bool pushReader = std::getenv("STUB_PUSH_READER") != nullptr;
+    const char *pushFile = std::getenv("STUB_PUSH_FILE");
+    uint64_t pushSeen = 2;
+    if (pushReader) cipc_store(&s->comp_push_reader, 1);
     cipc_set_text(&c, "stub: ready");
     cipc_store(&s->comp_state, CIPC_ST_READY);
     if (const char *ef = std::getenv("STUB_EXIT42_FILE")) { // P2c: norns asks for a restart (exit code 42) for the first n runs
@@ -145,6 +150,13 @@ int main(int argc, char **argv) {
             cipc_add(&s->comp_heartbeat, 1);
             lastBeat = now;
             lastBeatTick++;
+        }
+        if (pushFile) {
+            uint64_t pp = cipc_load(&s->plug_push_pass) ? 1 : 0;
+            if (pp != pushSeen) {
+                pushSeen = pp;
+                if (FILE *pf = std::fopen(pushFile, "ab")) { std::fprintf(pf, "inst=%u pass=%d\n", (unsigned)s->instance_no, (int)pp); std::fclose(pf); }
+            }
         }
         uint64_t hb = cipc_load(&s->plug_heartbeat);
         if (hb != lastHb) {

@@ -376,3 +376,12 @@ The P2c wording of these used the same numbers for other questions; to keep them
 ## D-P2N (phase P2n)
 - **D-P2N-1 One instance owns the Push (PLAN, waiting for the owner's yes).** Options: (a) the hybrid: Live's host feed decides the owner by claims (notes), the direct port gives the smooth values to the owner only (recommended; `docs/plan-push-owner.md`), (b) a manual hand-over (a button): rejected for now, on the later list, (c) host feed only: loses slow turns. Not built.
 - **D-P2N-2 New plug-in windows open at the smallest window size (496 x 331 points)**, plug-in only; saved instances keep their size.
+
+
+## D-P2O (phase P2o)
+- **D-P2N-1 answered: YES, with changes** (name "active instance", no new rows or settings, the claim comes from the Push port's route; "From Push" tracks never claim). Built.
+- **D-P2O-1 What claims.** Any note on/off or controller (0..127) that Live hands to an instance whose companion reads a Push port. Options: (a) only messages the MIDI MAP maps (needs the map in C++; a MIDI effect in front could break it), (b) any note or controller (chosen: simpler, same effect for the Push; a keyboard on the same track would claim too). Recommendation: (b).
+- **D-P2O-2 Gating rule.** Nobody is gated until the first confirmed claim; a single instance is never held; gating ends when the active instance goes away or stops reading a Push port. No setting.
+- **D-P2O-3 Confirm 20 ms (twice the host block if longer, max 120 ms), hold 80 ms.** Options: no confirm (a flapping Push with two armed tracks), or a longer confirm (slower handover). The confirm lets tracks that are armed together claim the same message first.
+- **D-P2O-4 Not built:** a shared-memory fallback for hosts that run plug-ins in separate programs (Live does not), any setting (hold time, off switch), a hand-over button (later list).
+

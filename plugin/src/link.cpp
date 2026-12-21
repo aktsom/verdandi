@@ -1,4 +1,5 @@
 #include "link.h"
+#include "push_active.h"
 
 #include <chrono>
 #include <cstdio>
@@ -105,6 +106,12 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
         return false;
     }
     cipc_store(&ipc_.sh->plugin_pid, pidNow());
+    // P2o: this instance's flag "may read the Push's port" is written by the plug-in's active-instance logic (push_active.h) from now on; the current value is written at once
+    pushSeen_ = pushActive().lastSeq();
+    pushActive().attach(inst, [this](bool v) {
+        if (ipc_.sh) cipc_store(&ipc_.sh->plug_push_pass, v ? 1 : 0);
+        info_->pushPass.store(v, std::memory_order_relaxed);
+    });
     active_.store(true, std::memory_order_release);
     setState(kLinkStarting, "starting Verdandi ...");
     th_ = std::thread([this] { loop(); });
@@ -119,6 +126,12 @@ void CompanionLink::stop() {
         cipc_signal(&ipc_);
     }
     if (th_.joinable()) th_.join();
+    {   // P2o: before the shared memory goes: nothing writes into it any more
+        uint32_t no = info_->instanceNo.load();
+        pushActive().detach(no);
+        pushActive().setReader(no, false);
+        info_->pushReader.store(false, std::memory_order_relaxed);
+    }
     info_->setDevText(""); // P2b: no companion, no real devices (the choice stays: it is what the project keeps)
     running_.store(false, std::memory_order_release);
     active_.store(false, std::memory_order_release);
@@ -310,6 +323,29 @@ void CompanionLink::publishStats() {
     info_->devGridLeds.store(cipc_load(&s->comp_dev_grid_leds), std::memory_order_relaxed);
     info_->devArcIn.store(cipc_load(&s->comp_dev_arc_in), std::memory_order_relaxed);
     info_->devArcLeds.store(cipc_load(&s->comp_dev_arc_leds), std::memory_order_relaxed);
+    {   // P2o: does this instance read a Push port (the companion says), what its gates did, and the handovers of the active instance (one line each in the log of the instance that became the active one)
+        uint32_t no = info_->instanceNo.load();
+        bool reader = cipc_load(&s->comp_push_reader) > 0;
+        info_->pushReader.store(reader, std::memory_order_relaxed);
+        pushActive().setReader(no, reader);
+        info_->pushDropped.store(cipc_load(&s->comp_push_dropped), std::memory_order_relaxed);
+        info_->pushReplayed.store(cipc_load(&s->comp_push_replayed), std::memory_order_relaxed);
+        for (const auto &h : pushActive().handoversSince(pushSeen_)) {
+            pushSeen_ = h.seq;
+            if (h.no != no) continue;
+            char b[200];
+            const char *what = h.info.kind == 1 || h.info.kind == 2 ? (h.info.d1 <= 12 ? "touch note" : "note") : "controller";
+            char was[40] = "nobody was active before";
+            if (h.old) std::snprintf(was, sizeof was, "was instance %u", h.old);
+            std::snprintf(b, sizeof b, "Push active instance: %u (%s %u)   [%s; %.1f ms from the first message to the switch]", no, what, (unsigned)h.info.d1, was, h.latencyUs / 1000.0);
+            info_->pushLastKind.store(h.info.kind, std::memory_order_relaxed);
+            info_->pushLastD1.store(h.info.d1, std::memory_order_relaxed);
+            info_->pushLastLatencyUs.store(h.latencyUs, std::memory_order_relaxed);
+            info_->pushLastAtMs.store(nowMs(), std::memory_order_relaxed);
+            info_->pushHandovers.fetch_add(1, std::memory_order_relaxed);
+            log(b);
+        }
+    }
 }
 
 // something went wrong in the audio path (a host block found the FIFO short, a block could not be queued): one line a second at most, with what the supervisor can tell about why

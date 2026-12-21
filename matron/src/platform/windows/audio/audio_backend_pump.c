@@ -159,6 +159,21 @@ void vcomp_dev_set_choice(const char *text) {
 void vcomp_dev_set_status(const char *text) {
     if (mapped) cipc_text_put(&C.sh->comp_dev_text_seq, C.sh->comp_dev_text, CIPC_DEVTEXT, text);
 }
+/* P2o: the gate of the Push port (companion_host.h) */
+int vcomp_push_pass(void) {
+    return mapped ? cipc_load(&C.sh->plug_push_pass) != 0 : 1;
+}
+static volatile long push_readers;
+void vcomp_push_readers(int delta) {
+    long v = __atomic_add_fetch(&push_readers, delta, __ATOMIC_ACQ_REL);
+    if (mapped) cipc_store(&C.sh->comp_push_reader, (uint64_t)(v < 0 ? 0 : v));
+}
+void vcomp_push_counts(unsigned long long dropped, unsigned long long replayed) {
+    if (!mapped) return;
+    cipc_store(&C.sh->comp_push_reader, (uint64_t)(__atomic_load_n(&push_readers, __ATOMIC_ACQUIRE) < 0 ? 0 : __atomic_load_n(&push_readers, __ATOMIC_ACQUIRE)));
+    cipc_store(&C.sh->comp_push_dropped, dropped);
+    cipc_store(&C.sh->comp_push_replayed, replayed);
+}
 static void (*stop_hook)(void);
 void vcomp_set_stop_hook(void (*fn)(void)) { stop_hook = fn; }
 

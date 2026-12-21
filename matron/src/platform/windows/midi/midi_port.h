@@ -68,6 +68,12 @@ void vmidi_port_unref(vmidi_port *p);
 typedef int (*vmidi_probe_fn)(void *user, const uint8_t *data, size_t n, double t_us);
 void vmidi_port_set_probe(vmidi_port *p, vmidi_probe_fn fn, void *user);
 double vmidi_port_now_us(vmidi_port *p);
+/* P2o: a gate in front of the ring (the plug-in's "active instance" for the Push). fn() != 0: open. While it is closed what comes in is held for hold_us microseconds and then dropped; when it opens, the held
+ * messages that are still fresh go to norns in their order (a pad pressed in the very moment the track became the active one is not lost). fn is called with the port's lock held: it must be quick and take no lock.
+ * The clock in (realtime bytes) is not gated. NULL removes the gate. */
+typedef int (*vmidi_gate_fn)(void *user);
+void vmidi_port_set_gate(vmidi_port *p, vmidi_gate_fn fn, void *user, double hold_us);
+void vmidi_port_gate_counts(vmidi_port *p, unsigned long long *dropped, unsigned long long *replayed);
 /* microseconds since the last clock tick came in on this port, -1 if none ever came */
 double vmidi_port_tick_age_us(vmidi_port *p);
 /* the clock statistics of the window since the last call (resets the window) */

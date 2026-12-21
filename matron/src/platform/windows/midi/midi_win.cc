@@ -73,11 +73,37 @@ static pthread_t LOGTH;
 static volatile bool LOG_RUN;
 
 // every 10 seconds: the clock in of each open port that has one (the tempo and how steady the ticks are). the numbers are about the callback thread of the system, the best place to measure the jitter
+#ifdef VERDANDI_COMPANION
+// P2o: what the gates of the Push ports dropped / gave on (shown in the plug-in's window), every second
+static void push_counts_publish(void) {
+    unsigned long long dr = 0, rp = 0;
+    pthread_mutex_lock(&OLK);
+    for (auto &o : OPEN) {
+        unsigned long long d1 = 0, r1 = 0;
+        vmidi_port_gate_counts(o.port, &d1, &r1);
+        dr += d1;
+        rp += r1;
+    }
+    pthread_mutex_unlock(&OLK);
+    vcomp_push_counts(dr, rp);
+}
+static void *push_counts_run(void *) {
+    for (;;) {
+        struct timespec w = {1, 0};
+        nanosleep(&w, NULL);
+        push_counts_publish();
+    }
+    return NULL;
+}
+#endif
 static void *log_run(void *) {
     while (LOG_RUN) {
         for (int i = 0; i < 100 && LOG_RUN; i++) {
             struct timespec w = {0, 100 * 1000000L};
             nanosleep(&w, NULL);
+#ifdef VERDANDI_COMPANION
+            if (i % 10 == 9) push_counts_publish();
+#endif
         }
         pthread_mutex_lock(&OLK);
         for (auto &o : OPEN) {
@@ -163,6 +189,12 @@ void vmidi_win_monitor_start(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
         vmidi_monitor_start();
+        static bool counts_started;
+        if (!counts_started) { // P2o: the plug-in shows what the gates of the Push ports did
+            counts_started = true;
+            pthread_t t;
+            if (pthread_create(&t, NULL, push_counts_run, NULL) == 0) pthread_detach(t);
+        }
         return;
     }
 #endif

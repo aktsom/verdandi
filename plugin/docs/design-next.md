@@ -437,3 +437,8 @@ Done in `docs/phase-p2m.md`: the project's cross, short DEVICE marks, the note, 
 
 ## P. P2n notes
 The plan for one Push owner is `docs/plan-push-owner.md` (not built). New plug-in windows open at 496 x 331. Later list (nothing built): one Windows installer for standalone and plug-in; Live macro parameters; a show/hide norns button in Live's header; shared mods list and shared look (section H); softcut stems; adapting the four probe scripts to the new right-click menu; Push 2 instance switching with a button.
+
+
+## Q. P2o notes
+Done in `docs/phase-p2o.md`: the active instance for the Push (claims from the host feed, gate in the companion's Push port). Later list (nothing built): one Windows installer for standalone and plug-in; Live macro parameters; a show/hide norns button in Live's header; shared mods list and shared look (section H); softcut stems; adapting the four probe scripts to the new right-click menu; Push 2 instance switching with a button (would be the manual hand-over next to the automatic one).
+
