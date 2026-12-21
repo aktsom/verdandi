@@ -554,10 +554,10 @@ static std::string ws_path() {
     const char *h = getenv("HOME");
     return std::string(h != NULL && h[0] != '\0' ? h : ".") + "/main-window.conf";
 }
-static void ws_restore(SDL_Window *w) {
+static bool ws_restore(SDL_Window *w) {
     ws_t saved, placed;
     if (!ws_load(ws_path().c_str(), &saved)) {
-        return;
+        return false;
     }
     ws_rect screens[8];
     int n = SDL_GetNumVideoDisplays();
@@ -573,12 +573,13 @@ static void ws_restore(SDL_Window *w) {
     int minw, minh;
     SDL_GetWindowMinimumSize(w, &minw, &minh);
     if (!ws_place(&saved, screens, n, minw, minh, &placed)) {
-        return;
+        return false;
     }
     if (placed.has_size) SDL_SetWindowSize(w, placed.w, placed.h);
     if (placed.has_pos) SDL_SetWindowPosition(w, placed.x, placed.y);
     ws_now = placed;
     fprintf(stderr, "window: size and place of the last run restored (%dx%d%s)\n", placed.w, placed.h, placed.has_pos ? " at the place it was" : ", the place did not fit the screens now");
+    return placed.has_size != 0;
 }
 static Uint32 ws_save_timer(Uint32, void *param) {
     if ((int)(intptr_t)param == ws_gen) {
@@ -634,7 +635,22 @@ static void bridge_do(bridge_req_t *req) {
 #endif
             fit_main_window(req->window);
 #if defined(NORNS_WINDOWS) || defined(NORNS_LINUX_DESKTOP)
-            ws_restore(req->window);
+            {
+                bool had_size = ws_restore(req->window);
+#ifdef VERDANDI_COMPANION
+                // P2n (the plug-in only): a new instance has no saved size: its window opens at the smallest size the window allows (half the design size, the window's minimum), not at the full design size
+                if (!had_size) {
+                    int mw = 0, mh = 0;
+                    SDL_GetWindowMinimumSize(req->window, &mw, &mh);
+                    if (mw > 0 && mh > 0) {
+                        SDL_SetWindowSize(req->window, mw, mh);
+                        fprintf(stderr, "window: a new instance opens at the smallest size (%dx%d)\n", mw, mh);
+                    }
+                }
+#else
+                (void)had_size;
+#endif
+            }
 #endif
             set_icon(req->window);
 #ifdef NORNS_LINUX_DESKTOP

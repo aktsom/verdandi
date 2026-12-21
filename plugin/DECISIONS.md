@@ -371,3 +371,8 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **D-P2M-1 Telling the host the project changed.** Options: (a) IComponentHandler2::setDirty only (clean, but a host may ignore it), (b) a hidden parameter edit (works in most hosts, may add an undo step), (c) both (chosen, VERDANDI_DIRTY=set|param|both). Recommendation: keep (c) until the owner has seen what Live does; then drop the one that is not needed.
 - **D-P2M-2 A saved port that is missing keeps its name** (as seen in P2l) and the mapping listens to Verdandi host meanwhile; the P2l rewrite to "Verdandi host" is withdrawn.
 - **D-P2M-3 A new instance starts on the Push's second port** (open port first, else the highest number, checked after 8 s); no Push: Verdandi host and the note.
+
+
+## D-P2N (phase P2n)
+- **D-P2N-1 One instance owns the Push (PLAN, waiting for the owner's yes).** Options: (a) the hybrid: Live's host feed decides the owner by claims (notes), the direct port gives the smooth values to the owner only (recommended; `docs/plan-push-owner.md`), (b) a manual hand-over (a button): rejected for now, on the later list, (c) host feed only: loses slow turns. Not built.
+- **D-P2N-2 New plug-in windows open at the smallest window size (496 x 331 points)**, plug-in only; saved instances keep their size.

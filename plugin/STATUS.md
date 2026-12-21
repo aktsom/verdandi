@@ -141,3 +141,8 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 2 built: note `PORT MISSING: USING HOST`, cleared when the port is back; the saved name is kept; short marks on the DEVICE row.
 - Task 3 built: a new instance starts on the Push's user port (second port; checked by what opens).
 - Task 4: `docs/phase-p2m.md`, README-zip. Not proved by CI: Live's cross, a real Push, real ports.
+
+## P2n (local until the push)
+- Task 1: PLAN only (`docs/plan-push-owner.md`): the hybrid works (claims by notes from Live's feed; the direct Push port only for the owner). Waiting for the owner's yes. Nothing built.
+- Task 2 built: a new plug-in instance opens its norns window at the smallest size, 496 x 331 points; saved instances keep their size; the standalone is unchanged.
+- Not proved by CI: the real window size on Windows, Live.
