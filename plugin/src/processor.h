@@ -34,6 +34,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
 
   private:
     void sendToken();
+    void sendDirty(); // P2m: tells the controller that the project needs saving (it calls the host)
     void push(const LogRecord &r) { ring_.push(r); }
     void renderTones(Steinberg::Vst::ProcessData &data);
     void renderMain(Steinberg::Vst::ProcessData &data, const cipc_desc &desc, bool offline);

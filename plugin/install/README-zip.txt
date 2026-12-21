@@ -160,3 +160,9 @@ PUSH USER PORT IN THE PLUG-IN (build of P2k, notes of P2l)
   ANY (DEVICE) listens to every real MIDI input port and "Verdandi host", as in the standalone. Ports you do not want (loopMIDI, a MIDI clock box) can be left out with midi_ignore in audio.conf, or choose single ports instead.
   The DEVICE you choose, and the look of the box (style and colours), are saved with the project and come back after a companion restart and after reopening the project. If a saved port is not there when the project is opened, the DEVICE goes back to "Verdandi host" and the MIDI MAP page says so.
   F11 now also works with the screen attached.
+
+THE PROJECT'S CROSS, THE DEVICE ROW AND THE PUSH (build of P2m)
+  When you change a saved setting in the norns window (DEVICE, the look, mods, the pset, the pin, audio settings, grid claims) the plug-in tells Live that the project changed, so Live shows its unsaved-changes cross. Moving a window or opening a project does not. (VERDANDI_DIRTY=set or =param switches one of the two ways off.)
+  The DEVICE row shows a mark before the name: - closed port, ? saved port that is missing, + all ports, = this port only. A port that is open has the plain name. A saved port that is missing: the note PORT MISSING: USING HOST shows and the saved name is kept; the port works again when it is plugged in.
+  A new instance starts on the Push's user port (ABLETON PUSH 2 2 with Live open) when it is there, else on Verdandi host.
+  With DEVICE = ANY a MIDI clock from a real port (a Midronome, loopMIDI) can reach norns too, because norns's midi clock in is set to all devices. Choose a single port as DEVICE, or PARAMS > CLOCK > midi clock in = Verdandi host, to avoid it.

@@ -365,3 +365,9 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **D-P2L-1 midimap.conf and box.conf belong to the project.** Options: (a) restart-only (P2k; lost on a reopen), (b) normal snapshot entries (chosen), (c) a default look/device for all new instances (design H, later). The screen window's place stays restart-only. A saved port that is missing at load goes back to "Verdandi host", logged and shown on the MIDI MAP page; not written to the file by the check.
 - **D-P2L-2 ANY opens every port in the plug-in** (as the standalone); ANY OPEN removed. Recommendation: use single ports for the Push; use midi_ignore for ports that are not wanted; with ANY a real MIDI clock also reaches norns (midi clock in = all).
 - **D-P2L-3 The box look is told to the window again 5 s after the start** (the reason for the lost style after a restart is not proved; the log line shows what the file said).
+
+
+## D-P2M (phase P2m)
+- **D-P2M-1 Telling the host the project changed.** Options: (a) IComponentHandler2::setDirty only (clean, but a host may ignore it), (b) a hidden parameter edit (works in most hosts, may add an undo step), (c) both (chosen, VERDANDI_DIRTY=set|param|both). Recommendation: keep (c) until the owner has seen what Live does; then drop the one that is not needed.
+- **D-P2M-2 A saved port that is missing keeps its name** (as seen in P2l) and the mapping listens to Verdandi host meanwhile; the P2l rewrite to "Verdandi host" is withdrawn.
+- **D-P2M-3 A new instance starts on the Push's second port** (open port first, else the highest number, checked after 8 s); no Push: Verdandi host and the note.

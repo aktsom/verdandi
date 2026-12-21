@@ -8,7 +8,8 @@
 
 namespace companion {
 
-inline std::string dropRestartOnly(const std::string &snap) {
+// the entries of a snapshot without the ones that dropEntry(name) says no to (a text that is not understood is kept as it is)
+template <class F> inline std::string filterEntries(const std::string &snap, F dropEntry) {
     if (snap.compare(0, 7, "VSNAP1\n") != 0) return snap;
     std::string out = "VSNAP1\n";
     size_t p = 7;
@@ -24,10 +25,21 @@ inline std::string dropRestartOnly(const std::string &snap) {
         size_t dataStart = nl + 1, end = dataStart + len;
         if (end > snap.size()) return snap;
         if (end < snap.size() && snap[end] == '\n') end++;
-        if (snap.compare(nameStart, 8, "restart/") != 0) out.append(snap, p, end - p);
+        if (!dropEntry(snap.substr(nameStart, nl - nameStart))) out.append(snap, p, end - p);
         p = end;
     }
     return out;
+}
+
+inline std::string dropRestartOnly(const std::string &snap) {
+    return filterEntries(snap, [](const std::string &n) { return n.compare(0, 8, "restart/") == 0; });
+}
+
+// P2m: what counts as "the project's saved state changed" (the Live project gets its cross): the project's entries without the places of the windows (moving or sizing a window is not a change worth a save)
+inline std::string dirtyView(const std::string &snap) {
+    return filterEntries(snap, [](const std::string &n) {
+        return n.compare(0, 8, "restart/") == 0 || n == "main-window.conf" || n == "grid-window.conf" || n == "arc-window.conf";
+    });
 }
 
 } // namespace companion

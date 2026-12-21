@@ -403,6 +403,7 @@ function M.tick()
   if M.warning or M.banner then pcall(M.banner_step) end
   if M.pending then pcall(M.step) end
   if M.ticks == 5 then pcall(M.after_start) end
+  if M.ticks > 2 then pcall(function() local S = require("core/midimap_settings"); if S.port_poll then S.port_poll() end end) end -- P2m: the "port missing" note comes and goes
   if M.ticks % 3 == 0 then M.publish() end
 end
 
@@ -415,7 +416,6 @@ function M.after_start()
     print("box look told to the window again: style " .. tostring(B.state and B.state.style) .. ", preset " .. tostring(B.state and B.state.preset))
   end
   local ok2, S = pcall(require, "core/midimap_settings")
-  if ok2 and type(S) == "table" and S.host_ports_check then S.host_ports_check() end
 end
 
 --- wrap the metro callback once (the id 98 in Lua is the companion's own tick)

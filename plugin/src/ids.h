@@ -9,6 +9,7 @@ enum ParamIds : Steinberg::uint32 {
     kParamGain = 100,   // dB, -60 .. 0
     kParamTest = 101,   // the test value (0 .. 999): saved in the host's state blob
     kParamTones = 102,  // 0 = tones off, 1 = on
+    kParamRevision = 103, // hidden (P2m): changed by the plug-in when a saved setting changed, so that a host that ignores setDirty still sees "a parameter changed"
     kParamMidiBase = 1000 // hidden: MIDI controller n (0..127), 128 = after touch, 129 = pitch bend, 130 = program change: kParamMidiBase + n
 };
 constexpr int kMidiCtrlCount = 131;

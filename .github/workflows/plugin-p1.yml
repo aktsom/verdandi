@@ -64,6 +64,9 @@ jobs:
           # P2k: restart-only snapshot entries (the look and the MIDI MAP settings) are kept by the plug-in while it runs and never written into the project
           g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/snap_text_test.cc -o "$RUNNER_TEMP/snap_text_test"
           "$RUNNER_TEMP/snap_text_test"
+          # P2m: when the plug-in tells the host that the project needs saving (a saved setting changed; not a window move, not a project that was just opened)
+          g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src plugin/tests/dirty_track_test.cc -o "$RUNNER_TEMP/dirty_track_test"
+          "$RUNNER_TEMP/dirty_track_test"
           # P2c: the snapshot of an instance's settings: made by Lua (a real folder), restored by C++ into an empty folder, compared file by file; paths outside the settings are refused; nothing that is there is overwritten
           lua5.3 plugin/tests/companion_snapshot_test.lua "$RUNNER_TEMP/p2c-snap" "$RUNNER_TEMP/p2c-snap.txt"
           g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/comp_snap_test.cc matron/src/platform/windows/companion/comp_snap.cc -o "$RUNNER_TEMP/comp_snap_test"

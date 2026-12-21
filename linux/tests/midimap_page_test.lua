@@ -195,8 +195,8 @@ do
   local labels = {}
   for _, c in ipairs(page.device_choices(true)) do labels[#labels + 1] = c.label end
   local txt = table.concat(labels, "|")
-  check(txt:find("ABLETON PUSH 2 2 (CLOSED)", 1, true) and txt:find("MINILAB (CLOSED)", 1, true), "the closed ports are listed: " .. txt)
-  check(not txt:find("MIO (CLOSED)", 1, true), "a port that is open is not listed twice")
+  check(txt:find("-ABLETON PUSH 2 2", 1, true) and txt:find("-MINILAB", 1, true), "P2m: the closed ports are listed with a mark before the name (the whole name stays readable): " .. txt)
+  check(not txt:find("(CLOSED)", 1, true) and not txt:find("-MIO", 1, true) and txt:find("MIO", 1, true), "P2m: no long tag, an open port has the plain name and is not listed twice")
   eq(labels[1], "ANY", "P2l: the first choice is ANY, as in the standalone (no ANY OPEN)"); check(not txt:find("ANY OPEN", 1, true), "no ANY OPEN anywhere")
   S.set_global("dev", "Ableton Push 2 2")
   eq(allowed[#allowed], "Ableton Push 2 2", "choosing a port names it to the companion")
@@ -209,19 +209,42 @@ do
   eq(allowed[#allowed], "", "no port named again: the companion closes them")
   S.set_global("dev", "ANY")
   eq(allowed[#allowed], "*", "P2l: ANY on the top row opens every port (as in the standalone)")
-  -- P2l: a port saved with the instance that is not among the system's ports goes back to Verdandi host, with a note
-  S.set_global("dev", "Ableton Push 2 2"); S.set("e1", "dev", "Gone Box"); S.set("k1", "dev", "Minilab")
-  S.fallback_note = nil
-  eq(S.host_ports_check(), true, "a port that is not there is found")
-  eq(S.state.global.dev, "Ableton Push 2 2", "a port that is there stays")
-  eq(S.state.ctl.e1.dev, "Verdandi host", "a control's port that is not there goes back to Verdandi host")
-  eq(S.state.ctl.k1.dev, "Minilab", "a control's port that is there stays")
-  check(S.fallback_note and S.fallback_note:find("GONE BOX") and S.fallback_note:find("VERDANDI HOST"), "the note says which port and where it went: " .. tostring(S.fallback_note))
-  eq(S.host_ports_check(), false, "nothing more to do the second time")
-  S.set_global("dev", "Not Here"); S.fallback_note = nil
-  eq(S.host_ports_check(), true, "the top row too"); eq(S.state.global.dev, "Verdandi host", "the top row goes back to Verdandi host")
-  S.set_global("dev", "ANY"); S.set("e1", "dev", "ANY"); S.set("k1", "dev", "ANY"); S.fallback_note = nil
-  eq(S.host_ports_check(), false, "ANY, * and Verdandi host are never touched")
+  -- P2m: a port saved with the instance that is not among the system's ports: the NAME IS KEPT, the mapping listens to Verdandi host meanwhile, a short note (24 characters) shows, and it goes when the port is back
+  S.set_global("dev", "Ableton Push 2 2"); S.set("e1", "dev", "Gone Box"); S.set("k1", "dev", "Minilab"); S.set("k2", "dev", "ANY")
+  S.ports_refresh()
+  eq(S.port_note(), "PORT MISSING: USING HOST", "a port that is not there: the short note"); check(#S.port_note() <= 24, "the note fits 24 characters")
+  eq(S.state.ctl.e1.dev, "Gone Box", "the saved name is kept")
+  eq(S.eff_dev("Gone Box"), "Verdandi host", "meanwhile the mapping listens to the host")
+  eq(S.eff_dev("Minilab"), "Minilab", "a port that is there is used as it is")
+  eq(S.eff_dev("ANY"), "Ableton Push 2 2", "the top row's port is there")
+  local labs = {}
+  page.mode = "detail"; page.ctl = "e1"
+  for _, c in ipairs(page.device_choices(false)) do labs[#labs + 1] = c.label end
+  check(table.concat(labs, "|"):find("?GONE BOX", 1, true) and not table.concat(labs, "|"):find("(ABSENT)", 1, true), "the missing port is marked with a ? before its name")
+  page.mode = "rows"
+  _norns.host_midi_ports = function() return "Ableton Push 2 1\nAbleton Push 2 2\nMinilab\nmio\nGone Box" end
+  S.ports_refresh()
+  eq(S.port_note(), nil, "the port is back: the note is gone"); eq(S.eff_dev("Gone Box"), "Gone Box", "and the port is used again")
+  _norns.host_midi_ports = function() return "Ableton Push 2 1\nAbleton Push 2 2\nMinilab\nmio" end
+  S.ports_refresh()
+  S.set_global("dev", "ANY"); S.set("e1", "dev", "ANY"); S.set("k1", "dev", "ANY")
+  eq(S.port_note(), nil, "ANY, * and Verdandi host are never missing")
+  -- P2m: a new instance starts on the Push's second port when it is there
+  S.ports_refresh()
+  S.push_pending, S.push_polls = true, 0
+  S.set_global("dev", "Verdandi host")
+  eq(S.push_adopt(), true, "a new instance takes the Push's port"); eq(S.state.global.dev, "Ableton Push 2 2", "the second port (the user port with the host open)"); eq(S.state.ctl.ak.dev, "Ableton Push 2 2", "the ARC KEY too"); eq(S.state.actions.grid.dev, "Ableton Push 2 2", "and the grid action")
+  _norns.host_midi_ports = function() return "Minilab" end
+  S.ports_refresh()
+  S.set_global("dev", "Verdandi host"); S.push_pending, S.push_polls = true, 0
+  eq(S.push_adopt(), false, "no Push: it stays on Verdandi host")
+  S.port_poll(); S.port_poll(); S.port_poll()
+  eq(S.port_note(), "PORT MISSING: USING HOST", "and says so after a few seconds")
+  _norns.host_midi_ports = function() return "Minilab\nAbleton Push 2 1\nAbleton Push 2 2" end
+  S.ports_refresh(); S.port_poll()
+  eq(S.state.global.dev, "Ableton Push 2 2", "the Push comes: it is taken"); eq(S.port_note(), nil, "the note is gone")
+  S.set_global("dev", "Verdandi host"); S.push_pending = true; S.set_global("dev", "mio"); S.port_poll()
+  eq(S.push_pending, false, "a DEVICE chosen by hand ends the wait")
   S.in_plugin = function() return false end
   _norns.host_midi_allow = function() error("the standalone never calls this") end
   S.host_allowed = nil

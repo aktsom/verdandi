@@ -148,9 +148,12 @@ end
 
 --- the device a mapping really listens to: its own, or the top row's for ANY; "*" is any device. "ANY" in the answer means any controller (core/midimap_value.lua name_matches is used for the rest)
 function M.eff_dev(dev)
-  if dev == nil or dev == "ANY" then return M.state and M.state.global and M.state.global.dev or "ANY" end
-  if dev == "*" then return "ANY" end
-  return dev
+  local d
+  if dev == nil or dev == "ANY" then d = M.state and M.state.global and M.state.global.dev or "ANY"
+  elseif dev == "*" then return "ANY"
+  else d = dev end
+  if d ~= "ANY" and M.port_missing_hook and M.port_missing_hook(d) then return "Verdandi host" end -- P2m: a saved port that is not there: the host feed meanwhile
+  return d
 end
 
 --- the channel a mapping really listens to: its own, or the top row's for 0; 0 in the answer is any channel
@@ -673,40 +676,62 @@ function M.host_ports_sync()
   M.log("MIDI ports the plug-in opens: " .. (seen["*"] and "every port (ANY)" or #names > 0 and table.concat(names, ", ") or "none (only the device 'Verdandi host')"))
 end
 
---- P2l (the plug-in only): a port that was saved with this instance (the top DEVICE row, a control, an action) and is not among the system's MIDI ports once they have been listed: the choice goes back to
---- "Verdandi host", with a line in the log and a note on the MIDI MAP page (M.fallback_note), so it is not silent. A device that is not a port (ANY, *, Verdandi host) is never touched. The saved file is not
---- written here (the next change of any MIDI MAP setting writes it): a port that is only switched off at the moment comes back when it is chosen again. Called by the companion a few seconds after the start
-function M.host_ports_check()
-  if not (M.in_plugin() and _norns ~= nil and _norns.host_midi_ports ~= nil) then return false end
-  local ok, text = pcall(_norns.host_midi_ports)
-  if not ok or type(text) ~= "string" then return false end
-  local ports = {}
-  for line in text:gmatch("[^\n]+") do ports[#ports + 1] = line end
-  local gone = {}
-  local function check(c)
-    local d = c and c.dev
-    if type(d) ~= "string" then return end
-    local plain = d:gsub("^=", "")
-    local low = plain:lower()
-    if plain == "" or plain == "ANY" or plain == "*" or low == "verdandi host" then return end
-    for _, n in ipairs(ports) do
-      if V.norm_name(n) == V.norm_name(plain) or V.name_matches(plain, n) then return end
-    end
-    gone[#gone + 1] = plain
-    c.dev = "Verdandi host"
+--- P2m (the plug-in only): the system's MIDI ports as the companion lists them (all of them, open or not), asked at most once a second
+local ports_at, ports_list = -1, nil
+local function system_ports()
+  if not (M.in_plugin() and _norns ~= nil and _norns.host_midi_ports ~= nil) then return nil end
+  local now = os.time()
+  if ports_list == nil or now ~= ports_at then
+    local ok, text = pcall(_norns.host_midi_ports)
+    ports_list = {}
+    if ok and type(text) == "string" then for line in text:gmatch("[^\n]+") do ports_list[#ports_list + 1] = line end end
+    ports_at = now
   end
-  local st = M.state
-  check(st.global)
-  for _, id in ipairs(M.ALL_IDS) do check(st.ctl[id]) end
-  for _, id in ipairs(M.ACTION_IDS) do check(st.actions[id]) end
-  if #gone == 0 then return false end
-  local seen, uniq = {}, {}
-  for _, g in ipairs(gone) do if not seen[g:lower()] then seen[g:lower()] = true; uniq[#uniq + 1] = g end end
-  M.fallback_note = "PORT NOT FOUND: " .. table.concat(uniq, ", "):upper() .. ". USING VERDANDI HOST"
-  M.log("the MIDI port(s) saved with this instance are not here: " .. table.concat(uniq, ", ") .. ": the device is Verdandi host now (choose the port again in SYSTEM > CONTROLS > MIDI MAP > DEVICE when it is back)")
-  M.version = M.version + 1
-  M.host_ports_sync()
+  return ports_list
+end
+M.system_ports = system_ports
+function M.ports_refresh() ports_at = -1 end -- (the list is asked again at the next use: a test, or a port that was just plugged in)
+
+--- is this saved device name a port that is not among the system's ports? (ANY, *, "Verdandi host" and every device in the standalone: no)
+local function port_missing(d)
+  if type(d) ~= "string" then return false end
+  local ports = system_ports()
+  if ports == nil then return false end
+  local plain = d:gsub("^=", "")
+  local low = plain:lower()
+  if plain == "" or plain == "ANY" or plain == "*" or low == "verdandi host" then return false end
+  for _, n in ipairs(ports) do
+    if V.norm_name(n) == V.norm_name(plain) or V.name_matches(plain, n) then return false end
+  end
   return true
+end
+
+M.port_missing_hook = nil -- (set below, once port_missing exists)
+--- P2m (the plug-in only): a port that was saved with this instance and is not there (the Push switched off when the project was opened): the mapping listens to "Verdandi host" meanwhile (eff_dev), the saved name
+--- is KEPT (the file and the DEVICE row), and the port is used again as soon as it is there. The short note for the page; nil when no saved port is missing
+M.port_missing_hook = port_missing
+M.NOTE_MISSING = "PORT MISSING: USING HOST" -- (24 characters: the line of the page)
+function M.port_note()
+  if not M.in_plugin() or M.state == nil then return nil end
+  if M.push_pending and (M.push_polls or 0) >= 3 then return M.NOTE_MISSING end -- a new instance that has not found the Push yet
+  local st = M.state
+  if port_missing(st.global and st.global.dev) then return M.NOTE_MISSING end
+  for _, id in ipairs(M.ALL_IDS) do if st.ctl[id] and port_missing(st.ctl[id].dev) then return M.NOTE_MISSING end end
+  for _, id in ipairs(M.ACTION_IDS) do if st.actions[id] and port_missing(st.actions[id].dev) then return M.NOTE_MISSING end end
+  return nil
+end
+
+--- once a second in the plug-in (the companion's tick): the note is logged when it comes and goes, and the page is drawn again so that it goes away at once when the port is back
+local last_note
+function M.port_poll()
+  if M.push_pending then M.push_polls = (M.push_polls or 0) + 1; M.push_adopt() end
+  M.push_verify()
+  local n = M.port_note()
+  if n == last_note then return end
+  last_note = n
+  if n then M.log("a MIDI port saved with this instance is not here: the mapping listens to Verdandi host until it is (the name is kept)")
+  else M.log("the saved MIDI ports are all there") end
+  if _menu ~= nil and _menu.page == "MIDIMAP" and norns ~= nil and norns.menu ~= nil and norns.menu.status() and _menu.redraw then pcall(_menu.redraw) end
 end
 
 --- write midimap.conf (through a temporary file, so that a crash never leaves half of it)
@@ -1130,6 +1155,76 @@ function M.plugin_fresh()
   if p ~= nil then
     M.select_preset(p.name)
     M.log("plug-in: no midimap.conf here yet: preset " .. p.name .. " on the device '" .. tostring(M.push2_device()) .. "', channel 1")
+    -- P2m: a new instance starts on the Push's user port when there is one (the plug-in runs inside the host, where the user port is the Push's second port); until it is found the device is "Verdandi host"
+    M.push_pending, M.push_polls, M.push_check = true, 0, nil
+    M.push_adopt()
+  end
+end
+
+--- P2m (the plug-in only): the Push's user port among the system's ports. Windows names the Push's two ports "Ableton Push 2 1" and "Ableton Push 2 2" (a device with two ports). How it is decided: a port that is OPEN is
+--- the one that works, so an open Push port wins; else the highest numbered one (the second port, the user port while the host is open: the owner's log reads in0='Ableton Push 2' in1='MIDIIN2 (Ableton Push 2)',
+--- "Ableton Push 2 1: did not open", "Ableton Push 2 2 opened"). A one-port "Ableton Push 2" is taken as it is. nil when no Push is there
+function M.plugin_push_port()
+  local ports = system_ports()
+  if ports == nil then return nil end
+  local base = V.norm_name("Ableton Push 2")
+  local best, bestn, single
+  for _, n in ipairs(ports) do
+    local b, num = n:match("^(.-) (%d+)$")
+    if b and V.norm_name(b) == base then
+      if best == nil or tonumber(num) > bestn then best, bestn = n, tonumber(num) end
+    elseif V.norm_name(n) == base then single = n end
+  end
+  local okm, midi = pcall(require, 'core/midi')
+  if okm and type(midi) == "table" and type(midi.devices) == "table" then
+    for _, d in pairs(midi.devices) do
+      local n = type(d) == "table" and d.name or nil
+      if type(n) == "string" then
+        local b = n:match("^(.-) %d+$")
+        if b and V.norm_name(b) == base then return n end
+      end
+    end
+  end
+  return best or single
+end
+
+--- P2m: a new instance that is still on "Verdandi host" takes the Push's user port as soon as it is among the system's ports (the top DEVICE row, the ARC KEY and the grid action, as the PUSH 2 preset points them).
+--- A change of the DEVICE row by hand ends the wait. true when it took the port
+function M.push_adopt()
+  if not M.push_pending then return false end
+  if M.state.global.dev ~= "Verdandi host" then M.push_pending = false return false end
+  local name = M.plugin_push_port()
+  if name == nil then return false end
+  M.state.global.dev, M.state.ctl.ak.dev, M.state.actions.grid.dev = name, name, name
+  M.push_pending = false
+  M.push_check = {name = name, t = os.time()}
+  M.save()
+  M.log("plug-in: a new instance starts on the Push's port '" .. name .. "'")
+  return true
+end
+
+--- P2m: some seconds after the choice: when the port that was chosen is not open but another Push port is (the numbering was the other way round), the open one is taken
+function M.push_verify()
+  local c = M.push_check
+  if c == nil or os.time() - c.t < 8 then return end
+  M.push_check = nil
+  local okm, midi = pcall(require, 'core/midi')
+  if not (okm and type(midi) == "table" and type(midi.devices) == "table") then return end
+  local base, open, other = V.norm_name("Ableton Push 2"), false, nil
+  for _, d in pairs(midi.devices) do
+    local n = type(d) == "table" and d.name or nil
+    if type(n) == "string" then
+      if V.norm_name(n) == V.norm_name(c.name) then open = true
+      else
+        local b = n:match("^(.-) %d+$")
+        if b and V.norm_name(b) == base then other = n end
+      end
+    end
+  end
+  if not open and other and M.state.global.dev == c.name then
+    M.state.global.dev, M.state.ctl.ak.dev, M.state.actions.grid.dev = other, other, other
+    M.save()
+    M.log("plug-in: the Push port '" .. c.name .. "' did not open, '" .. other .. "' did: that one is used")
   end
 end
 

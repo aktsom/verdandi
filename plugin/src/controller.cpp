@@ -7,7 +7,11 @@
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 
+#include <cstdlib>
+#include <cstring>
+
 #include "companion_config.h"
+#include "log.h"
 #include "ids.h"
 
 using namespace Steinberg;
@@ -25,6 +29,7 @@ tresult PLUGIN_API CompanionController::initialize(FUnknown *context) {
     test->setPrecision(0);
     parameters.addParameter(test);
     parameters.addParameter(new RangeParameter(USTRING("Test tones"), kParamTones, nullptr, 0, 1, 0, 1, ParameterInfo::kCanAutomate));
+    parameters.addParameter(new RangeParameter(USTRING("State revision"), kParamRevision, nullptr, 0, 1, 0, 1, ParameterInfo::kIsHidden)); // P2m
     for (int n = 0; n < kMidiCtrlCount; n++) {
         char title[40];
         std::snprintf(title, sizeof title, "MIDI controller %d", n);
@@ -59,6 +64,32 @@ tresult PLUGIN_API CompanionController::notify(IMessage *message) {
         if (message->getAttributes()->getInt("token", token) == kResultOk) {
             info_ = registryFind(token); // empty when the processor lives in another process: the window says so
         }
+        return kResultOk;
+    }
+    if (FIDStringsEqual(message->getMessageID(), "VCDirty")) { // P2m: a saved setting of this instance changed: tell the host that the project needs saving
+        // VERDANDI_DIRTY=set (IComponentHandler2::setDirty only), param (a hidden parameter edit only), both (the default)
+        const char *how = std::getenv("VERDANDI_DIRTY");
+        bool useSet = !how || !*how || !std::strcmp(how, "set") || !std::strcmp(how, "both");
+        bool useParam = !how || !*how || !std::strcmp(how, "param") || !std::strcmp(how, "both");
+        std::string said;
+        if (useSet) {
+            if (componentHandler2) {
+                tresult r = componentHandler2->setDirty(true);
+                said += std::string("setDirty(true) answered ") + (r == kResultOk || r == kResultTrue ? "OK" : "not OK");
+                if (info_ && (r == kResultOk || r == kResultTrue)) info_->dirtySetDirtyOk.fetch_add(1);
+            } else said += "the host gave no IComponentHandler2 (no setDirty)";
+        }
+        if (useParam) {
+            rev_ = rev_ > 0.5 ? 0.0 : 1.0;
+            if (beginEdit(kParamRevision) == kResultOk) {
+                setParamNormalized(kParamRevision, rev_);
+                performEdit(kParamRevision, rev_);
+                endEdit(kParamRevision);
+                if (info_) info_->dirtyParamEdits.fetch_add(1);
+                said += std::string(said.empty() ? "" : "; ") + "a hidden parameter was edited";
+            } else said += std::string(said.empty() ? "" : "; ") + "the host refused the parameter edit";
+        }
+        if (info_ && info_->logTag) logText(info_->logTag, "project marked as changed for the host: " + said);
         return kResultOk;
     }
     return EditController::notify(message);

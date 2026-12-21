@@ -126,6 +126,7 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 tresult PLUGIN_API CompanionProcessor::terminate() {
     if (terminated_) return kResultOk;
     terminated_ = true;
+    { std::lock_guard<std::mutex> g(info_->hookMx); info_->dirtyHook = nullptr; } // P2m
     if (link_) link_->stop();
     if (acquired_) {
         acquired_ = false;
@@ -257,8 +258,21 @@ tresult PLUGIN_API CompanionProcessor::setBusArrangements(SpeakerArrangement *in
 
 tresult PLUGIN_API CompanionProcessor::connect(IConnectionPoint *other) {
     tresult r = AudioEffect::connect(other);
-    if (r == kResultTrue || r == kResultOk) sendToken();
+    if (r == kResultTrue || r == kResultOk) {
+        sendToken();
+        info_->logTag = &tag_;
+        std::lock_guard<std::mutex> g(info_->hookMx);
+        info_->dirtyHook = [this]() { sendDirty(); };
+    }
     return r;
+}
+
+void CompanionProcessor::sendDirty() {
+    if (IMessage *msg = allocateMessage()) {
+        msg->setMessageID("VCDirty");
+        sendMessage(msg);
+        msg->release();
+    }
 }
 
 void CompanionProcessor::sendToken() {
@@ -300,6 +314,7 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
             s.writeRaw(snap.data(), (int32)snap.size());
         }
     }
+    info_->dirty.baseline(info_->getSnapshot()); // P2m: this is what the project holds now: the cross can come again for the next change
     char b[160];
     std::snprintf(b, sizeof b, "state SAVED by the host (save number %u): test value %d, gain %.1f dB, tones %s", n, (int)info_->testValue.load(), info_->gainDb.load(), info_->tonesOn.load() ? "on" : "off");
     logText(&tag_, b);
@@ -369,6 +384,7 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     }
     info_->setDevRecord(newRec);
     info_->setSnapshot(newSnap);
+    info_->dirty.baseline(newSnap); // P2m: a project that was just opened is not a changed project
     info_->saveCount.store(count);
     if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
     char b[200];

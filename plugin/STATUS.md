@@ -135,3 +135,9 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 2 built: box.conf is kept by the project; the window is told the look again 5 s after the start (cause of the lost style after a restart not proved).
 - Task 3 built: ANY (= every real port + Verdandi host) replaces ANY OPEN in the plug-in.
 - Task 4: docs (`docs/phase-p2l.md`, `phase-p2k.md`, README-zip). Not proved by CI: Ableton, a real Push, real ports, a real restart.
+
+## P2m (local until the push)
+- Task 1 built: the plug-in tells the host that the project changed (setDirty and a hidden parameter edit) when a saved setting changed; not for window moves or a just-opened project. Not tried in Live.
+- Task 2 built: note `PORT MISSING: USING HOST`, cleared when the port is back; the saved name is kept; short marks on the DEVICE row.
+- Task 3 built: a new instance starts on the Push's user port (second port; checked by what opens).
+- Task 4: `docs/phase-p2m.md`, README-zip. Not proved by CI: Live's cross, a real Push, real ports.

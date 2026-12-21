@@ -81,6 +81,13 @@ int main() {
     events.clear();
     vmidi_monitor_scan();
     CHECK(list_now.size() == 1 && vmidi_monitor_find("winmm:ableton push 2", &f) && f.in_idx[0] == -1 && f.in_idx[1] != -1, "a named port again: only that one");
+    // P2m: the device "Verdandi host" (the host's clock, notes and controllers) is not a port: it stays listed whatever ports are named, even none and one single Push port
+    vmidi_monitor_set_extra("host:plugin", "Verdandi host");
+    for (const char *names : {"", "Ableton Push 2 2", "*"}) {
+        vmidi_monitor_set_allow(names);
+        vmidi_monitor_scan();
+        CHECK(std::find(list_now.begin(), list_now.end(), "host:plugin") != list_now.end(), "Verdandi host is listed with the allow list '%s' (its clock reaches norns)", names);
+    }
     if (!fails) printf("midi_allow: all passed\n");
     return fails != 0;
 }

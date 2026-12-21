@@ -1,5 +1,7 @@
 // what the audio thread of one plug-in instance tells the window (all lock free, plain atomics: the audio thread never waits)
 #pragma once
+#include <functional>
+#include "dirty_track.h"
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -16,6 +18,8 @@ inline uint64_t packMidi(uint8_t kind, uint8_t ch, uint16_t d1, uint16_t d2, uin
 
 // kLinkRunning: norns is up AND its sound engine answered. kLinkEngineStarting / kLinkEngineFailed: norns (the program, the audio pump) is up, SuperCollider is not (yet)
 enum LinkState : int32_t { kLinkOff = 0, kLinkStarting = 1, kLinkRunning = 2, kLinkFailed = 3, kLinkStopped = 4, kLinkEngineStarting = 5, kLinkEngineFailed = 6 };
+
+struct InstanceTag;
 
 struct SharedInfo {
     static constexpr int kMidiKeep = 12;
@@ -36,6 +40,13 @@ struct SharedInfo {
     std::atomic<double> gainDb{kDefaultGainDb};
     std::atomic<bool> tonesOn{true};
     std::atomic<uint32_t> saveCount{0};
+    // P2m: the plug-in tells the host that the project needs saving (dirty_track.h): the tracker decides, the hook (set by the processor) sends the message to the controller, which calls the host
+    DirtyTracker dirty;
+    std::atomic<uint32_t> dirtyRaised{0}, dirtySetDirtyOk{0}, dirtyParamEdits{0};
+    const InstanceTag *logTag = nullptr;
+    std::mutex hookMx;
+    std::function<void()> dirtyHook;
+    void raiseDirty() { std::function<void()> h; { std::lock_guard<std::mutex> g(hookMx); h = dirtyHook; } dirtyRaised.fetch_add(1); if (h) h(); }
     std::atomic<uint64_t> midi[kMidiKeep];
     std::atomic<uint32_t> midiCount{0};
     std::atomic<uint32_t> midiCtrlReset{0}; // P2j: controller parameters put back to 0 after they were read (output parameter changes)

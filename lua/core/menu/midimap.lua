@@ -119,10 +119,21 @@ function m.device_choices(for_global)
     if base and base ~= "" then bases[base] = (bases[base] or 0) + 1 end
   end
   local list = {}
-  for _, n in ipairs(names) do list[#list + 1] = {value = n, label = n:upper()} end
-  for _, n in ipairs(closed) do list[#list + 1] = {value = n, label = n:upper() .. " (CLOSED)"} end
+  -- P2m (the plug-in): the DEVICE row is short, so the tag of a port is ONE mark before the name and the whole name stays readable: - closed (choosing it opens it), ? saved but missing, + all ports, = this port only.
+  -- an open port has the plain name. (The standalone keeps the words after the name.)
+  local pl = S.in_plugin()
+  local function lab(n, kind)
+    local u = n:upper()
+    if not pl then
+      return kind == "closed" and u .. " (CLOSED)" or kind == "all" and u .. " (ALL PORTS)" or kind == "only" and u .. " (THIS PORT ONLY)" or kind == "absent" and u .. " (ABSENT)" or kind == "onlyabsent" and u .. " (THIS PORT ONLY, ABSENT)" or u
+    end
+    local mark = kind == "closed" and "-" or kind == "all" and "+" or kind == "only" and "=" or kind == "absent" and "?" or kind == "onlyabsent" and "?=" or ""
+    return mark .. u
+  end
+  for _, n in ipairs(names) do list[#list + 1] = {value = n, label = lab(n, "open")} end
+  for _, n in ipairs(closed) do list[#list + 1] = {value = n, label = lab(n, "closed")} end
   for base, count in pairs(bases) do
-    if count >= 2 and not seen[base] then list[#list + 1] = {value = base, label = base:upper() .. " (ALL PORTS)"} end
+    if count >= 2 and not seen[base] then list[#list + 1] = {value = base, label = lab(base, "all")} end
   end
   table.sort(list, function(a, b) return a.value:lower() < b.value:lower() end)
   table.insert(list, 1, {value = "ANY", label = "ANY"}) -- (P2l, the plug-in too: every port of the system and 'Verdandi host')
@@ -139,17 +150,17 @@ function m.device_choices(for_global)
     local plain = c.dev:sub(2)
     local have = false
     for _, e in ipairs(list) do
-      if V.norm_name(e.value) == V.norm_name(plain) then e.value, e.label, have = c.dev, plain:upper() .. " (THIS PORT ONLY)", true end
+      if V.norm_name(e.value) == V.norm_name(plain) then e.value, e.label, have = c.dev, lab(plain, "only"), true end
     end
-    if not have then list[#list + 1] = {value = c.dev, label = plain:upper() .. " (THIS PORT ONLY, ABSENT)"} end
+    if not have then list[#list + 1] = {value = c.dev, label = lab(plain, "onlyabsent")} end
   elseif c and c.dev ~= "ANY" and c.dev ~= "*" then
     local have = false
     for _, e in ipairs(list) do if V.norm_name(e.value) == V.norm_name(c.dev) then have = true end end
     if not have then
       local present = false
       for _, n in ipairs(names) do if V.name_matches(c.dev, n) then present = true end end
-      if present then list[#list + 1] = {value = c.dev, label = c.dev:upper() .. " (ALL PORTS)"}
-      else list[#list + 1] = {value = c.dev, label = c.dev:upper() .. " (ABSENT)"} end
+      if present then list[#list + 1] = {value = c.dev, label = lab(c.dev, "all")}
+      else list[#list + 1] = {value = c.dev, label = lab(c.dev, "absent")} end
     end
   end
   return list
@@ -940,6 +951,8 @@ function m.help_button(name)
   return "MIDI KEY FOR " .. name
 end
 
+m.HELP_PLUGIN_DEVICE = "-CLOSED ?MISSING +ALL" -- (P2m: the marks of the plug-in's DEVICE row, 24 characters at most)
+
 local function hint(default)
   local L = mm.learn
   local text, level = default, 2
@@ -1188,7 +1201,8 @@ local function redraw_raw()
     scrollbar(m.top, #rows)
     local p = S.preset_by_name(m.browse or S.state.preset)
     local sel = rows[m.pos] and S.id_of_row(rows[m.pos])
-    if S.fallback_note and rows[m.pos] == "DEVICE" then hint(S.fallback_note) -- P2l
+    if S.port_note() and rows[m.pos] == "DEVICE" then hint(S.port_note()) -- P2m: a saved port is not there (the plug-in only)
+    elseif S.in_plugin() and rows[m.pos] == "DEVICE" then hint(m.HELP_PLUGIN_DEVICE)
     elseif rows[m.pos] == "PRESET" and p and p.unverified then hint("UNVERIFIED: USE LEARN")
     elseif sel and overlap[sel] then hint(string.format("CC%d ALSO %s", S.state.ctl[sel].num, S.name(overlap[sel])))
     else hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or (m.HELP[rows[m.pos]] or "")) end

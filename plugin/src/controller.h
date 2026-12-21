@@ -30,6 +30,7 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
 
   private:
     std::shared_ptr<SharedInfo> info_;
+    double rev_ = 0.0; // P2m: the value of the hidden "State revision" parameter (toggled by each change)
 };
 
 #ifdef _WIN32

@@ -249,6 +249,7 @@ bool CompanionLink::spawn(std::string &err) {
         log("the project's record of real grids and arcs, handed to the companion: " + one);
     }
     spawnedAtMs_ = nowMs();
+    info_->dirty.companionStarted(spawnedAtMs_); // P2m: the first snapshots of a new companion only set the baseline
     if (!launchProgram(exe_, args, proc_, err)) return false;
     log("started " + exe_ + " (instance " + ino + ", ports from " + pb + ")");
     return true;
@@ -375,6 +376,10 @@ void CompanionLink::publishSnapshot() {
     if (t.empty() || t == info_->getSnapshot()) return;
     info_->setSnapshot(t);
     log("settings snapshot of this instance, as the project will keep it: " + std::to_string(t.size()) + " bytes");
+    if (info_->dirty.onSnapshot(t, nowMs())) { // P2m: a setting that the project keeps really changed: the host is told (once, until it has saved)
+        log("a saved setting of this instance changed: the host is told that the project needs saving");
+        info_->raiseDirty();
+    }
 }
 
 // P2b: the companion's two texts about real grids and arcs: the choice (the record the project keeps) and the window's lines. Each change is one line in the log.
