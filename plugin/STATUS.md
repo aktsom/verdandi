@@ -129,3 +129,9 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 3 built: a companion restart restores look, MIDI MAP settings and screen window (restart-only snapshot entries; projects unchanged).
 - Task 4: docs in `docs/phase-p2k.md`; the four probe scripts not adapted (cannot run here).
 - Not proved by CI: a real Push in Live, port sharing with Live, real WinMM names, the Windows UI.
+
+## P2l (local until the push)
+- Task 1 built: DEVICE (and every saved port) is kept by the project; a missing port goes back to Verdandi host with a log line and a hint on the MIDI MAP page.
+- Task 2 built: box.conf is kept by the project; the window is told the look again 5 s after the start (cause of the lost style after a restart not proved).
+- Task 3 built: ANY (= every real port + Verdandi host) replaces ANY OPEN in the plug-in.
+- Task 4: docs (`docs/phase-p2l.md`, `phase-p2k.md`, README-zip). Not proved by CI: Ableton, a real Push, real ports, a real restart.

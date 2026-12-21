@@ -425,3 +425,7 @@ Push 2 stages 2 to 4 (instance switching, lights, screen), the Live macro parame
 
 ## M. P2k notes
 Direct MIDI ports in the plug-in, the restart-only snapshot entries and the Push port findings are in `docs/phase-p2k.md`. Still on the later list (nothing built): one Windows installer for standalone and plug-in, Live macro parameters, a show/hide norns button in Live's header, the shared mods list (section H), softcut stems.
+
+
+## N. P2l notes
+Done in `docs/phase-p2l.md`: DEVICE and the box look kept by the project, ANY = every real port. Later list (nothing built): one Windows installer for standalone and plug-in; Live macro parameters; a show/hide norns button in Live's header; shared mods list and **shared look** (section H: a new instance starting with the owner's preferred device and look); softcut stems; adapting the four probe scripts to the new right-click menu.

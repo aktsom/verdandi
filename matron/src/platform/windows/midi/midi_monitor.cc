@@ -26,6 +26,7 @@ static std::map<std::string, std::string> EXTRA;        // key -> name
 static std::map<std::string, std::string> NOTES;        // key -> "name: text"
 static std::map<std::string, bool> IGNORE_TOLD;
 static std::vector<std::string> VIRT;
+static bool ALLOW_ALL;                                   // P2l: the list holds "*" (the plug-in's ANY): every port is opened, as in the standalone
 static bool ALLOW_ON;                                    // P2k: only the ports named in ALLOW are opened (the companion)
 static std::vector<std::string> ALLOW;                   // normalised names
 static std::vector<std::string> ALLPORTS;                // every input port of the system, in the names norns shows
@@ -69,6 +70,7 @@ static std::string port_label(const vmidi::Device &d, int k) { return d.nports >
 void vmidi_monitor_set_allow(const char *names) {
     pthread_mutex_lock(&LK);
     ALLOW_ON = names != NULL;
+    ALLOW_ALL = false;
     ALLOW.clear();
     if (names) {
         std::string all = names;
@@ -77,7 +79,8 @@ void vmidi_monitor_set_allow(const char *names) {
             size_t e = all.find('\n', pos);
             if (e == std::string::npos) e = all.size();
             std::string one = norm(all.substr(pos, e - pos));
-            if (!one.empty()) ALLOW.push_back(one);
+            if (one == "*") ALLOW_ALL = true;
+            else if (!one.empty()) ALLOW.push_back(one);
             pos = e + 1;
         }
     }
@@ -119,7 +122,8 @@ int vmidi_monitor_scan(void) {
         if (changed && log_it) fprintf(stderr, "midi: the system's input ports (WinMM index, name as Windows gives it): %s\n", logline.empty() ? "none" : logline.c_str());
     }
     pthread_mutex_lock(&LK);
-    bool allow_on = ALLOW_ON;
+    bool track = ALLOW_ON;                 // the plug-in's companion: the ports that are open for a device are watched
+    bool allow_on = ALLOW_ON && !ALLOW_ALL; // and only the named ones are opened (not with ANY)
     std::vector<std::string> allow = ALLOW;
     pthread_mutex_unlock(&LK);
     for (auto &dd : all) {
@@ -161,7 +165,7 @@ int vmidi_monitor_scan(void) {
     RAWNAMES = raw;
     VIRT = virt;
     std::vector<std::string> resync;
-    if (allow_on) {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports
+    if (track) {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports
         for (auto &d : scan) {
             std::string sig;
             for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';

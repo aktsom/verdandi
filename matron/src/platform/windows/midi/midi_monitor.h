@@ -27,7 +27,7 @@ void vmidi_monitor_init(const vmidi_backend *be, const vmidi_sink *sink, const c
 /* an input that is not a driver's (path key, name): listed like the others, as long as it is set */
 void vmidi_monitor_set_extra(const char *key, const char *name);
 /* P2k (the plug-in's companion only): opens nothing by itself. The ports that are opened are the ones named in this list ("\n" separated, the names norns shows: "Name" for a device with one port, "Name 2" for port 2 of
-   one with several; the name of the whole device allows every port of it). NULL: every port is opened (the standalone). The ports of the system are listed with vmidi_monitor_all_ports even when they are not opened. */
+   one with several; the name of the whole device allows every port of it). A line "*" opens every port (the plug-in's ANY). NULL: every port is opened (the standalone). The ports of the system are listed with vmidi_monitor_all_ports even when they are not opened. */
 void vmidi_monitor_set_allow(const char *names_or_null);
 /* the ports of the system that have an input, "\n" separated, in the names norns shows (opened or not). returns how many */
 int vmidi_monitor_all_ports(char *buf, size_t n);

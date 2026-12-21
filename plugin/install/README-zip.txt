@@ -155,5 +155,8 @@ SLOW PUSH TURNS AND THE TRACE (build of P2j)
 SYSTEM > CONTROLS, THE RIGHT-CLICK MENU, FULLSCREEN (build of P2j)
   SYSTEM > CONTROLS replaces SYSTEM > MIDI MAP (the MIDI MAP folder is inside). The right-click menu of the norns window has Show dust folder and Show tape folder (and Show the page buttons). The FULLSCREEN button detaches the screen and goes fullscreen; press again to come back.
 
-PUSH USER PORT IN THE PLUG-IN (build of P2k)
-  In SYSTEM > CONTROLS > MIDI MAP set DEVICE to the Push's user port (the list shows ports that are not open yet as NAME (CLOSED)). In Live, open Settings > Link, Tempo & MIDI and switch Track off for "Ableton Push 2 (Port 2)", so that Live does not hold the port. ANY OPEN means every port that is open now. F11 now also works with the screen attached. A restarted companion keeps your colours and settings.
+PUSH USER PORT IN THE PLUG-IN (build of P2k, notes of P2l)
+  In SYSTEM > CONTROLS > MIDI MAP set DEVICE to the Push's user port (the list shows ports that are not open yet as NAME (CLOSED)). With Live open the user port is "ABLETON PUSH 2 2"; with Live closed the numbers can be the other way round, so look at the log line that lists the system's input ports. Some drivers allow only one program per port; the owner's Push allowed both Live and Verdandi at once ("Track" stayed ON in Live for "Ableton Push 2 (Port 2)"), so nothing has to be switched off. If a port says it is held by another program, that driver does not share it.
+  ANY (DEVICE) listens to every real MIDI input port and "Verdandi host", as in the standalone. Ports you do not want (loopMIDI, a MIDI clock box) can be left out with midi_ignore in audio.conf, or choose single ports instead.
+  The DEVICE you choose, and the look of the box (style and colours), are saved with the project and come back after a companion restart and after reopening the project. If a saved port is not there when the project is opened, the DEVICE goes back to "Verdandi host" and the MIDI MAP page says so.
+  F11 now also works with the screen attached.

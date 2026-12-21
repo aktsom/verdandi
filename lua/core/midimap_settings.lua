@@ -646,7 +646,8 @@ local function write_action(f, id, a, with_device)
 end
 
 --- P2k (the plug-in only): the companion lists the system's MIDI ports but opens only the ones a mapping names. The names are the DEVICE of the top row, of every control and of every action (a name with "="
--- in front is one port only). ANY, any device (*) and the device "Verdandi host" name no port. The list is handed to the companion whenever it changes (saved at once, loaded at start)
+-- in front is one port only). The device "Verdandi host" names no port. P2l: ANY (the top row) and any device (*) open every port, as in the standalone: the list then holds "*". The list is handed to the
+-- companion whenever it changes (saved at once, loaded at start)
 M.host_allowed = nil
 function M.host_ports_sync()
   if not (M.in_plugin() and _norns ~= nil and _norns.host_midi_allow ~= nil) then return end
@@ -655,12 +656,13 @@ function M.host_ports_sync()
     if type(d) ~= "string" then return end
     d = d:gsub("^=", "")
     local low = d:lower()
-    if d == "" or d == "ANY" or d == "*" or low == "verdandi host" or seen[low] then return end
+    if d == "*" then seen["*"] = true; names[#names + 1] = "*"; return end
+    if d == "" or d == "ANY" or low == "verdandi host" or seen[low] then return end
     seen[low] = true
     names[#names + 1] = d
   end
   local st = M.state
-  add(st.global and st.global.dev)
+  add(st.global and st.global.dev == "ANY" and "*" or st.global and st.global.dev)
   for _, id in ipairs(M.ALL_IDS) do add(st.ctl[id] and st.ctl[id].dev) end
   for _, id in ipairs(M.ACTION_IDS) do add(st.actions[id] and st.actions[id].dev) end
   table.sort(names)
@@ -668,7 +670,43 @@ function M.host_ports_sync()
   if text == M.host_allowed then return end
   M.host_allowed = text
   pcall(_norns.host_midi_allow, text)
-  M.log("MIDI ports the plug-in opens: " .. (#names > 0 and table.concat(names, ", ") or "none (only the device 'Verdandi host')"))
+  M.log("MIDI ports the plug-in opens: " .. (seen["*"] and "every port (ANY)" or #names > 0 and table.concat(names, ", ") or "none (only the device 'Verdandi host')"))
+end
+
+--- P2l (the plug-in only): a port that was saved with this instance (the top DEVICE row, a control, an action) and is not among the system's MIDI ports once they have been listed: the choice goes back to
+--- "Verdandi host", with a line in the log and a note on the MIDI MAP page (M.fallback_note), so it is not silent. A device that is not a port (ANY, *, Verdandi host) is never touched. The saved file is not
+--- written here (the next change of any MIDI MAP setting writes it): a port that is only switched off at the moment comes back when it is chosen again. Called by the companion a few seconds after the start
+function M.host_ports_check()
+  if not (M.in_plugin() and _norns ~= nil and _norns.host_midi_ports ~= nil) then return false end
+  local ok, text = pcall(_norns.host_midi_ports)
+  if not ok or type(text) ~= "string" then return false end
+  local ports = {}
+  for line in text:gmatch("[^\n]+") do ports[#ports + 1] = line end
+  local gone = {}
+  local function check(c)
+    local d = c and c.dev
+    if type(d) ~= "string" then return end
+    local plain = d:gsub("^=", "")
+    local low = plain:lower()
+    if plain == "" or plain == "ANY" or plain == "*" or low == "verdandi host" then return end
+    for _, n in ipairs(ports) do
+      if V.norm_name(n) == V.norm_name(plain) or V.name_matches(plain, n) then return end
+    end
+    gone[#gone + 1] = plain
+    c.dev = "Verdandi host"
+  end
+  local st = M.state
+  check(st.global)
+  for _, id in ipairs(M.ALL_IDS) do check(st.ctl[id]) end
+  for _, id in ipairs(M.ACTION_IDS) do check(st.actions[id]) end
+  if #gone == 0 then return false end
+  local seen, uniq = {}, {}
+  for _, g in ipairs(gone) do if not seen[g:lower()] then seen[g:lower()] = true; uniq[#uniq + 1] = g end end
+  M.fallback_note = "PORT NOT FOUND: " .. table.concat(uniq, ", "):upper() .. ". USING VERDANDI HOST"
+  M.log("the MIDI port(s) saved with this instance are not here: " .. table.concat(uniq, ", ") .. ": the device is Verdandi host now (choose the port again in SYSTEM > CONTROLS > MIDI MAP > DEVICE when it is back)")
+  M.version = M.version + 1
+  M.host_ports_sync()
+  return true
 end
 
 --- write midimap.conf (through a temporary file, so that a crash never leaves half of it)

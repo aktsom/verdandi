@@ -112,7 +112,10 @@ void vmidi_win_monitor_init(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
         static vmidi_sink csink = {sink_add, sink_remove, sink_listed};
-        vmidi_monitor_init(&vmidi_winmm_backend, &csink, NULL);
+        bool cfound;
+        std::string cig = conf_value("midi_ignore", &cfound);
+        if (const char *cenv = getenv("VERDANDI_MIDI_IGNORE")) cig = cenv; // P2l: ANY opens every port as in the standalone, and midi_ignore (audio.conf) keeps the ports out that are never wanted, the same way
+        vmidi_monitor_init(&vmidi_winmm_backend, &csink, cig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : cig.c_str());
         vmidi_monitor_set_allow(""); // nothing is opened until a mapping names a port
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
         fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");

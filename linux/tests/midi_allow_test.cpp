@@ -68,6 +68,19 @@ int main() {
     vmidi_monitor_set_allow(NULL);
     vmidi_monitor_scan();
     CHECK(list_now.size() == 2, "no allow list: every device is opened");
+    // P2l: "*" (the plug-in's ANY): every port is opened, and the ports that were trimmed before are added again with all their ports; back to a named list trims them again
+    INS = {"Ableton Push 2", "MIDIIN2 (Ableton Push 2)", "Minilab"};
+    vmidi_monitor_set_allow("Ableton Push 2 2");
+    vmidi_monitor_scan();
+    CHECK(vmidi_monitor_find("winmm:ableton push 2", &f) && f.in_idx[0] == -1 && f.in_idx[1] != -1, "before ANY: port 2 only");
+    vmidi_monitor_set_allow("*");
+    events.clear();
+    vmidi_monitor_scan();
+    CHECK(list_now.size() == 2 && vmidi_monitor_find("winmm:ableton push 2", &f) && f.in_idx[0] != -1 && f.in_idx[1] != -1, "ANY: every port of every device is open (%zu devices)", list_now.size());
+    vmidi_monitor_set_allow("Ableton Push 2 2");
+    events.clear();
+    vmidi_monitor_scan();
+    CHECK(list_now.size() == 1 && vmidi_monitor_find("winmm:ableton push 2", &f) && f.in_idx[0] == -1 && f.in_idx[1] != -1, "a named port again: only that one");
     if (!fails) printf("midi_allow: all passed\n");
     return fails != 0;
 }

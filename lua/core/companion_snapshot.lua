@@ -63,8 +63,10 @@ function M.files()
   out[#out + 1] = {"ui.conf", h .. "/ui.conf"}
   -- P2f: where the owner left the norns window (size and place), the grid and the arc window: the standalone's own files, kept by the project so that a reopened project looks as it was left (the working folder is a borrowed one)
   for _, n in ipairs({"main-window.conf", "grid-window.conf", "arc-window.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
-  -- P2k: for a restart of the companion only (the plug-in never writes "restart/" entries into the project): the look of the box (box.conf), the MIDI MAP settings and the detached screen's place
-  for _, n in ipairs({"box.conf", "midimap.conf", "screen-window.conf"}) do out[#out + 1] = {"restart/" .. n, h .. "/" .. n} end
+  -- P2l: the look of the box (box.conf: style and colours) and the MIDI MAP settings (midimap.conf: the DEVICE rows too) belong to the instance: the project keeps them (P2k kept them for a restart only)
+  for _, n in ipairs({"box.conf", "midimap.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
+  -- P2k: for a restart of the companion only (the plug-in never writes "restart/" entries into the project): the detached screen's place (a window position belongs to the computer)
+  out[#out + 1] = {"restart/screen-window.conf", h .. "/screen-window.conf"}
   local name = norns and norns.state and norns.state.name or ""
   if type(name) == "string" and name ~= "" and not name:find("%.%.") and not name:find("[:\\]") then
     local sd = d .. "/" .. name
@@ -400,7 +402,20 @@ function M.tick()
   M.ticks = M.ticks + 1
   if M.warning or M.banner then pcall(M.banner_step) end
   if M.pending then pcall(M.step) end
+  if M.ticks == 5 then pcall(M.after_start) end
   if M.ticks % 3 == 0 then M.publish() end
+end
+
+--- P2l: a few seconds after the start (the MIDI ports of the system have been listed, the window is up): the box's look is told to the window once more (an event at the very start can be lost: the style and the
+--- colours of the box were not kept by a restart), and a MIDI port that was saved with this instance and is not here goes back to "Verdandi host" (core/midimap_settings.lua host_ports_check)
+function M.after_start()
+  local ok, B = pcall(require, "core/box_settings")
+  if ok and type(B) == "table" and B.apply then
+    B.apply()
+    print("box look told to the window again: style " .. tostring(B.state and B.state.style) .. ", preset " .. tostring(B.state and B.state.preset))
+  end
+  local ok2, S = pcall(require, "core/midimap_settings")
+  if ok2 and type(S) == "table" and S.host_ports_check then S.host_ports_check() end
 end
 
 --- wrap the metro callback once (the id 98 in Lua is the companion's own tick)

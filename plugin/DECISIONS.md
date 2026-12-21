@@ -359,3 +359,9 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **D-P2K-3 F11 attached** goes through the FULLSCREEN control's code.
 - **D-P2K-4 Restart restores the look** with restart-only snapshot entries that are never written into a project.
 - **D-P2K-5 Probe scripts not adapted** (cannot run here; not on the plugin branch's CI).
+
+
+## D-P2L (phase P2l)
+- **D-P2L-1 midimap.conf and box.conf belong to the project.** Options: (a) restart-only (P2k; lost on a reopen), (b) normal snapshot entries (chosen), (c) a default look/device for all new instances (design H, later). The screen window's place stays restart-only. A saved port that is missing at load goes back to "Verdandi host", logged and shown on the MIDI MAP page; not written to the file by the check.
+- **D-P2L-2 ANY opens every port in the plug-in** (as the standalone); ANY OPEN removed. Recommendation: use single ports for the Push; use midi_ignore for ports that are not wanted; with ANY a real MIDI clock also reaches norns (midi clock in = all).
+- **D-P2L-3 The box look is told to the window again 5 s after the start** (the reason for the lost style after a restart is not proved; the log line shows what the file said).

@@ -125,11 +125,11 @@ function m.device_choices(for_global)
     if count >= 2 and not seen[base] then list[#list + 1] = {value = base, label = base:upper() .. " (ALL PORTS)"} end
   end
   table.sort(list, function(a, b) return a.value:lower() < b.value:lower() end)
-  table.insert(list, 1, {value = "ANY", label = S.in_plugin() and "ANY OPEN" or "ANY"}) -- (the plug-in: every device that is open, 'Verdandi host' and the ports a mapping has named)
+  table.insert(list, 1, {value = "ANY", label = "ANY"}) -- (P2l, the plug-in too: every port of the system and 'Verdandi host')
   -- M32: in the view of a control or an action the first choice is GLOBAL (stored as ANY: follow the top DEVICE row) and the second is ANY (stored as *: any device even when the top row names one)
   if not for_global then
     list[1] = {value = "ANY", label = "GLOBAL"}
-    table.insert(list, 2, {value = "*", label = S.in_plugin() and "ANY OPEN" or "ANY"})
+    table.insert(list, 2, {value = "*", label = "ANY"})
   end
   local c
   if for_global then c = S.state.global
@@ -1188,7 +1188,8 @@ local function redraw_raw()
     scrollbar(m.top, #rows)
     local p = S.preset_by_name(m.browse or S.state.preset)
     local sel = rows[m.pos] and S.id_of_row(rows[m.pos])
-    if rows[m.pos] == "PRESET" and p and p.unverified then hint("UNVERIFIED: USE LEARN")
+    if S.fallback_note and rows[m.pos] == "DEVICE" then hint(S.fallback_note) -- P2l
+    elseif rows[m.pos] == "PRESET" and p and p.unverified then hint("UNVERIFIED: USE LEARN")
     elseif sel and overlap[sel] then hint(string.format("CC%d ALSO %s", S.state.ctl[sel].num, S.name(overlap[sel])))
     else hint(m.wait ~= nil and "K3 APPLY  K2 DROP" or (m.HELP[rows[m.pos]] or "")) end
   end

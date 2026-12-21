@@ -9,6 +9,7 @@
 #include <string>
 #include <sys/stat.h>
 #include "../../matron/src/platform/windows/companion/comp_snap.h"
+#include "../src/snap_text.h"
 
 static int checks = 0, fails = 0;
 #define CHECK(c, what) do { checks++; if (!(c)) { fails++; printf("FAIL: %s\n", what); } } while (0)
@@ -97,6 +98,18 @@ int main(int argc, char **argv) {
         CHECK(slurp(home3 + "/system/system.mods") == slurp(src + "/dust/data/system.mods"), "system.mods goes to <home>/system/");
         CHECK(slurp(home3 + "/system/system.display") == slurp(src + "/dust/data/system.display"), "system.display goes to <home>/system/");
         CHECK(!exists(home3 + "/dust/data/system.state") && !exists(home3 + "/dust/data/system.mods"), "no system file is written into the shared dust/data");
+        // P2l: a RESTART of the companion (the whole snapshot) and a REOPENED PROJECT (what the plug-in saves: the restart-only entries are left out) both give the look (style, colours) and the MIDI MAP settings
+        // (the DEVICE rows) back, as they were; only a restart gives the detached screen's place
+        CHECK(slurp(home3 + "/box.conf") == slurp(src + "/box.conf") && slurp(home3 + "/box.conf").find("style=pixel") != std::string::npos && slurp(home3 + "/box.conf").find("box=000000") != std::string::npos, "restart: box.conf (style pixel, box black) is back");
+        CHECK(slurp(home3 + "/midimap.conf") == slurp(src + "/midimap.conf") && slurp(home3 + "/midimap.conf").find("global.dev=Ableton Push 2 2") != std::string::npos, "restart: midimap.conf (the DEVICE rows) is back");
+        CHECK(slurp(home3 + "/screen-window.conf") == slurp(src + "/screen-window.conf"), "restart: the screen window's place is back");
+        {
+            std::string proj = companion::dropRestartOnly(text), home5 = dir + "/reopen/home";
+            csn_restore(proj.c_str(), home5.c_str(), rep, sizeof rep);
+            CHECK(slurp(home5 + "/box.conf") == slurp(src + "/box.conf"), "reopen: box.conf (style pixel, box black) is back");
+            CHECK(slurp(home5 + "/midimap.conf") == slurp(src + "/midimap.conf"), "reopen: midimap.conf (the DEVICE rows) is back");
+            CHECK(!exists(home5 + "/screen-window.conf"), "reopen: the screen window's place is not part of the project");
+        }
         std::string st = slurp(home3 + "/system/system.state");
         CHECK(st.find("script = '/home/we/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script path is back");
         CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");

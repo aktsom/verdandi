@@ -82,7 +82,7 @@ extern "C" int csn_path_ok(const char *rel) {
         if (c == '\\' || c == ':' || c == '\0' || (unsigned char)c < 32 || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|') return 0;
     }
     if (r[0] == '/' || r.find("..") != std::string::npos || r.find("//") != std::string::npos) return 0;
-    if (r == "audio.conf" || r == "ui.conf") return 1;
+    if (r == "audio.conf" || r == "ui.conf" || r == "box.conf" || r == "midimap.conf") return 1; // (P2l: box.conf and midimap.conf are the project's too)
     if (r == "restart/box.conf" || r == "restart/midimap.conf" || r == "restart/screen-window.conf") return 1; // P2k: for a restart of the companion only; written to the home under the name after "restart/"
     if (csn_is_project_entry(rel)) return 1;
     if (r.compare(0, 10, "dust/data/") != 0) return 0;
