@@ -1337,9 +1337,13 @@ int main(int argc, char **argv) {
             }
             return false;
         };
-        pace(1500); // both companions are up (the stand-in is quick)
         std::map<int, int> fm;
-        flags(fm);
+        for (int i = 0; i < 100; i++) { // both companions are up (a program start on Windows can take seconds)
+            pace(200);
+            flags(fm);
+            if (fm.size() == 2) break;
+        }
+        pace(500); // and the plug-ins have seen that they read a Push port
         CHECK(fm.size() == 2, "P2o: both stand-in companions report their flag (%zu)", fm.size());
         int lo = fm.empty() ? 0 : fm.begin()->first, hi = fm.empty() ? 0 : fm.rbegin()->first;
         bool both = fm.size() == 2 && fm.begin()->second == 1 && fm.rbegin()->second == 1;
@@ -1347,14 +1351,14 @@ int main(int argc, char **argv) {
         Inst &low = P; // P was made first: the lower instance number
         auto t0 = std::chrono::steady_clock::now();
         note(low, 3); // a touched encoder reaches the first instance only
-        bool ok1 = waitFlags(1, 0, 3000);
+        bool ok1 = waitFlags(1, 0, 8000);
         double ms1 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         CHECK(ok1, "P2o: a note for the first instance: it stays the reader and the second one is held");
-        CHECK(logHas("Push active instance: " + std::to_string(lo), 3000), "P2o: the log says the first instance is the active one");
+        CHECK(logHas("Push active instance: " + std::to_string(lo), 8000), "P2o: the log says the first instance is the active one");
         std::printf("P2o: first claim to the stand-in's flag change seen: about %.0f ms (includes this test's polling)\n", ms1);
         t0 = std::chrono::steady_clock::now();
         note(Q, 4); // now the second track is armed and touched
-        bool ok2 = waitFlags(0, 1, 3000);
+        bool ok2 = waitFlags(0, 1, 8000);
         double ms2 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         CHECK(ok2, "P2o: a note for the second instance moves the Push to it: the first is held");
         CHECK(logHas("Push active instance: " + std::to_string(hi), 3000), "P2o: the log says the second instance is the active one now");
