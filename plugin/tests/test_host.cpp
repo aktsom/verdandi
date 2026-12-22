@@ -1344,6 +1344,12 @@ int main(int argc, char **argv) {
             if (fm.size() == 2) break;
         }
         pace(500); // and the plug-ins have seen that they read a Push port
+        auto dump = [&](const char *why) { // what the stand-ins wrote, for a failed check
+            std::string txt;
+            fileBytes(pf.c_str(), txt);
+            std::printf("P2o diagnostics (%s): the stand-ins' file has %zu bytes:\n%s---\n", why, txt.size(), txt.c_str());
+        };
+        if (fm.size() != 2) dump("only one stand-in reported");
         CHECK(fm.size() == 2, "P2o: both stand-in companions report their flag (%zu)", fm.size());
         int lo = fm.empty() ? 0 : fm.begin()->first, hi = fm.empty() ? 0 : fm.rbegin()->first;
         bool both = fm.size() == 2 && fm.begin()->second == 1 && fm.rbegin()->second == 1;
@@ -1353,6 +1359,7 @@ int main(int argc, char **argv) {
         note(low, 3); // a touched encoder reaches the first instance only
         bool ok1 = waitFlags(1, 0, 8000);
         double ms1 = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!ok1) dump("first claim");
         CHECK(ok1, "P2o: a note for the first instance: it stays the reader and the second one is held");
         CHECK(logHas("Push active instance: " + std::to_string(lo), 8000), "P2o: the log says the first instance is the active one");
         std::printf("P2o: first claim to the stand-in's flag change seen: about %.0f ms (includes this test's polling)\n", ms1);
