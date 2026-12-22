@@ -1338,7 +1338,7 @@ int main(int argc, char **argv) {
             return false;
         };
         std::map<int, int> fm;
-        for (int i = 0; i < 100; i++) { // both companions are up (a program start on Windows can take seconds)
+        for (int i = 0; i < 300; i++) { // both companions are up (on the Windows runner the second program has needed up to 20 s to start)
             pace(200);
             flags(fm);
             if (fm.size() == 2) break;
