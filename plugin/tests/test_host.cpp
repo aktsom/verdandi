@@ -1291,21 +1291,23 @@ int main(int argc, char **argv) {
     // the active instance and the other one is held; a note for the other moves it back. The stand-in writes every change of the flag into a file ("inst=<n> pass=<0|1>").
     {
         std::string pf = g_logPath + ".push";
-        std::remove(pf.c_str());
+        for (int n = 1; n < 200; n++) std::remove((pf + "." + std::to_string(n)).c_str());
         setEnvVar("STUB_PUSH_READER", "1");
         setEnvVar("STUB_PUSH_FILE", pf.c_str());
         Inst P, Q;
         CHECK(createInst(mod, host, P, audio, nullptr) && createInst(mod, host, Q, audio, nullptr), "P2o: create two instances");
         CHECK(prepare(P, kRealtime, 1) && prepare(Q, kRealtime, 1), "P2o: prepare two instances");
-        auto flags = [&](std::map<int, int> &m) {
+        auto flags = [&](std::map<int, int> &m) { // one file per instance: <file>.<instance number>, each line "inst=<n> pass=<0|1>"
             m.clear();
-            std::string txt;
-            fileBytes(pf.c_str(), txt);
-            std::istringstream is(txt);
-            std::string line;
-            while (std::getline(is, line)) {
-                int a = 0, b = 0;
-                if (std::sscanf(line.c_str(), "inst=%d pass=%d", &a, &b) == 2) m[a] = b;
+            for (int n = 1; n < 200; n++) {
+                std::string txt;
+                if (!fileBytes((pf + "." + std::to_string(n)).c_str(), txt)) continue;
+                std::istringstream is(txt);
+                std::string line;
+                while (std::getline(is, line)) {
+                    int a = 0, b = 0;
+                    if (std::sscanf(line.c_str(), "inst=%d pass=%d", &a, &b) == 2) m[a] = b;
+                }
             }
         };
         auto pace = [&](int ms) { // real-time blocks of both instances (128 frames = 2.7 ms), so the plug-in's confirm time passes
@@ -1338,16 +1340,18 @@ int main(int argc, char **argv) {
             return false;
         };
         std::map<int, int> fm;
-        for (int i = 0; i < 300; i++) { // both companions are up (on the Windows runner the second program has needed up to 20 s to start)
+        for (int i = 0; i < 100; i++) { // both companions are up
             pace(200);
             flags(fm);
             if (fm.size() == 2) break;
         }
         pace(500); // and the plug-ins have seen that they read a Push port
         auto dump = [&](const char *why) { // what the stand-ins wrote, for a failed check
-            std::string txt;
-            fileBytes(pf.c_str(), txt);
-            std::printf("P2o diagnostics (%s): the stand-ins' file has %zu bytes:\n%s---\n", why, txt.size(), txt.c_str());
+            std::map<int, int> dm;
+            flags(dm);
+            std::printf("P2o diagnostics (%s): flags seen:", why);
+            for (auto &kv : dm) std::printf(" inst %d pass %d;", kv.first, kv.second);
+            std::printf("\n");
         };
         if (fm.size() != 2) dump("only one stand-in reported");
         CHECK(fm.size() == 2, "P2o: both stand-in companions report their flag (%zu)", fm.size());
@@ -1392,7 +1396,7 @@ int main(int argc, char **argv) {
         shutdown(P);
         setEnvVar("STUB_PUSH_READER", nullptr);
         setEnvVar("STUB_PUSH_FILE", nullptr);
-        std::remove(pf.c_str());
+        for (int n = 1; n < 200; n++) std::remove((pf + "." + std::to_string(n)).c_str());
     }
 
     // ---- transport and MIDI (A), then the log

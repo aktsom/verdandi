@@ -155,7 +155,9 @@ int main(int argc, char **argv) {
             uint64_t pp = cipc_load(&s->plug_push_pass) ? 1 : 0;
             if (pp != pushSeen) {
                 pushSeen = pp;
-                if (FILE *pf = std::fopen(pushFile, "ab")) { std::fprintf(pf, "inst=%u pass=%d\n", (unsigned)s->instance_no, (int)pp); std::fclose(pf); }
+                // (one file per instance: two programs appending to one file overwrite each other on Windows)
+                std::string fn = std::string(pushFile) + "." + std::to_string((unsigned)s->instance_no);
+                if (FILE *pf = std::fopen(fn.c_str(), "ab")) { std::fprintf(pf, "inst=%u pass=%d\n", (unsigned)s->instance_no, (int)pp); std::fclose(pf); }
             }
         }
         uint64_t hb = cipc_load(&s->plug_heartbeat);
