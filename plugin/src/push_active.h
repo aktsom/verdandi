@@ -111,7 +111,7 @@ class PushActive {
         pend_.key = key;
         pend_.info = info;
         pend_.firstUs = nowUs;
-        int64_t c = std::min(kConfirmMaxUs, std::max(kConfirmMinUs, 2 * blockUs));
+        int64_t c = (std::min)(kConfirmMaxUs, (std::max)(kConfirmMinUs, 2 * blockUs));
         pend_.deadlineUs = nowUs + c;
         pend_.members.clear();
         pend_.members.insert(no);
