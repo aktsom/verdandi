@@ -675,10 +675,13 @@ static int runFull(const VST3::Hosting::Module::Ptr &mod, HostApplication &host,
         std::string st(ms0.getData(), (size_t)ms0.getSize());
         std::string text = rec;
         for (auto &ch : text) if (ch == '|') ch = '\n';
-        st.resize(st.size() - 4); // the length of the empty chunk at the end
+        // the state is: 32 bytes of header, then the (empty) record chunk (tag, length 0), then the other chunks (P2p: the instance number): the record text goes into that first chunk
+        std::string rest = st.substr(40);
+        st.resize(36); // up to the tag of the record chunk
         uint32_t len = (uint32_t)text.size();
         st.append((const char *)&len, 4);
         st += text;
+        st += rest;
         MemoryStream ms((void *)st.data(), (TSize)st.size());
         CHECK(D.comp->setState(&ms) == kResultOk, "setState with the project's record of real devices");
     }
