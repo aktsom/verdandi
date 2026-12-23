@@ -35,6 +35,7 @@ inline uint64_t pushClaimKey(uint8_t kind, uint8_t ch, uint16_t d1, uint16_t d2)
 class PushActive {
   public:
     static constexpr int64_t kConfirmMinUs = 20000, kConfirmMaxUs = 120000, kGroupUs = 50000;
+    static constexpr int64_t kBusyUs = 150000, kHoldOffUs = 300000; // P2p: "still receiving claims", and the hold-off after a handover (see claim())
     using Sink = std::function<void(bool pass)>;
     // called (under the lock, keep it short) for every handover: the new active instance (0 = nobody: gating ended), the one before, what claimed, microseconds from the first claim to the flags
     using HandoverFn = std::function<void(uint32_t newNo, uint32_t oldNo, const PushClaimInfo &info, int64_t latencyUs)>;
@@ -76,6 +77,13 @@ class PushActive {
     bool reader(uint32_t no) const { std::lock_guard<std::mutex> g(m_); auto it = members_.find(no); return it != members_.end() && it->second.reader; }
 
     // the host handed message `key` to instance `no` at time nowUs (any steady clock, microseconds); blockUs = the host block in microseconds. Audio thread.
+    // P2p: the rules, in this order (A = the active instance):
+    //   * A's own claims decide nothing, they only keep A "busy" (it still receives claims, so it is armed or on Monitor In).
+    //   * A higher-numbered instance cannot take the Push from A by CONTROLLER messages while A is busy (a claim of A within the last 150 ms) or within the hold-off (300 ms) after the last handover.
+    //     (Two armed tracks get the same encoder stream; the one with the higher number only looks like a newcomer when its block runs first.)
+    //   * A note (the touch note, a pad) of a higher instance is a tie when A got the same note a moment ago (A stays); otherwise it waits the confirm time and takes over unless A claims during that time.
+    //   * A lower-numbered instance may take the Push at any time (also in the hold-off): it waits the same confirm time (so that all instances that claim in that time are decided together: one handover, not one per instance). The lowest number always ends up with it.
+    //   * Whoever claims during a confirm time belongs to the group; the lowest number of the group wins. A decision is one handover (one log line), never one per message.
     void claim(uint32_t no, uint64_t key, const PushClaimInfo &info, int64_t nowUs, int64_t blockUs) {
         if (activeA_.load(std::memory_order_acquire) == no && !pendingA_.load(std::memory_order_acquire)) { // the active instance's own claim: nothing to decide, only remembered
             lastKeyA_.store(key, std::memory_order_relaxed);
@@ -86,26 +94,27 @@ class PushActive {
         auto mi = members_.find(no);
         if (mi == members_.end() || !mi->second.reader) return; // an instance that does not read the Push port takes no part
         resolveDue(nowUs);
-        if (active_ == no && !pendingActive_) {
+        if (active_ == no) { // the active instance claims while a decision waits: it takes part in the tie
             lastKeyA_.store(key, std::memory_order_relaxed);
             lastUsA_.store(nowUs, std::memory_order_release);
+            if (pendingActive_) pend_.members.insert(no);
             return;
         }
-        // the same message was just handed to the active instance (several tracks armed): a tie. The lowest number wins, the active one stays unless a lower one claims.
-        if (!pendingActive_ && active_ != 0 && lastKeyA_.load(std::memory_order_relaxed) == key && nowUs - lastUsA_.load(std::memory_order_acquire) <= kGroupUs) {
-            if (no < active_) setActive(no, info, nowUs, 0);
-            return;
+        const bool ctl = info.kind == 3;
+        if (!pendingActive_ && active_ != 0) {
+            const bool sameMsg = lastKeyA_.load(std::memory_order_relaxed) == key && nowUs - lastUsA_.load(std::memory_order_acquire) <= kGroupUs;
+            if (no > active_) {
+                // a higher instance never takes the Push from one that still receives claims, nor in the hold-off, by controller messages (the encoder stream of two armed tracks)
+                if (ctl && (nowUs - lastUsA_.load(std::memory_order_acquire) <= kBusyUs || nowUs - activeSinceUs_ <= kHoldOffUs)) return;
+                if (sameMsg) return; // the same message was just handed to the lower active instance: a tie, the active one stays
+            }
+            // the same message as one that was handed to an instance that took over a moment ago, and this one is lower: it was a tie that came late
+            if (lastGroupKey_ == key && lastGroupUs_ != 0 && nowUs - lastGroupUs_ <= kGroupUs) {
+                if (no < active_) setActive(no, info, nowUs, nowUs - lastGroupUs_);
+                return;
+            }
         }
-        // the same message as one that was handed to an instance that took over a moment ago, and this one is lower: it was a tie that came late
-        if (!pendingActive_ && lastGroupKey_ == key && lastGroupUs_ != 0 && nowUs - lastGroupUs_ <= kGroupUs) {
-            if (active_ != 0 && no < active_) setActive(no, info, nowUs, nowUs - lastGroupUs_);
-            return;
-        }
-        if (pendingActive_ && pend_.key != key) resolveNow(nowUs); // another message from another instance: the first one is decided now
-        if (pendingActive_) {
-            if (nowUs - pend_.firstUs <= kGroupUs) { pend_.members.insert(no); }
-            return;
-        }
+        if (pendingActive_) { pend_.members.insert(no); return; } // a decision waits: this one is in the group (the lowest of the group wins)
         pendingActive_ = true;
         pendingA_.store(true, std::memory_order_release);
         pend_.key = key;
@@ -169,6 +178,8 @@ class PushActive {
         uint32_t old = active_;
         if (old == no) return;
         active_ = no;
+        activeSinceUs_ = nowUs;
+        lastUsA_.store(nowUs, std::memory_order_release);
         activeA_.store(no, std::memory_order_release);
         applyAll();
         Handover h;
@@ -206,6 +217,7 @@ class PushActive {
     std::atomic<int64_t> lastUsA_{0};
     uint64_t lastGroupKey_ = 0;
     int64_t lastGroupUs_ = 0;
+    int64_t activeSinceUs_ = 0;
     HandoverFn hook_;
     std::deque<Handover> log_;
     uint64_t seq_ = 0;

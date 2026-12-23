@@ -6,6 +6,7 @@
 #include "processor.h"
 #include "snap_text.h"
 #include "push_active.h"
+#include "instance_numbers.h"
 #include <chrono>
 
 #include <cmath>
@@ -34,6 +35,7 @@ std::atomic<uint32_t> gInstanceCounter{0};
 constexpr uint32_t kStateMagic = 0x31544356; // "VCT1"
 constexpr int32 kStateVersion = 2;       // 2 (P1): version 1 plus chunk records (tag, length, bytes); version 1 still loads
 constexpr uint32_t kChunkScript = 0x53445256; // "VRDS": Verdandi's own state (script path, params, psets): empty in P1, the place for it later
+constexpr uint32_t kChunkNo = 0x4e445256;     // "VRDN": P2p, the number of this instance (4 bytes; a build that does not know it skips it)
 constexpr uint32_t kChunkSnap = 0x50445256;   // "VRDP": P2c, the snapshot of this instance's settings (text; a build that does not know it skips it)
 constexpr uint32_t kMaxSnap = 196000;
 constexpr uint32_t kMaxChunk = 1u << 24;
@@ -77,17 +79,25 @@ CompanionProcessor::CompanionProcessor() {
         phase_[i] = 0.0;
         inc_[i] = 0.0;
     }
-    uint32_t no = ++gInstanceCounter;
-    if (const char *t = std::getenv("VERDANDI_P2F_INSTANCE_NO")) { // CI only: the test host runs one plug-in per program, a DAW counts the plug-ins of ONE program; with this a second host program gets the number of a second plug-in (its own ports)
-        int v = std::atoi(t);
-        if (v > 0) no = (uint32_t)v;
-    }
-    tag_.no.store(no);
+    ++gInstanceCounter; // (only for randomId())
+    takeNumber();
     tag_.id.store(randomId());
-    info_->instanceNo.store(no);
     info_->instanceId.store(tag_.id.load());
     info_->tonesOn.store(false);
     link_.reset(new CompanionLink(info_.get(), &tag_));
+}
+
+// P2p: the number of this instance: the lowest free one among the instances that exist in this process (instance_numbers.h). The state of the project may change it later (setState).
+void CompanionProcessor::takeNumber() {
+    uint32_t pinned = 0;
+    if (const char *t = std::getenv("VERDANDI_P2F_INSTANCE_NO")) { // CI only: the test host runs one plug-in per program, a DAW counts the plug-ins of ONE program; with this a second host program gets the number of a second plug-in (its own ports)
+        int v = std::atoi(t);
+        if (v > 0) pinned = (uint32_t)v;
+    }
+    uint32_t no = 0;
+    numId_ = instanceNumbers().add([this](uint32_t n) { tag_.no.store(n); info_->instanceNo.store(n); }, no, pinned);
+    tag_.no.store(no);
+    info_->instanceNo.store(no);
 }
 
 CompanionProcessor::~CompanionProcessor() {
@@ -96,6 +106,7 @@ CompanionProcessor::~CompanionProcessor() {
 
 tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
     terminated_ = false;
+    if (!numId_) takeNumber(); // (the host started this object again after terminate())
     tresult r = AudioEffect::initialize(context);
     if (r != kResultOk) return r;
     // the host's name (for the log): a question to the host, nothing else happens here (this runs while the host scans the plug-in too)
@@ -131,6 +142,7 @@ tresult PLUGIN_API CompanionProcessor::terminate() {
     { std::lock_guard<std::mutex> g(info_->hookMx); info_->dirtyHook = nullptr; } // P2m
     if (link_) link_->stop();
     pushActive().remove(info_->instanceNo.load()); // P2o: this instance is no candidate for the Push any more (if it was the active one, every other instance reads the Push again)
+    if (numId_) { instanceNumbers().release(numId_); numId_ = 0; } // P2p: its number is free again
     if (acquired_) {
         acquired_ = false;
         info_->active.store(false);
@@ -191,6 +203,7 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
             // a freeze of another track, or an export: nothing is sent to the companion, a companion that runs is held as it is (and none is started for a render)
             link_->offlineHold((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
         } else {
+            instanceNumbers().settle(numId_); // P2p: the companion runs with this number: no state of another instance takes it away
             link_->start((uint32_t)(sampleRate_ > 0 ? sampleRate_ : 48000.0), (uint32_t)(setupMaxBlock_ > 0 ? setupMaxBlock_ : 512));
         }
     } else {
@@ -308,6 +321,12 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
         s.writeInt32u((uint32_t)rec.size());
         if (!rec.empty()) s.writeRaw(rec.data(), (int32)rec.size());
     }
+    {   // P2p: the number of this instance ("Verdandi plug-in 2"): it comes back as it was when the project is opened again
+        instanceNumbers().settle(numId_);
+        s.writeInt32u(kChunkNo);
+        s.writeInt32u(4);
+        s.writeInt32u(info_->instanceNo.load());
+    }
     {   // P2c: the snapshot of the settings (script, params, mods, system settings, grid slots, audio settings): nothing else of the folder, no audio, tape or samples
         std::string snap = dropRestartOnly(info_->getSnapshot()); // P2k: what is for a restart only is not the project's
         if (snap.size() > kMaxSnap) snap.clear();
@@ -330,7 +349,7 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     uint32 magic = 0;
     int32 version = 0, test = 0, tones = 1;
     double gain = kDefaultGainDb;
-    uint32 id = 0, count = 0;
+    uint32 id = 0, count = 0, savedNo = 0;
     if (!s.readInt32u(magic) || magic != kStateMagic || !s.readInt32(version) || version < 1 || version > kStateVersion) {
         logText(&tag_, "state RESTORE failed: not a state of this plug-in (ignored)");
         return kResultFalse;
@@ -352,6 +371,12 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
                 std::string rec(len, '\0');
                 if (s.readRaw(&rec[0], (int32)len) != (int32)len) break;
                 newRec = rec;
+                continue;
+            }
+            if (tag == kChunkNo && len == 4) { // P2p: the number of this instance
+                uint32 v = 0;
+                if (!s.readInt32u(v)) break;
+                savedNo = v;
                 continue;
             }
             if (tag == kChunkSnap && len > 0 && len <= kMaxSnap) { // P2c
@@ -385,11 +410,23 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
         info_->instanceId.store(id);
         tag_.id.store(id);
     }
+    // P2p: the number: the saved one if it is free (or only held for the moment by an instance whose state has not come yet), otherwise the lowest free one; a project without a number keeps what it has
+    const uint32_t oldNo = info_->instanceNo.load();
+    const uint32_t newNo = numId_ ? instanceNumbers().restore(numId_, savedNo) : oldNo;
+    const bool renumber = newNo && newNo != oldNo;
+    auto applyNumber = [this, newNo]() { tag_.no.store(newNo); info_->instanceNo.store(newNo); };
+    if (renumber && !wasStarted) applyNumber();
+    {
+        char nb[200];
+        if (renumber) std::snprintf(nb, sizeof nb, "instance number: %u (the project had %u saved%s; the number was %u until now)", newNo, savedNo, savedNo == newNo ? "" : ", it is used by another instance", oldNo);
+        else std::snprintf(nb, sizeof nb, "instance number: %u (%s)", newNo ? newNo : oldNo, savedNo ? "as saved in the project" : "the project has no saved number: this one is kept and saved with the next save");
+        logText(&tag_, nb);
+    }
     info_->setDevRecord(newRec);
     info_->setSnapshot(newSnap);
     info_->dirty.baseline(newSnap); // P2m: a project that was just opened is not a changed project
     info_->saveCount.store(count);
-    if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (id && id != oldId))) link_->restartForState(); // P2c: the host gave the state after the start
+    if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (id && id != oldId) || renumber)) link_->restartForState([&]() { if (renumber) applyNumber(); }); // P2c: the host gave the state after the start (P2p: a new number also needs a new companion: its ports and its window names carry the number)
     char b[200];
     std::snprintf(b, sizeof b, "state RESTORED from the host (it had been saved %u times): test value %d, gain %.1f dB, tones %s, this instance is %08x", count, (int)test, gain, tones ? "on" : "off", id);
     logText(&tag_, b);

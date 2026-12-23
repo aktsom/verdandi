@@ -1,7 +1,9 @@
 // P2o: the "active instance" for the Push (PushActive): who may read the Push's own MIDI port. Pure logic with a virtual clock.
 //   g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src plugin/tests/push_active_test.cc -o /tmp/push_active_test && /tmp/push_active_test
 #include <cstdio>
+#include <cstring>
 #include <map>
+#include <string>
 #include <vector>
 #include "push_active.h"
 using namespace companion;
@@ -175,6 +177,103 @@ int main() {
         r.run(60000);
         auto h = r.p.handoversSince(s0);
         CHECK(h.size() == 1 && h[0].no == 2 && h[0].info.kind == 1 && h[0].info.d1 == 6, "the handover is kept for the log: instance 2, note 6");
+    }
+    // 11. P2p: two armed tracks get the same FAST controller stream (encoder turns, 1 to 4 messages per block, values that differ, the order of the two instances changes from block to block).
+    //     The active instance must change at most once and the lower number must end up with it. The owner's log showed more than ten handovers in about 50 ms.
+    {
+        for (int startActive = 0; startActive <= 3; startActive++) { // nobody / 2 / 3 active before the turn
+            for (int order = 0; order < 3; order++) {                   // 0: 2 first, 1: 3 first, 2: alternating
+                Rig r(3);
+                if (startActive) { r.claim((uint32_t)startActive, 1, 3); r.run(60000); }
+                int before = r.handovers;
+                uint32_t a = 0;
+                int changes = 0;
+                for (int blk = 0; blk < 120; blk++) {
+                    int n = 1 + blk % 4;
+                    bool twoFirst = order == 0 || (order == 2 && blk % 2 == 0);
+                    for (int pass = 0; pass < 2; pass++) {
+                        uint32_t no = (pass == 0) == twoFirst ? 2 : 3;
+                        for (int m = 0; m < n; m++) r.claim(no, 3, (uint16_t)(71 + m % 2), (uint16_t)(1 + (blk * 7 + m * 3) % 40));
+                        r.run(1000);
+                    }
+                    r.run(r.blockUs);
+                    if (r.p.active() != a) { a = r.p.active(); changes++; }
+                }
+                char m[160];
+                std::snprintf(m, sizeof m, "fast turn, start %d, order %d: the lowest armed instance (2) ends with the Push", startActive, order);
+                CHECK(r.p.active() == 2, m);
+                std::snprintf(m, sizeof m, "fast turn, start %d, order %d: at most one handover (%d seen)", startActive, order, r.handovers - before);
+                CHECK(r.handovers - before <= 1, m);
+                std::snprintf(m, sizeof m, "fast turn, start %d, order %d: the active instance changed at most %d times from what the test saw", startActive, order, 2);
+                CHECK(changes <= 2, m);
+            }
+        }
+    }
+    // 12. P2p: the hold-off and "still receiving claims": 3 is active and keeps receiving claims; a higher instance cannot take it by controller messages, a note can only tie (the lowest wins), and a lower one may win
+    {
+        Rig r(4);
+        r.claim(2, 1, 3);
+        r.run(60000);
+        CHECK(r.p.active() == 2, "2 active");
+        int h0 = r.handovers;
+        for (int i = 0; i < 60; i++) { r.claim(2, 3, 71, (uint16_t)(1 + i)); r.run(2000); r.claim(4, 3, 71, (uint16_t)(1 + i)); r.run(8000); } // 4 claims after 2 each time
+        CHECK(r.p.active() == 2 && r.handovers == h0, "a higher instance's controller messages never take the Push from an instance that still receives claims");
+        // 2 stops getting claims (disarmed); 4 keeps claiming by controller: after the busy time it takes the Push
+        for (int i = 0; i < 40; i++) { r.claim(4, 3, 71, (uint16_t)(100 + i)); r.run(20000); }
+        CHECK(r.p.active() == 4 && r.handovers == h0 + 1, "when the active one gets no claims any more, a controller claim of another instance takes over (once)");
+    }
+    // 13. P2p: a handover by a touch note is not slower than before (one confirm time), also right after turning on the old instance
+    {
+        Rig r(3);
+        r.claim(3, 1, 0);
+        r.run(60000);
+        for (int i = 0; i < 20; i++) { r.claim(3, 3, 71, (uint16_t)(1 + i)); r.run(5000); }
+        r.run(160000); // the owner arms track 2 (and disarms 3) and reaches for the encoder
+        int h0 = r.handovers;
+        r.claim(2, 1, 3);
+        r.run(30000);
+        CHECK(r.p.active() == 2 && r.handovers == h0 + 1, "a touch note takes over from a quiet instance");
+        CHECK(r.lastLatency >= 20000 && r.lastLatency <= 26000, "and takes the confirm time (20 ms) plus at most one block");
+    }
+    // 14. P2p: many random fast turns (block length 1 to 11 ms, any order, bursts, repeated values, 2 or 3 armed tracks, any start): never more than one handover, the lowest armed instance ends with the Push
+    {
+        uint32_t seed = 12345;
+        auto rnd = [&seed](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+        int bad = 0, worst = 0;
+        for (int run = 0; run < 400; run++) {
+            int armed = 2 + (int)rnd(2);                 // instances 2..(armed+1) are armed
+            Rig r(armed + 1);
+            r.blockUs = 1000 + (int64_t)rnd(10000);
+            int startActive = (int)rnd((uint32_t)armed + 2); // 0 nobody, 1 (never armed) .. armed+1
+            if (startActive) { r.claim((uint32_t)startActive, 1, 3); r.run(60000); }
+            int before = r.handovers;
+            const int64_t tStart = r.t;
+            std::vector<std::string> trace;
+            r.p.setHandoverHook([&](uint32_t n, uint32_t o, const PushClaimInfo &, int64_t lat) { r.handovers++; char b[80]; std::snprintf(b, sizeof b, "[+%lld ms %u<-%u lat %lld]", (long long)((r.t - tStart) / 1000), n, o, (long long)lat); trace.push_back(b); });
+            for (int blk = 0; blk < 200 + (int)(800000 / r.blockUs); blk++) { // each block of the host: every armed instance is processed once, at its own moment inside the block
+                int n = 1 + (int)rnd(4);
+                int64_t base = r.t;
+                int64_t off[4] = {0, 0, 0, 0};
+                for (int k = 0; k < armed; k++) off[k] = (int64_t)rnd((uint32_t)r.blockUs);
+                for (int done = 0; done < armed; done++) { // in the order of the moments
+                    int best = -1;
+                    for (int k = 0; k < armed; k++) if (off[k] >= 0 && (best < 0 || off[k] < off[best])) best = k;
+                    r.t = base + off[best];
+                    r.p.poll(r.t);
+                    uint32_t no = 2 + (uint32_t)best;
+                    for (int m = 0; m < n; m++) r.claim(no, 3, (uint16_t)(71 + m % 3), (uint16_t)(1 + (blk + m) % 5)); // values repeat
+                    off[best] = -1;
+                }
+                r.t = base + r.blockUs;
+                r.p.poll(r.t);
+            }
+            r.run(200000);
+            int h = r.handovers - before;
+            if (h > worst) worst = h;
+            if (h > 1 || r.p.active() != 2) { if (bad < 3) { printf("  run %d: armed %d, block %lld us, start %d: %d handover(s), final %u ", run, armed, (long long)r.blockUs, startActive, h, r.p.active()); for (auto &s : trace) printf("%s ", s.c_str()); printf("\n"); } bad++; }
+        }
+        CHECK(bad == 0, "400 random fast turns: at most one handover and the lowest armed instance (2) ends with the Push");
+        printf("push_active: 400 random fast turns, worst case %d handover(s)\n", worst);
     }
     printf(fails ? "push_active: FAILED\n" : "push_active: all passed\n");
     return fails != 0;

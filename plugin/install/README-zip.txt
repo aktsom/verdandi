@@ -177,8 +177,18 @@ SEVERAL INSTANCES AND THE PUSH: THE ACTIVE INSTANCE (build of P2o)
   Good to know:
     - Until the first touch nobody is active and every instance with DEVICE on the Push port reads the Push, as before. A single instance always works, also if the track's MIDI From is not the Push port (no touch ever arrives, so nothing is held back).
     - An instance with DEVICE on "Verdandi host" or on another port is never held back and never counts.
-    - Two armed Verdandi tracks: the one with the lowest instance number gets the Push and keeps it. No Verdandi track armed: the last active instance keeps the Push.
+    - Two armed Verdandi tracks: the one with the lowest instance number gets the Push and keeps it, also while you turn encoders fast (build of P2p: a higher-numbered track cannot take the Push away with encoder turns while the active one still receives the same messages, and for 300 ms after a switch; a touch note or a pad of a newly armed track does take it over). No Verdandi track armed: the last active instance keeps the Push.
+    - Monitor In on a disarmed track also takes the Push: a track that is set to Monitor In (not armed) gets the Push's messages like an armed one, so touching the Push makes it the active instance. It is a second way to choose an instance.
     - Your other tracks can keep "From Push": they are not Verdandi and are not touched by this.
     - The Push's first message after a switch (a pad or an encoder touch) is held for a moment and given to the new instance, so it is not lost. A Push message in the few milliseconds before the switch can still reach the old instance once.
     - If the Push does not move a Verdandi track you expect it to: look at the status window of that instance (is "note on" or "controllers" counting when you touch the Push?). If not, the track's MIDI From or "Track" is not on the Push's user port.
+
+INSTANCE NUMBERS (build of P2p)
+  Every Verdandi plug-in has a number: in the title of its windows ("Verdandi plug-in 2"), in the status window ("Instance 2") and in the log ([#2]). It is the number the Push rule uses (the lowest number wins).
+    - A new plug-in takes the lowest free number. A fresh project numbers 1, 2, 3. If you delete a plug-in, its number is used again by the next one you add.
+    - The number is saved in the project and comes back unchanged when you open it again. (Before this build the number kept counting up and changed at every opening.)
+    - A duplicated or pasted plug-in has the number of its original at first and gets the lowest free number instead; the original keeps its own.
+    - A project saved with an older build has no saved number: its plug-ins are numbered in the order Live loads them, and the next save keeps those numbers.
+    - If a plug-in's number changes while it runs (Live gives it its saved state after it started), its norns restarts once with the new number. The log line "instance number: ..." says what happened.
+    - The instance's id and its settings are not touched by this.
 

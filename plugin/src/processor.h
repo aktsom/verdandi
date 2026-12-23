@@ -42,6 +42,8 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
 
     std::shared_ptr<SharedInfo> info_;
     InstanceTag tag_;
+    uint64_t numId_ = 0; // P2p: this instance's entry in instance_numbers.h (its number: lowest free, saved in the project)
+    void takeNumber();
     std::unique_ptr<CompanionLink> link_;
     Ring ring_;
     int64_t token_ = 0;

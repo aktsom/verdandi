@@ -23,7 +23,7 @@ struct InstanceTag;
 
 struct SharedInfo {
     static constexpr int kMidiKeep = 12;
-    std::atomic<uint32_t> instanceNo{0}; // 1, 2, ... in this process, in the order the instances were made
+    std::atomic<uint32_t> instanceNo{0}; // P2p: the lowest free number among the instances of this process, saved in the project's state (instance_numbers.h)
     std::atomic<uint32_t> instanceId{0}; // random, saved in the state: the same after the set is reopened
     std::atomic<double> sampleRate{0};
     std::atomic<int32_t> maxBlock{0}, lastBlock{0}, minSeen{0}, maxSeen{0};

@@ -108,6 +108,7 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     cipc_store(&ipc_.sh->plugin_pid, pidNow());
     // P2o: this instance's flag "may read the Push's port" is written by the plug-in's active-instance logic (push_active.h) from now on; the current value is written at once
     pushSeen_ = pushActive().lastSeq();
+    attachedNo_ = inst;
     pushActive().attach(inst, [this](bool v) {
         if (ipc_.sh) cipc_store(&ipc_.sh->plug_push_pass, v ? 1 : 0);
         info_->pushPass.store(v, std::memory_order_relaxed);
@@ -127,7 +128,8 @@ void CompanionLink::stop() {
     }
     if (th_.joinable()) th_.join();
     {   // P2o: before the shared memory goes: nothing writes into it any more
-        uint32_t no = info_->instanceNo.load();
+        uint32_t no = attachedNo_ ? attachedNo_ : info_->instanceNo.load();
+        attachedNo_ = 0;
         pushActive().detach(no);
         pushActive().setReader(no, false);
         info_->pushReader.store(false, std::memory_order_relaxed);
@@ -278,11 +280,12 @@ bool CompanionLink::revive() {
     return start(r, m);
 }
 
-bool CompanionLink::restartForState() {
+bool CompanionLink::restartForState(std::function<void()> between) {
     if (!th_.joinable()) return false;
     uint32_t r = rate_, m = maxBlock_;
     log("the host gave the project's state after the companion had started: starting the companion again with the state of the project");
     stop();
+    if (between) between();
     return start(r, m);
 }
 

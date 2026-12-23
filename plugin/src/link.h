@@ -1,6 +1,7 @@
 // the plug-in's side of the link to norns-companion (stage P1): shared memory, the supervisor thread that starts and watches the program.
 // What the audio thread may use: running(), epoch(), ipc(), prime(). Everything else runs on the host's main thread or on the supervisor thread.
 #pragma once
+#include <functional>
 #include <atomic>
 #include <string>
 #include <thread>
@@ -30,7 +31,8 @@ class CompanionLink {
     // host main thread, at setProcessing(true): a companion that ended or failed (it is not kept for a deactivated plug-in) is started again; false when there was nothing to do
     bool revive();
     // host main thread, when the host gives the state AFTER the companion was started and it is not what the companion started with: the companion begins again with the right state
-    bool restartForState();
+    // P2p: `between` (if given) runs after the old companion is stopped and before the new one starts (the number of the instance may change there)
+    bool restartForState(std::function<void()> between = nullptr);
     bool started() const { return th_.joinable() && active_.load(std::memory_order_acquire); }
 
     bool running() const { return running_.load(std::memory_order_acquire); }
@@ -46,6 +48,7 @@ class CompanionLink {
     void log(const std::string &line);
     bool spawn(std::string &err);
     void publishStats();
+    uint32_t attachedNo_ = 0; // P2p: the number this instance had in the active-instance logic since start() (the number can change while the companion is stopped)
     uint64_t pushSeen_ = 0; // P2o: the handovers of the active instance already looked at (supervisor thread)
     uint64_t showSent_ = 0; // P2h: the presses of the show/hide button already handed to the companion (the supervisor thread only)
     void logTrouble(double secs);

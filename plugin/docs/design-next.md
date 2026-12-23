@@ -442,3 +442,6 @@ The plan for one Push owner is `docs/plan-push-owner.md` (not built). New plug-i
 ## Q. P2o notes
 Done in `docs/phase-p2o.md`: the active instance for the Push (claims from the host feed, gate in the companion's Push port). Later list (nothing built): one Windows installer for standalone and plug-in; Live macro parameters; a show/hide norns button in Live's header; shared mods list and shared look (section H); softcut stems; adapting the four probe scripts to the new right-click menu; Push 2 instance switching with a button (would be the manual hand-over next to the automatic one).
 
+
+## R. P2p notes
+Done in `docs/phase-p2p.md`: no ping-pong between armed instances (time-based rules in `push_active.h`), stable instance numbers (`instance_numbers.h`, saved in the state), answers on the UPDATE row, the norns base version and an update path. Later list (nothing built): one Windows installer for the standalone and the plug-in, Live macro parameters, a show/hide norns button in Live's header, a shared mods list and shared look (design H), softcut stems, the four probe scripts for the new right-click menu, a Push 2 instance switch with a button, an UPDATE row that tells about a new release.

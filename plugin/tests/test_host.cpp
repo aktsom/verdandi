@@ -303,6 +303,24 @@ static std::string stateBytes(Inst &I, uint32_t &id, uint32_t &count, int32_t &t
     return s;
 }
 
+static uint32_t stateNumber(const std::string &s) { // P2p: the instance number in the saved state (chunk "VRDN"), 0 = none
+    size_t o = 32;
+    while (o + 8 <= s.size()) {
+        uint32_t tag = 0, len = 0;
+        std::memcpy(&tag, s.data() + o, 4);
+        std::memcpy(&len, s.data() + o + 4, 4);
+        o += 8;
+        if (o + len > s.size()) break;
+        if (tag == 0x4e445256u && len == 4) { uint32_t v = 0; std::memcpy(&v, s.data() + o, 4); return v; }
+        o += len;
+    }
+    return 0;
+}
+static void loadState(Inst &I, const std::string &st) {
+    MemoryStream ms((void *)st.data(), (TSize)st.size());
+    I.comp->setState(&ms);
+}
+
 static void shutdown(Inst &I) {
     if (I.started) {
         I.proc->setProcessing(false);
@@ -1132,7 +1150,7 @@ int main(int argc, char **argv) {
     uint32_t idA = 0, cntA = 0;
     int32_t testA = 0;
     std::string st1 = stateBytes(A, idA, cntA, testA);
-    CHECK(st1.size() == 40, "state size %zu", st1.size());
+    CHECK(st1.size() == 40 + 12, "state size %zu (P2p: 12 bytes more: the instance number)", st1.size());
     CHECK(testA == 42, "saved test value %d", testA);
     CHECK(idA != 0, "instance id");
     CHECK(cntA == 1, "save count %u", cntA);
@@ -1176,7 +1194,7 @@ int main(int argc, char **argv) {
         uint32_t idD = 0, cntD = 0;
         int32_t testD = 0;
         std::string stD = stateBytes(D, idD, cntD, testD);
-        CHECK(stD.size() == 40 + choice.size(), "the state carries the record (%zu bytes)", stD.size());
+        CHECK(stD.size() == 40 + 12 + choice.size(), "the state carries the record (%zu bytes)", stD.size());
         CHECK(stD.find(choice) != std::string::npos, "the record is in the saved state");
         shutdown(D);
         setEnvVar("STUB_DEV_CHOICE", nullptr);
@@ -1205,7 +1223,7 @@ int main(int argc, char **argv) {
         uint32_t idD = 0, cntD = 0;
         int32_t testD = 0;
         std::string stD = stateBytes(D, idD, cntD, testD);
-        CHECK(stD.size() == 40 + 8 + snap.size(), "P2c: the state carries the snapshot and nothing else (%zu bytes)", stD.size());
+        CHECK(stD.size() == 40 + 12 + 8 + snap.size(), "P2c: the state carries the snapshot and nothing else (%zu bytes)", stD.size());
         CHECK(stD.find(snap) != std::string::npos, "P2c: the snapshot is in the saved state");
         setEnvVar("STUB_SNAPSHOT", nullptr);
         // the project is loaded in a new instance while D is alive (a duplicated track): the copy gets an id of its own, with the same settings
@@ -1397,6 +1415,35 @@ int main(int argc, char **argv) {
         setEnvVar("STUB_PUSH_READER", nullptr);
         setEnvVar("STUB_PUSH_FILE", nullptr);
         for (int n = 1; n < 200; n++) std::remove((pf + "." + std::to_string(n)).c_str());
+    }
+
+
+    // ---- P2p: the numbers of the instances. Lowest free number, freed numbers are used again, the number is saved in the state and comes back, a copy gets the lowest free number
+    {
+        auto numOf = [](Inst &I) { uint32_t id = 0, cnt = 0; int32_t tv = 0; return stateNumber(stateBytes(I, id, cnt, tv)); };
+        Inst X, Y, Z, W;
+        CHECK(createInst(mod, host, X, audio, nullptr) && createInst(mod, host, Y, audio, nullptr) && createInst(mod, host, Z, audio, nullptr), "P2p: create three instances");
+        uint32_t nx = numOf(X), ny = numOf(Y), nz = numOf(Z);
+        CHECK(nx != 0 && nx < ny && ny < nz, "P2p: three new instances take the lowest free numbers in order (%u, %u, %u)", nx, ny, nz);
+        std::string stX, stY, stZ;
+        { uint32_t i = 0, c = 0; int32_t v = 0; stX = stateBytes(X, i, c, v); stY = stateBytes(Y, i, c, v); stZ = stateBytes(Z, i, c, v); }
+        shutdown(Y);
+        CHECK(createInst(mod, host, W, audio, nullptr), "P2p: create a new instance after one was deleted");
+        CHECK(numOf(W) == ny, "P2p: a number freed by a deleted instance is used again (%u, expected %u)", numOf(W), ny);
+        // "reopen the project": all gone, three new objects get the states in another order
+        shutdown(X); shutdown(Z); shutdown(W);
+        Inst A, B, C, D;
+        CHECK(createInst(mod, host, A, audio, nullptr) && createInst(mod, host, B, audio, nullptr) && createInst(mod, host, C, audio, nullptr), "P2p: create three new objects for the reopened project");
+        loadState(A, stZ);
+        loadState(B, stX);
+        loadState(C, stY);
+        CHECK(numOf(A) == nz && numOf(B) == nx && numOf(C) == ny, "P2p: after reopen the numbers are as saved (%u %u %u, expected %u %u %u)", numOf(A), numOf(B), numOf(C), nz, nx, ny);
+        // a copy of a live instance (the same state again): the lowest free number
+        CHECK(createInst(mod, host, D, audio, nullptr), "P2p: create the copy");
+        loadState(D, stX);
+        uint32_t nd = numOf(D);
+        CHECK(nd != nx && nd != ny && nd != nz, "P2p: a copy gets a number of its own (%u)", nd);
+        shutdown(A); shutdown(B); shutdown(C); shutdown(D);
     }
 
     // ---- transport and MIDI (A), then the log
