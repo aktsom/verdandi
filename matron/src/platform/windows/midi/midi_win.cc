@@ -13,6 +13,7 @@
 #include "device/device.h"
 #include "device/device_list.h"
 #include "device/device_monitor.h"
+#include "midi_devices_conf.h"
 #include "midi_measure.h"
 #include "midi_monitor.h"
 #include "midi_winmm.h"
@@ -25,27 +26,45 @@ static int OSC_PORT = 9201;
 
 int vmidi_win_osc_port(void) { return OSC_PORT; }
 
-// the value of key= in audio.conf (the pages keep keys they do not know)
+using vmidi::devconf::conf_value_in;
+
+// the value of key= in audio.conf (the folder norns runs in)
 static std::string conf_value(const char *key, bool *found) {
-    *found = false;
     const char *home = getenv("HOME");
+    *found = false;
     if (!home || !*home) return "";
-    std::string path = std::string(home) + "/audio.conf";
-    FILE *f = fopen(path.c_str(), "r");
-    if (!f) return "";
-    char line[512];
-    std::string out;
-    size_t kl = strlen(key);
-    while (fgets(line, sizeof line, f)) {
-        if (strncmp(line, key, kl) == 0 && line[kl] == '=') {
-            out = line + kl + 1;
-            while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-            *found = true;
-        }
-    }
-    fclose(f);
-    return out;
+    return conf_value_in(home, key, found);
 }
+
+// P2r: the user's Verdandi folder (%USERPROFILE%\Verdandi, or VERDANDI_HOME): the same for the standalone and every plug-in instance (an instance's own HOME is a working folder of its own).
+static std::string user_dir(void) {
+    const char *vh = getenv("VERDANDI_HOME");
+    if (vh && *vh) return vh;
+    const char *up = getenv("USERPROFILE");
+    if (up && *up) return std::string(up) + "/Verdandi";
+    const char *home = getenv("HOME");
+    return home && *home ? home : "";
+}
+
+// P2r: which MIDI devices are off: midi_devices.conf in the user's folder. The first start with this build takes over the entries of midi_ignore= from audio.conf (once, audio.conf is not changed); from then on
+// midi_ignore is not read. The environment variable VERDANDI_MIDI_IGNORE (a test hook of the CI) works as before.
+static void devices_conf_init(void) {
+    std::string dir = user_dir();
+    if (dir.empty()) return;
+    std::string path = dir + "/midi_devices.conf";
+    bool hf = false;
+    std::string home_ig = conf_value("midi_ignore", &hf);
+    std::string taken;
+    int r = vmidi::devconf::startup(dir, hf ? home_ig.c_str() : NULL, &taken);
+    if (r == 1) {
+        fprintf(stderr, "midi: midi_ignore from audio.conf (%s) taken over into %s (once, audio.conf is not changed); it is not read any more\n", taken.empty() ? "none" : taken.c_str(), path.c_str());
+    } else if (r < 0) {
+        fprintf(stderr, "midi: could not write %s: no MIDI device can be switched off until it can be written\n", path.c_str());
+    }
+    vmidi_monitor_set_devices_conf(path.c_str());
+}
+
+extern "C" int vmidi_win_port_off(const char *label) { return vmidi_monitor_port_off(label); }
 
 // ---- the ports that are open, by device: for the route test and the clock log
 struct Open { std::string key, name; vmidi_port *port; };
@@ -138,10 +157,10 @@ void vmidi_win_monitor_init(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
         static vmidi_sink csink = {sink_add, sink_remove, sink_listed};
-        bool cfound;
-        std::string cig = conf_value("midi_ignore", &cfound);
-        if (const char *cenv = getenv("VERDANDI_MIDI_IGNORE")) cig = cenv; // P2l: ANY opens every port as in the standalone, and midi_ignore (audio.conf) keeps the ports out that are never wanted, the same way
+        std::string cig;
+        if (const char *cenv = getenv("VERDANDI_MIDI_IGNORE")) cig = cenv; // (a test hook of the CI; the devices that are off come from midi_devices.conf, P2r)
         vmidi_monitor_init(&vmidi_winmm_backend, &csink, cig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : cig.c_str());
+        devices_conf_init(); // P2l/P2r: ANY opens every port of the devices that are on, as in the standalone; the ones that are off are in their slots with no port open
         vmidi_monitor_set_allow(""); // nothing is opened until a mapping names a port
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
         fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");
@@ -149,8 +168,8 @@ void vmidi_win_monitor_init(void) {
     }
 #endif
     bool found;
-    std::string ig = conf_value("midi_ignore", &found);
-    const char *env = getenv("VERDANDI_MIDI_IGNORE");
+    std::string ig;
+    const char *env = getenv("VERDANDI_MIDI_IGNORE"); // (a test hook of the CI; the devices that are off come from midi_devices.conf, P2r: midi_ignore= of audio.conf is taken over once)
     if (env) {
         ig = env;
         found = true;
@@ -159,6 +178,7 @@ void vmidi_win_monitor_init(void) {
     if (found && !op.empty()) OSC_PORT = atoi(op.c_str());
     static vmidi_sink sink = {sink_add, sink_remove, sink_listed};
     vmidi_monitor_init(&vmidi_winmm_backend, &sink, ig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : ig.c_str());
+    devices_conf_init();
     if (OSC_PORT > 0 && OSC_PORT < 65536) {
         char key[64];
         snprintf(key, sizeof key, "osc:127.0.0.1:%d", OSC_PORT);
@@ -283,7 +303,7 @@ static void *route_run(void *a) {
         }
         pthread_mutex_unlock(&OLK);
         if (!p) {
-            route_set("failed", ra->device + ": not open here with an input and an output (is it in midi_ignore, held by another program, or not a cable?)");
+            route_set("failed", ra->device + ": not open here with an input and an output (is it switched off on the MIDI page, held by another program, or not a cable?)");
             rc = -2;
         } else {
             rc = vmidi_measure_port(p, 200, 10, &r, err, sizeof err);

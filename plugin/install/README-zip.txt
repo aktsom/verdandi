@@ -157,7 +157,7 @@ SYSTEM > CONTROLS, THE RIGHT-CLICK MENU, FULLSCREEN (build of P2j)
 
 PUSH USER PORT IN THE PLUG-IN (build of P2k, notes of P2l)
   In SYSTEM > CONTROLS > MIDI MAP set DEVICE to the Push's user port (the list shows ports that are not open yet as NAME (CLOSED)). With Live open the user port is "ABLETON PUSH 2 2"; with Live closed the numbers can be the other way round, so look at the log line that lists the system's input ports. Some drivers allow only one program per port; the owner's Push allowed both Live and Verdandi at once ("Track" stayed ON in Live for "Ableton Push 2 (Port 2)"), so nothing has to be switched off. If a port says it is held by another program, that driver does not share it.
-  ANY (DEVICE) listens to every real MIDI input port and "Verdandi host", as in the standalone. Ports you do not want (loopMIDI, a MIDI clock box) can be left out with midi_ignore in audio.conf, or choose single ports instead.
+  ANY (DEVICE) listens to every real MIDI input port and "Verdandi host", as in the standalone. Devices you do not want (loopMIDI, a MIDI clock box, a Midronome) can be switched off on SYSTEM > DEVICES > MIDI (see MIDI DEVICES ON AND OFF below), or choose single ports instead.
   The DEVICE you choose, and the look of the box (style and colours), are saved with the project and come back after a companion restart and after reopening the project. If a saved port is not there when the project is opened, the DEVICE goes back to "Verdandi host" and the MIDI MAP page says so.
   F11 now also works with the screen attached.
 
@@ -193,3 +193,13 @@ INSTANCE NUMBERS (build of P2p)
     - If a plug-in's number changes while it runs (Live gives it its saved state after it started), its norns restarts once with the new number. The log line "instance number: ..." says what happened.
     - The instance's id and its settings are not touched by this.
 
+
+MIDI DEVICES ON AND OFF (build of P2r; the standalone has it too)
+  SYSTEM > DEVICES > MIDI: every row that has a device now has the word "on" or "off" at the right. Nothing else was added to the page.
+  Turn E3 on a row to switch that device off (or on again). It acts at once, no restart. K3 still chooses the device of a slot, as before.
+  A device that is off keeps its slot, so a script that uses it keeps its vport number. Verdandi opens none of its ports (no input, nothing is sent), so another program, for example the U-SYNC plug-in with a Midronome in Live, can have it alone. Switching it off closes its ports; notes still sounding on it are ended by Windows when the port closes.
+  A device with several ports (the Midronome shows three: Midronome, MIDIIN2 (Midronome), MIDIIN3 (Midronome)) is switched as ONE device: its rows all say the same and E3 on any of them switches all. Two devices of the same name share one switch.
+  A new device takes the next free slot, as before, and starts "on". No message pops up.
+  The switch is kept for you, not for the project: the file %USERPROFILE%\Verdandi\midi_devices.conf. The standalone and every plug-in instance use the same file; a switch made in one is picked up by the others within about two seconds. A device that is off and unplugged leaves the list and is still off when you plug it in again.
+  In the plug-in, SYSTEM > CONTROLS > MIDI MAP > DEVICE: a device that is off keeps its row and its text and shows "(OFF)" after the name. Nothing is opened for it, so a mapping that names it hears nothing until you switch the device on. DEVICE = ANY means every device that is on.
+  midi_ignore in audio.conf: the first time this build starts, the names in midi_ignore (for example midi_ignore=Midronome) are taken over into midi_devices.conf, so the Midronome shows "off". audio.conf is not changed or deleted. After that midi_ignore is not read any more on Windows: switch devices on the page instead.

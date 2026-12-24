@@ -56,6 +56,13 @@ jobs:
           "$RUNNER_TEMP/midi_direct_port_test"
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src linux/tests/midi_allow_test.cpp matron/src/platform/windows/midi/midi_monitor.cc -o "$RUNNER_TEMP/midi_allow_test"
           "$RUNNER_TEMP/midi_allow_test"
+          # P2r: MIDI devices on/off: the file and the one-time migration of midi_ignore (pure), the monitor with a fake backend and a fake device layer that counts the opens (three ports of one device, slots kept, the file shared by two programs and kept across a restart, ANY, a named port), the DEVICES page (the word, E3, a connected script)
+          g++ -std=c++17 -O1 -Wall -Wextra -Imatron/src linux/tests/midi_devices_conf_test.cpp -o "$RUNNER_TEMP/midi_devices_conf_test"
+          "$RUNNER_TEMP/midi_devices_conf_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src linux/tests/midi_onoff_test.cpp matron/src/platform/windows/midi/midi_monitor.cc -o "$RUNNER_TEMP/midi_onoff_test"
+          "$RUNNER_TEMP/midi_onoff_test"
+          NORNS_PLATFORM=windows lua5.3 linux/tests/midi_onoff_page_test.lua
+          NORNS_PLATFORM=windows lua5.3 linux/tests/midi_page_windows_test.lua
           lua5.3 plugin/tests/companion_log_test.lua
           # P2b: the device manager against FAKE serial devices (claim, release, conflict between two instances, a port held by another program, unplug and reclaim, the thread) and its Lua side
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src plugin/tests/comp_real_test.cc matron/src/platform/windows/companion/comp_real.cc -x c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/comp_real_test"

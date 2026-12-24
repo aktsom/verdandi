@@ -327,6 +327,11 @@ midi_m4_ok() {
     "$T/midi_monitor_test" 2> /dev/null || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/midi_allow_test.cpp $MD/midi_monitor.cc -lpthread -o "$T/midi_allow_test" || return 1
     "$T/midi_allow_test" 2> /dev/null || return 1
+    g++ -std=c++17 -Wall -I matron/src linux/tests/midi_devices_conf_test.cpp -o "$T/midi_devices_conf_test" || return 1
+    "$T/midi_devices_conf_test" || return 1
+    g++ -std=c++17 -Wall -I matron/src linux/tests/midi_onoff_test.cpp $MD/midi_monitor.cc -lpthread -o "$T/midi_onoff_test" || return 1
+    "$T/midi_onoff_test" 2> /dev/null || return 1
+    NORNS_PLATFORM=windows lua5.3 linux/tests/midi_onoff_page_test.lua > /dev/null || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/osc_midi_test.cpp $MD/osc_in.cc $MD/midi_port.cc -lpthread -o "$T/osc_midi_test" || return 1
     "$T/osc_midi_test" || return 1
     g++ -std=c++17 -Wall -I matron/src linux/tests/midi_measure_test.cpp $MD/midi_measure.cc $MD/midi_port.cc -lpthread -o "$T/midi_measure_test" || return 1

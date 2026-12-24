@@ -21,6 +21,8 @@ typedef struct vmidi_found {
     int in_idx[32];
     int out_idx[32];
     int extra; /* not a MIDI driver's device (the OSC input): no indices */
+    int off;   /* P2r: switched off: registered in its slot, no port is opened */
+    char base[96]; /* P2r: the name without the wrapper and without a number */
 } vmidi_found;
 
 void vmidi_monitor_init(const vmidi_backend *be, const vmidi_sink *sink, const char *ignore_setting);
@@ -31,6 +33,17 @@ void vmidi_monitor_set_extra(const char *key, const char *name);
 void vmidi_monitor_set_allow(const char *names_or_null);
 /* the ports of the system that have an input, "\n" separated, in the names norns shows (opened or not). returns how many */
 int vmidi_monitor_all_ports(char *buf, size_t n);
+/* P2r (Windows): the file that says which devices are off (midi_devices_conf.h). NULL = no file: nothing is off (the Linux tests, and the old behaviour). The file is read again by every scan when it changed
+   (another program may have written it). */
+void vmidi_monitor_set_devices_conf(const char *path_or_null);
+/* switch the device with this key on or off: writes the file (atomically), takes effect within one scan (the device leaves norns' list and comes back in the same slot). returns 1 done, 0 not a device of the last scan, -1 the file could not be written */
+int vmidi_monitor_set_off(const char *key, int off);
+/* 1 if the device with this key is off now (of the last scan) */
+int vmidi_monitor_key_off(const char *key);
+/* 1 if a port label ("Name", "Name 2" for port 2) or a device name belongs to a device that is off: also for one that is not connected (by the saved name) */
+int vmidi_monitor_port_off(const char *label);
+/* scan at once (the page asked), not after the short wait that follows a device-change notice */
+void vmidi_monitor_poke_now(void);
 /* one scan; returns the number of devices added and removed. also tries again devices that are not (fully) in the list yet, every 3 seconds */
 int vmidi_monitor_scan(void);
 int vmidi_monitor_find(const char *key, vmidi_found *out);

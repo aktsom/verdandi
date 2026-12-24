@@ -32,7 +32,7 @@ local function rows()
   for _, n in ipairs(st.note_list) do
     local name, why = n:match("^(.-): (.*)$")
     name = name or n
-    r[#r + 1] = {kind = "note", label = name, value = "held", help = (why or n) .. ". Another program has this MIDI port (Windows does not say which one). Close the port in that program, or put the device's name in midi_ignore= in audio.conf so that Verdandi leaves it alone. Then plug it in again."}
+    r[#r + 1] = {kind = "note", label = name, value = "held", help = (why or n) .. ". Another program has this MIDI port (Windows does not say which one). Close the port in that program, or switch the device off on SYSTEM > DEVICES > MIDI (E3 on its row) so that Verdandi leaves it alone. Then plug it in again."}
   end
   local nc = #st.cable_list
   r[#r + 1] = {kind = "info", label = "CABLES", value = nc == 0 and "none" or (nc .. " found"),

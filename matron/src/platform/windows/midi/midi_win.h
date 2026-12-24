@@ -19,6 +19,8 @@ void vgrid_win_leds_off(void);
 /* serialosc (a process or a service) holds grid ports: its state for the grid page (key=value lines), stopping it (returns what is still running) */
 int vgrid_win_serialosc_status(char *buf, size_t n);
 int vgrid_win_serialosc_stop(void);
+/* P2r: does this port label ("Name", "Name 2") or device name belong to a MIDI device that is switched off (also one that is not connected)? 1 yes. Used by the MIDI MAP DEVICE row for "(off)" */
+int vmidi_win_port_off(const char *label);
 /* the UDP port of the OSC input (audio.conf osc_in_port=, default 9201, 0 = off) */
 int vmidi_win_osc_port(void);
 /* the MIDI layer in one table for the DEVICES page: devices, virtual cables, notes ("name: text\n..."), the OSC port, the clock statistics, the last route test. one text, "key=value" lines */

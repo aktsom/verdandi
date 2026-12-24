@@ -396,3 +396,10 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **D-P2Q-1 Touch notes of a higher instance.** Same busy rule as controllers (150 ms), plus a co-armed memory (2 s, 60 ms wait). Options: a longer wait for every higher-over-lower takeover (35 ms: one handover in every case, a slower switch for everybody); not chosen, the owner asked that switching stays at about 21 ms. The one remaining double handover is documented in `phase-p2q.md`.
 - **D-P2Q-2 Plans (for decision):** B1 on/off per MIDI device: one row per device, off wins over a DEVICE row, per-user file `midi_devices.conf`, one-time migration of `midi_ignore`, ANY stays. B2 MIDI output: a VST3 event output bus plus a companion-to-plug-in MIDI ring; first a half-day spike in Live. Details and open questions in `docs/design-midi-devices.md`.
 - **D-P2Q-3 (owner decision):** Part A keeps the 21 ms wait; no change to 35 ms. Part B plan checked against the owner's mock-up: see "Comparison with the mock-up" in `docs/design-midi-devices.md`.
+
+## D-P2R (phase P2r)
+- **D-P2R-1 One switch per device, rows stay per port.** The existing page lists one row per port of a device; changing that would move scripts' vports. The switch is per device (all ports together; base name without number, so two devices of one name share it).
+- **D-P2R-2 E3 switches once per turn** (ticks within 0.35 s of the last tick are ignored), not per tick: a turn of the knob is several ticks and each switch closes or opens ports.
+- **D-P2R-3 Migration keeps the old rule for what it took over** (`off*=` = "name contains", as midi_ignore); the page writes exact `off=` lines. Switching a device on removes the line that caught it and writes exact lines for the other devices it caught.
+- **D-P2R-4 The user folder is `VERDANDI_HOME`, else `%USERPROFILE%\Verdandi`** (an instance's HOME is its own working folder).
+- **D-P2R-5 `(OFF)` in upper case** on the MIDI MAP row (that page's tags are upper case). `windows/README.md` and old phase notes still mention `midi_ignore` (history); the MIDI ROUTES page help now points to the DEVICES page.

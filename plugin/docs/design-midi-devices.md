@@ -1,13 +1,15 @@
 # Plan (nothing built): MIDI devices on/off, and "Verdandi host" as a MIDI output to Live
 
-Status: plan for the owner's decision (P2q, Part B). No code was written for this document.
+Status: **B1 is built (P2r, see `phase-p2r.md`); B2 is still a plan and nothing of it was built.** Written in P2q as a plan for the owner's decision.
 Mock-up: the image reached me after the first version of this plan (P2q, second round) and the plan below follows it. Section "Comparison with the mock-up" says what matches and what still differs.
 
 What I read to write this: `matron/src/platform/windows/midi/midi_core.h` (grouping of ports), `midi_win.cc` (`midi_ignore`, the companion's "nothing opened until a mapping names it"), `device_midi_win.inc` (the host device), `lua/core/menu/devices.lua`, `midiwin.lua`, `lua/core/midimap_settings.lua` (the DEVICE rows, ANY), `plugin/ipc/companion_ipc.h`, `plugin/src/processor.cpp`.
 
 ---
 
-## B1. On/off per MIDI device (the Midronome problem)
+## B1. On/off per MIDI device (the Midronome problem): BUILT in P2r
+
+The sections below are the plan as agreed; where the build differs, `phase-p2r.md` says so (rows stay per port, switch per device; E3 once per turn; migrated entries are `off*=` lines; `(OFF)` in upper case).
 
 **Today.** `midi_ignore=Midronome` in `%USERPROFILE%\Verdandi\audio.conf` keeps the ports out of the standalone and the plug-in ANY (a name matches when any identifier of the device contains it). It is a hand-edited file, needs a restart, and a device that is ignored is not listed at all, so nothing in the app says it is ignored or lets the owner switch it back.
 

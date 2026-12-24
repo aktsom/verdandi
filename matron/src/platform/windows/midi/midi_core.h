@@ -97,7 +97,9 @@ static const int MAX_PORTS = 32;
 struct Device {
     std::string key;  // the path
     std::string name; // the name in the list: "Name", "Name 2" for the second device of that name
+    std::string base; // P2r: the name without the wrapper and without a number (what "off" is stored under)
     int nports = 0;
+    bool off = false; // P2r: switched off (SYSTEM > DEVICES > MIDI): listed in its slot, no port opened
     int in_idx[MAX_PORTS];  // the WinMM input index of port k+1, -1 = none
     int out_idx[MAX_PORTS]; // the WinMM output index, -1 = none
     Device() {
@@ -130,6 +132,7 @@ static inline std::vector<Device> group(const std::vector<std::string> &ins, con
                 Device d;
                 d.key = key;
                 d.name = inst > 1 ? p.base + " " + std::to_string(inst) : p.base;
+                d.base = p.base;
                 f = at.emplace(key, out.size()).first;
                 out.push_back(d);
             }

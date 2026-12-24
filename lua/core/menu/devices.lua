@@ -225,9 +225,10 @@ local function entry_name(vp, room)
 end
 -- the list is redrawn when a device comes or goes while it is shown (a timer of half a second looks at the names and the devices of the slots; it ends when the list is left)
 local list_sig = nil
+local onoff_word_sig -- (set below, where the word is known)
 local function list_signature(section)
   local vps, t = vports_of(section), {}
-  if vps then for i = 1, #vps do t[#t + 1] = tostring(vps[i].name) .. (vps[i].device ~= nil and "+" or "-") end end
+  if vps then for i = 1, #vps do t[#t + 1] = tostring(vps[i].name) .. (vps[i].device ~= nil and "+" or "-") .. (section == "midi" and (onoff_word_sig and onoff_word_sig(i) or "") or "") end end
   return table.concat(t, "|")
 end
 local function list_poll_tick()
@@ -249,6 +250,52 @@ local function list_poll_start()
   _menu.timer.event = list_poll_tick
   _menu.timer:start()
 end
+
+-- P2r (Windows): the word on the right of a MIDI row, `on` or `off`, and E3 switches the device of the row on or off at once (the device keeps its slot; _norns.midi_is_off / midi_set_off).
+-- Nothing is added to the page but the word. A device that is not a driver's (the OSC input), a slot with no device and every other build: no word. The word that was asked for is shown at once, the device
+-- itself comes back from its short leave (the ports are closed or opened) within a second
+local function onoff_on() return _norns ~= nil and _norns.midi_is_off ~= nil and _norns.midi_set_off ~= nil end
+local pending = {}   -- vport number -> {off = wanted state, at = time}
+local function onoff_now() return (util and util.time and util.time()) or os.clock() end
+local PENDING_SECONDS = 3
+local function onoff_word(i)
+  if not onoff_on() then return nil end
+  local vp = midi.vports[i]
+  local dev = vp and vp.device
+  local actual = nil
+  if dev and dev.dev ~= nil then actual = _norns.midi_is_off(dev.dev) end -- (true, false or nil: not `and ... or`, which would turn false into nil)
+  local p = pending[i]
+  if p then
+    if actual == p.off or onoff_now() - p.at > PENDING_SECONDS then pending[i] = nil
+    else return p.off and "off" or "on" end
+  end
+  if actual == nil then
+    -- the device is on its short leave (a switch in progress) or is not a driver's: the word asked for, if any
+    return nil
+  end
+  return actual and "off" or "on"
+end
+m.onoff_word = onoff_word
+local last_e3 = -1000
+local E3_GAP = 0.35   -- one turn of the knob is several ticks: the first one switches, the others of the same turn do not
+local function onoff_toggle(i)
+  if not onoff_on() then return false end
+  local vp = midi.vports[i]
+  local dev = vp and vp.device
+  if not dev or dev.dev == nil then return false end
+  local actual = _norns.midi_is_off(dev.dev)
+  if actual == nil then return false end
+  local p = pending[i]
+  local now_off = p and p.off or actual
+  local want = not now_off
+  if _norns.midi_set_off(dev.dev, want) then
+    pending[i] = {off = want, at = onoff_now()}
+    return true
+  end
+  return false
+end
+m.onoff_toggle = onoff_toggle
+onoff_word_sig = function(i) return onoff_word(i) or "" end
 
 local function set_len_for_list()
   if m.section == "midi" then
@@ -467,6 +514,15 @@ m.enc = function(n,delta)
   end
   sync_list()
   if m.mode == "serialosc" or m.mode == "confirm_serialosc" or m.mode == "virmidi" or m.mode == "confirm_virmidi" then return end
+  if n==3 and m.mode == "list" and m.section == "midi" and onoff_on() then
+    -- P2r: E3 switches the device of this row on or off (one switch per turn of the knob)
+    local t = onoff_now()
+    if t - last_e3 >= E3_GAP then
+      if onoff_toggle(m.pos) then _menu.redraw() end
+    end
+    last_e3 = t
+    return
+  end
   if n==2 then
     prev_pos = m.pos
     m.pos = util.clamp(m.pos + delta, 1, m.len)
@@ -707,10 +763,17 @@ m.redraw = function()
             else
               screen.level(3)
             end
+            local word = onoff_word(m.pos+(j-1))
             if marks_on() then
-              screen.text(prefix .. entry_name(midi.vports[m.pos+(j-1)], 127 - screen.text_extents(prefix)))
+              local room = 127 - screen.text_extents(prefix)
+              if word then room = room - screen.text_extents("off") - 6 end
+              screen.text(prefix .. entry_name(midi.vports[m.pos+(j-1)], room))
             else
               screen.text(clip(prefix .. midi.vports[m.pos+(j-1)].name, 127))
+            end
+            if word then
+              screen.move(127, 10*j+20)
+              screen.text_right(word)
             end
           end
         end

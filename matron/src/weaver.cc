@@ -391,6 +391,9 @@ static int _mic_input(lua_State *l);
 static int _app_input(lua_State *l);
 static int _audio_input(lua_State *l);
 static int _midi_status(lua_State *l);
+static int _midi_is_off(lua_State *l);
+static int _midi_set_off(lua_State *l);
+static int _midi_port_off(lua_State *l);
 static int _stage(lua_State *l);
 static int _grid_status(lua_State *l);
 static int _serialosc_status(lua_State *l);
@@ -710,6 +713,9 @@ void w_init(void) {
     lua_register_norns("grid_status", &_grid_status);     // M5: the grids in key=value lines (the DEVICES grid page)
     lua_register_norns("stage", &_stage);                 // M5: a timestamped stage line in norns.log
     lua_register_norns("midi_status", &_midi_status);     // M4: the MIDI layer in key=value lines (the DEVICES page)
+    lua_register_norns("midi_is_off", &_midi_is_off);     // P2r: is this MIDI device switched off (SYSTEM > DEVICES > MIDI)
+    lua_register_norns("midi_set_off", &_midi_set_off);   // P2r: switch it on or off (E3 on the page)
+    lua_register_norns("midi_port_off", &_midi_port_off); // P2r: does this port name belong to a device that is off (the MIDI MAP DEVICE row)
     lua_register_norns("midi_route_test", &_midi_route_test); // M4: the loopback measurement of a route
     lua_register_norns("link_info", &_link_info);         // M4: Ableton Link: peers, tempo, latency compensation
 #endif
@@ -4683,6 +4689,41 @@ int _grid_status(lua_State *l) {
 int _stage(lua_State *l) {
     verdandi_stage(luaL_checkstring(l, 1));
     return 0;
+}
+
+/***
+ * Windows (P2r): is this MIDI device (the opaque pointer of a midi device) switched off? true / false; nil when it is not a device of the MIDI layer
+ * @function midi_is_off */
+int _midi_is_off(lua_State *l) {
+    lua_check_num_args(1);
+    luaL_checktype(l, 1, LUA_TLIGHTUSERDATA);
+    int r = dev_midi_win_is_off(lua_touserdata(l, 1));
+    if (r < 0) {
+        lua_pushnil(l);
+    } else {
+        lua_pushboolean(l, r);
+    }
+    return 1;
+}
+
+/***
+ * Windows (P2r): switch a MIDI device on or off (the file is written, the device leaves norns' list and comes back in the same slot). Returns true when it was done
+ * @function midi_set_off */
+int _midi_set_off(lua_State *l) {
+    lua_check_num_args(2);
+    luaL_checktype(l, 1, LUA_TLIGHTUSERDATA);
+    int off = lua_toboolean(l, 2);
+    lua_pushboolean(l, dev_midi_win_set_off(lua_touserdata(l, 1), off) > 0);
+    return 1;
+}
+
+/***
+ * Windows (P2r): does this port name ("Name", "Name 2") or device name belong to a device that is switched off?
+ * @function midi_port_off */
+int _midi_port_off(lua_State *l) {
+    lua_check_num_args(1);
+    lua_pushboolean(l, vmidi_win_port_off(luaL_checkstring(l, 1)) != 0);
+    return 1;
 }
 
 int _midi_status(lua_State *l) {

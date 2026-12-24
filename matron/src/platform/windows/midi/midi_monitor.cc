@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "midi_core.h"
+#include "midi_devices_conf.h"
 
 static const vmidi_backend *BE;
 static vmidi_sink SINK;
@@ -25,12 +26,18 @@ static std::map<std::string, double> LAST_TRY;
 static std::map<std::string, std::string> EXTRA;        // key -> name
 static std::map<std::string, std::string> NOTES;        // key -> "name: text"
 static std::map<std::string, bool> IGNORE_TOLD;
+static std::map<std::string, bool> OFF_TOLD;
 static std::vector<std::string> VIRT;
 static bool ALLOW_ALL;                                   // P2l: the list holds "*" (the plug-in's ANY): every port is opened, as in the standalone
 static bool ALLOW_ON;                                    // P2k: only the ports named in ALLOW are opened (the companion)
 static std::vector<std::string> ALLOW;                   // normalised names
 static std::vector<std::string> ALLPORTS;                // every input port of the system, in the names norns shows
 static std::map<std::string, std::string> PORTSIG;     // key -> the ports that were opened for it (a change means: take the device out and add it again)
+static std::string DEVCONF_PATH;                         // P2r: midi_devices.conf ("" = none: nothing is off)
+static vmidi::devconf::Store DEVCONF;
+static long long DEVCONF_STAMP = -1;
+static std::map<std::string, std::vector<std::string>> IDS; // key -> the names the system gave (for a "contains" line)
+static std::vector<std::string> OFFLABELS;               // normalised labels of the ports (and names) of the devices that are off
 static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
 
 static double mono(void) {
@@ -44,6 +51,23 @@ void vmidi_monitor_init(const vmidi_backend *be, const vmidi_sink *sink, const c
     SINK = *sink;
     IGNORE_LIST = ignore_setting ? ignore_setting : "";
     IGNORE_ON = ignore_setting != NULL;
+}
+
+void vmidi_monitor_set_devices_conf(const char *path) {
+    pthread_mutex_lock(&LK);
+    DEVCONF_PATH = path ? path : "";
+    DEVCONF = vmidi::devconf::Store();
+    DEVCONF_STAMP = -1;
+    pthread_mutex_unlock(&LK);
+}
+
+// (LK held) the file again when it changed: a switch made in another program is seen at the next scan
+static void devconf_refresh(void) {
+    if (DEVCONF_PATH.empty()) return;
+    long long st = vmidi::devconf::stamp(DEVCONF_PATH);
+    if (st == DEVCONF_STAMP) return;
+    DEVCONF_STAMP = st;
+    vmidi::devconf::load(DEVCONF_PATH, &DEVCONF);
 }
 
 void vmidi_monitor_set_extra(const char *key, const char *name) {
@@ -121,6 +145,30 @@ int vmidi_monitor_scan(void) {
         pthread_mutex_unlock(&LK);
         if (changed && log_it) fprintf(stderr, "midi: the system's input ports (WinMM index, name as Windows gives it): %s\n", logline.empty() ? "none" : logline.c_str());
     }
+    {   // P2r: the file (when it changed) and which ports belong to a device that is off, before the allow list or anything else leaves devices out
+        std::vector<std::string> offl;
+        pthread_mutex_lock(&LK);
+        devconf_refresh();
+        vmidi::devconf::Store st = DEVCONF;
+        bool have = !DEVCONF_PATH.empty();
+        pthread_mutex_unlock(&LK);
+        if (have) {
+            for (auto &d : all) {
+                std::vector<std::string> ids;
+                for (int k = 0; k < d.nports; k++) {
+                    if (d.in_idx[k] >= 0) ids.push_back(vi[d.in_idx[k]]);
+                    if (d.out_idx[k] >= 0) ids.push_back(vo[d.out_idx[k]]);
+                }
+                if (!vmidi::devconf::is_off(st, d.base, ids)) continue;
+                offl.push_back(norm(d.name));
+                offl.push_back(norm(d.base));
+                for (int k = 0; k < d.nports; k++) offl.push_back(norm(port_label(d, k)));
+            }
+        }
+        pthread_mutex_lock(&LK);
+        OFFLABELS = offl;
+        pthread_mutex_unlock(&LK);
+    }
     pthread_mutex_lock(&LK);
     bool track = ALLOW_ON;                 // the plug-in's companion: the ports that are open for a device are watched
     bool allow_on = ALLOW_ON && !ALLOW_ALL; // and only the named ones are opened (not with ANY)
@@ -151,6 +199,20 @@ int vmidi_monitor_scan(void) {
             }
             continue;
         }
+        {   // P2r: a device that is off stays in the list (its slot) but nothing of it is opened
+            pthread_mutex_lock(&LK);
+            bool have = !DEVCONF_PATH.empty();
+            d.off = have && vmidi::devconf::is_off(DEVCONF, d.base, names);
+            if (have) IDS[d.key] = names;
+            pthread_mutex_unlock(&LK);
+            if (d.off && !OFF_TOLD[d.key]) {
+                OFF_TOLD[d.key] = true;
+                fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, no port is opened\n", d.name.c_str());
+            } else if (!d.off && OFF_TOLD[d.key]) {
+                OFF_TOLD[d.key] = false;
+                fprintf(stderr, "midi: %s is switched on\n", d.name.c_str());
+            }
+        }
         if (vmidi::looks_virtual(d.name)) virt.push_back(d.name);
         raw[d.key] = names.empty() ? d.name : names[0];
         scan.push_back(d);
@@ -165,10 +227,14 @@ int vmidi_monitor_scan(void) {
     RAWNAMES = raw;
     VIRT = virt;
     std::vector<std::string> resync;
-    if (track) {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports
+    {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports.
+        // P2r: the same when a device was switched on or off: it leaves and comes back in the same slot, with its ports opened or closed. The standalone watches only the off state (nothing else changes for it)
         for (auto &d : scan) {
             std::string sig;
-            for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';
+            if (track) {
+                for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';
+            }
+            sig += d.off ? 'o' : '-';
             auto f = PORTSIG.find(d.key);
             if (f != PORTSIG.end() && f->second != sig && std::find(LISTED.begin(), LISTED.end(), d.key) != LISTED.end()) {
                 LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
@@ -245,6 +311,8 @@ int vmidi_monitor_find(const char *key, vmidi_found *out) {
         if (d.key == key) {
             memset(out, 0, sizeof *out);
             snprintf(out->name, sizeof out->name, "%s", d.name.c_str());
+            snprintf(out->base, sizeof out->base, "%s", d.base.c_str());
+            out->off = d.off ? 1 : 0;
             out->nports = d.nports;
             for (int i = 0; i < 32; i++) { out->in_idx[i] = d.in_idx[i]; out->out_idx[i] = d.out_idx[i]; }
             ok = 1;
@@ -260,6 +328,64 @@ int vmidi_monitor_find(const char *key, vmidi_found *out) {
     }
     pthread_mutex_unlock(&LK);
     return ok;
+}
+
+int vmidi_monitor_key_off(const char *key) {
+    vmidi_found f;
+    return vmidi_monitor_find(key, &f) && f.off;
+}
+
+int vmidi_monitor_port_off(const char *label) {
+    if (!label || !*label) return 0;
+    std::string n = norm(label);
+    int r = 0;
+    pthread_mutex_lock(&LK);
+    devconf_refresh();
+    if (std::find(OFFLABELS.begin(), OFFLABELS.end(), n) != OFFLABELS.end()) r = 1;
+    if (!r && !DEVCONF_PATH.empty()) {   // a device that is not connected: by the saved name ("Name" or "Name 2" for port 2)
+        std::vector<std::string> ids{label};
+        if (vmidi::devconf::is_off(DEVCONF, label, ids)) r = 1;
+        else {
+            size_t sp = std::string(label).find_last_of(' ');
+            if (sp != std::string::npos && sp + 1 < strlen(label)) {
+                bool digits = true;
+                for (const char *c = label + sp + 1; *c; c++) digits = digits && isdigit((unsigned char)*c);
+                if (digits) r = vmidi::devconf::is_off(DEVCONF, std::string(label).substr(0, sp), ids) ? 1 : 0;
+            }
+        }
+    }
+    pthread_mutex_unlock(&LK);
+    return r;
+}
+
+int vmidi_monitor_set_off(const char *key, int off) {
+    std::vector<vmidi::devconf::Seen> seen;
+    vmidi::devconf::Seen me;
+    bool found = false;
+    pthread_mutex_lock(&LK);
+    if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); return 0; }
+    for (auto &d : SCAN) {
+        vmidi::devconf::Seen s{d.base, IDS[d.key]};
+        seen.push_back(s);
+        if (d.key == key) { me = s; found = true; }
+    }
+    if (!found) { pthread_mutex_unlock(&LK); return 0; }
+    vmidi::devconf::Store st;
+    vmidi::devconf::load(DEVCONF_PATH, &st);   // what another program wrote a moment ago is kept
+    vmidi::devconf::set_off(&st, me, off != 0, seen);
+    bool ok = vmidi::devconf::save(DEVCONF_PATH, st);
+    if (ok) {
+        DEVCONF = st;
+        DEVCONF_STAMP = vmidi::devconf::stamp(DEVCONF_PATH);
+    }
+    pthread_mutex_unlock(&LK);
+    if (!ok) {
+        fprintf(stderr, "midi: could not write %s: the switch is not kept\n", DEVCONF_PATH.c_str());
+        return -1;
+    }
+    fprintf(stderr, "midi: %s switched %s by the page\n", me.base.c_str(), off ? "off" : "on");
+    vmidi_monitor_poke_now();
+    return 1;
 }
 
 int vmidi_monitor_present(const char *key) {
@@ -316,7 +442,16 @@ int vmidi_monitor_virtual_names(char *buf, size_t n) {
 static pthread_t TH;
 static bool RUNNING;
 static bool POKED;
+static bool POKE_NOW;
 static pthread_cond_t CV = PTHREAD_COND_INITIALIZER;
+
+void vmidi_monitor_poke_now(void) {
+    pthread_mutex_lock(&LK);
+    POKED = true;
+    POKE_NOW = true;
+    pthread_cond_signal(&CV);
+    pthread_mutex_unlock(&LK);
+}
 
 void vmidi_monitor_poke(void) {
     pthread_mutex_lock(&LK);
@@ -337,8 +472,9 @@ static void *run(void *) {
         while (RUNNING && !POKED) {
             if (pthread_cond_timedwait(&CV, &LK, &ts) != 0) break;
         }
-        bool poked = POKED;
+        bool poked = POKED && !POKE_NOW;
         POKED = false;
+        POKE_NOW = false;
         bool run_on = RUNNING;
         pthread_mutex_unlock(&LK);
         if (!run_on) break;

@@ -198,6 +198,23 @@ do
   check(txt:find("-ABLETON PUSH 2 2", 1, true) and txt:find("-MINILAB", 1, true), "P2m: the closed ports are listed with a mark before the name (the whole name stays readable): " .. txt)
   check(not txt:find("(CLOSED)", 1, true) and not txt:find("-MIO", 1, true) and txt:find("MIO", 1, true), "P2m: no long tag, an open port has the plain name and is not listed twice")
   eq(labels[1], "ANY", "P2l: the first choice is ANY, as in the standalone (no ANY OPEN)"); check(not txt:find("ANY OPEN", 1, true), "no ANY OPEN anywhere")
+  -- P2r: a port of a device that is switched off (SYSTEM > DEVICES > MIDI) keeps its row, its text and its value, and says (OFF); nothing is tagged on Linux and the Mac (no _norns.midi_port_off)
+  do
+    local function labs_now() local l, v = {}, {} for _, c in ipairs(page.device_choices(true)) do l[#l + 1] = c.label; v[#v + 1] = c.value end return table.concat(l, "|"), table.concat(v, "|") end
+    local plain_l, plain_v = labs_now()
+    check(not plain_l:find("(OFF)", 1, true), "P2r: no (OFF) when the build has no switch")
+    _norns.midi_port_off = function(n) return n == "Minilab" or n == "mio" end
+    local off_l, off_v = labs_now()
+    check(off_l:find("-MINILAB (OFF)", 1, true), "P2r: a closed port of a device that is off says (OFF): " .. off_l)
+    check(off_l:find("MIO (OFF)", 1, true) and not off_l:find("-MIO", 1, true), "P2r: an open one too")
+    check(not off_l:find("PUSH 2 2 (OFF)", 1, true) and not off_l:find("ANY (OFF)", 1, true), "P2r: a device that is on is not tagged")
+    eq(off_v, plain_v, "P2r: the values (what is saved) are the same, only the label says it")
+    S.in_plugin = function() return false end
+    local solo = labs_now()
+    check(solo:find("MIO (ALL PORTS) (OFF)", 1, true) or solo:find("MIO (OFF)", 1, true), "P2r: the standalone's row says it too: " .. solo)
+    S.in_plugin = function() return true end
+    _norns.midi_port_off = nil
+  end
   S.set_global("dev", "Ableton Push 2 2")
   eq(allowed[#allowed], "Ableton Push 2 2", "choosing a port names it to the companion")
   S.set("e1", "dev", "=Minilab"); S.set("k1", "dev", "Verdandi host"); S.set("k2", "dev", "*")

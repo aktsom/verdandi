@@ -80,6 +80,7 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
     midi->win_port = NULL;
     midi->win_osc = false;
     midi->win_push = false;
+    midi->win_off = false;
     midi->port_index = port_index;
     midi->gone = 0;
     if (!vmidi_monitor_find(base->path, &f) || port_index >= (unsigned)f.nports) {
@@ -95,6 +96,18 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
             return -1;
         }
         base->name = with_port;
+    }
+    if (f.off && !f.extra) {
+        // P2r: a device that is switched off is still registered in its slot (scripts keep their vport) but nothing of it is opened: no input, a send does nothing
+        if (f.in_idx[port_index] < 0 && f.out_idx[port_index] < 0) {
+            return -1;
+        }
+        vmidi_note_clear(base->path);
+        midi->win_off = true;
+        base->start = NULL;
+        base->deinit = &dev_midi_deinit;
+        fprintf(stderr, "midi: %s is off: in its slot, no port opened\n", shown);
+        return 0;
     }
     char note[200] = "";
     vmidi_port *p;
@@ -204,6 +217,25 @@ void *dev_midi_start(void *self) {
         }
     }
     return NULL;
+}
+
+// P2r (Lua: _norns.midi_is_off): is this device switched off? -1 when it is not a device of the MIDI layer's list
+int dev_midi_win_is_off(void *self) {
+    struct dev_midi *midi = (struct dev_midi *)self;
+    struct dev_common *base = (struct dev_common *)self;
+    if (midi == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
+        return -1; // the OSC input and the host device are not switched
+    }
+    return midi->win_off ? 1 : 0;
+}
+
+// P2r (Lua: _norns.midi_set_off): switch the device on or off (the file, then one scan: the device leaves and comes back in the same slot). 1 done, 0 not a device, -1 not written
+int dev_midi_win_set_off(void *self, int off) {
+    struct dev_common *base = (struct dev_common *)self;
+    if (base == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
+        return 0;
+    }
+    return vmidi_monitor_set_off(base->path, off);
 }
 
 ssize_t dev_midi_send(void *self, uint8_t *data, size_t n) {

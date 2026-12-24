@@ -56,7 +56,7 @@ r = rows()
 check(r[1].label == "Fireface UC MIDI" and r[1].kind == "note", "the held port is the first row, named by the device")
 check(shown("Fireface UC MIDI") and shown("held"), "and says held")
 local help = page.help_full()
-check(help:find("another program", 1, true) and help:find("midi_ignore", 1, true), "its help says what to do: " .. help)
+check(help:find("another program", 1, true) and help:find("DEVICES > MIDI", 1, true), "its help says what to do: " .. help)
 check(not help:lower():find("ableton") and not help:lower():find("push"), "and names no program or maker")
 
 -- no virtual cable installed: the row says so and the help gives the steps

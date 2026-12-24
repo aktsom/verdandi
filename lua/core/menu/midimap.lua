@@ -122,13 +122,21 @@ function m.device_choices(for_global)
   -- P2m (the plug-in): the DEVICE row is short, so the tag of a port is ONE mark before the name and the whole name stays readable: - closed (choosing it opens it), ? saved but missing, + all ports, = this port only.
   -- an open port has the plain name. (The standalone keeps the words after the name.)
   local pl = S.in_plugin()
-  local function lab(n, kind)
+  local function lab_plain(n, kind)
     local u = n:upper()
     if not pl then
       return kind == "closed" and u .. " (CLOSED)" or kind == "all" and u .. " (ALL PORTS)" or kind == "only" and u .. " (THIS PORT ONLY)" or kind == "absent" and u .. " (ABSENT)" or kind == "onlyabsent" and u .. " (THIS PORT ONLY, ABSENT)" or u
     end
     local mark = kind == "closed" and "-" or kind == "all" and "+" or kind == "only" and "=" or kind == "absent" and "?" or kind == "onlyabsent" and "?=" or ""
     return mark .. u
+  end
+  -- P2r (Windows): a device that is switched off (SYSTEM > DEVICES > MIDI) keeps its row and its text and says so: (OFF). Nothing of it is opened, so a mapping that names it hears nothing until it is on
+  local function off_tag(n)
+    if _norns ~= nil and _norns.midi_port_off ~= nil and _norns.midi_port_off(n) then return " (OFF)" end
+    return ""
+  end
+  local function lab(n, kind)
+    return lab_plain(n, kind) .. off_tag(n)
   end
   for _, n in ipairs(names) do list[#list + 1] = {value = n, label = lab(n, "open")} end
   for _, n in ipairs(closed) do list[#list + 1] = {value = n, label = lab(n, "closed")} end

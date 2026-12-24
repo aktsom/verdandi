@@ -147,6 +147,10 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 2 built: a new plug-in instance opens its norns window at the smallest size, 496 x 331 points; saved instances keep their size; the standalone is unchanged.
 - Not proved by CI: the real window size on Windows, Live.
 
+## P2r (local until the push)
+Docs: `docs/phase-p2r.md`. **B1 of `docs/design-midi-devices.md` built** (B2 not built): MIDI devices on/off. SYSTEM > DEVICES > MIDI shows `on`/`off` per row, E3 switches (one switch per turn), a device that is off keeps its slot and opens no port, `midi_devices.conf` in `%USERPROFILE%\Verdandi` (shared by standalone and instances, atomic write, picked up at the next scan), `midi_ignore` taken over once (audio.conf untouched) and then not read on Windows, MIDI MAP DEVICE row shows `(OFF)`, ANY = every device that is on. Part A of P2q untouched.
+- Checked here (Linux): the new tests (conf/migration, monitor with a fake device layer, DEVICES page with the real midi.lua) and the old MIDI and Push tests; syntax check of the Windows sources with stubs. NOT checked: Windows build of `weaver.cc` and `MoveFileExA` (CI), real Midronome/U-SYNC in Live, real WinMM ports.
+
 ## P2q (local until the push)
 Docs: `docs/phase-p2q.md`, `docs/design-midi-devices.md`.
 - **Part A built:** a higher instance cannot take the Push from a lower active one with a touch note while the lower one claimed in the last 150 ms; co-armed memory (2 s) makes the first touch of the higher one wait 60 ms; debug lines in the log with the claim times. Why instance 1's claim was missing in the owner's log is NOT established (not handed the note, or handed it more than 50 ms later): the debug lines will tell. One case still gives two handovers (lower active, higher's note first, lower's 20 to 30 ms later, first time): kept at 21 ms on purpose, documented.

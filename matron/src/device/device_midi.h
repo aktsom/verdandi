@@ -45,6 +45,7 @@ struct dev_midi {
     // the Windows MIDI layer (platform/windows/midi): the port pair of this device (midi_port.h)
     void *win_port;
     bool win_osc;
+    bool win_off;  // P2r: the device is switched off (SYSTEM > DEVICES > MIDI): it holds its slot, no port is open, a send does nothing
     bool win_push; // P2o (the plug-in's companion): a Push port that is open for reading and behind the gate of the active instance
 #endif
 #endif
@@ -55,6 +56,8 @@ extern unsigned int dev_midi_port_count(const char *path);
 #ifdef NORNS_WINDOWS
 // Windows: is the device with this path ("winmm:name", "osc:...") in the last scan?
 extern int dev_midi_node_present(const char *path);
+extern int dev_midi_win_is_off(void *self);          // P2r: 1 off, 0 on
+extern int dev_midi_win_set_off(void *self, int off); // P2r: 1 done, 0 not a device, -1 not written
 #endif
 
 #if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
