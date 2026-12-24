@@ -108,3 +108,22 @@ VST3 events carry a channel, and the event output bus can have 16 channels (the 
 4. sidvagn and an `nb` voice: choose "Verdandi host" as the output device in the mod, play a sequence, same checks.
 5. Regression: the existing P2 tests (input, clock, Push) and the install/scan of the plug-in.
 Effort: about three days (declaration and ring one day, the norns send path and note tracking one day, tests and the two Live checks one day). The open questions that can stop it are the two *to verify in Live* points (Live offering a VST3 plug-in as a MIDI source on 12.4.17, and control changes); I recommend a half-day spike first: a build of the plug-in that only declares the output bus and sends one note per second, to settle both questions in Live before the real work.
+
+
+---
+
+## B2 findings from the MIDI-out spikes (P2s, P2t) and the preferred direction
+
+What the owner found with the P2s spike (Live 12.4.17, Windows 11):
+- Live offers the Verdandi track as a MIDI From source for another MIDI track. The second dropdown has only Pre FX, Post FX and the plug-in itself: **no channel chooser for a track source**, so "one output bus with 16 channels, one track per channel" does not work in Live as it stands.
+- Notes arrive and play an instrument. Pitch bend arrives. CC 1 did not arrive. The channel numbers in Live's monitor differ from the ones sent (notes one higher, bend one lower than sent), see `phase-p2t.md` for the analysis: our events follow the SDK, the difference is in what Live makes of them, and the cause is not proved.
+- The track's yellow MIDI activity light did not light (cosmetic).
+
+Preferred direction for B2 (the owner's choice): **several virtual devices, "Verdandi host 1" .. "Verdandi host N", each tied to its own plug-in MIDI output.** A norns script picks the device in the usual SYSTEM > DEVICES > MIDI slots; each device feeds its own event output bus, and the owner makes one MIDI track per output (MIDI From = the Verdandi track, second dropdown = that output), if the second spike shows that Live lists several outputs one by one.
+Fallbacks, in this order:
+1. **Channel plus filter:** one output bus, every device sends on its own channel, and the receiving track filters by channel. Weak in Live (no channel chooser for a track source; a MIDI Effect rack or a channel filter device on the receiving track would have to do it) and the channel numbers did not survive in the P2s test.
+2. **Real loopMIDI ports:** the script sends to a loopMIDI port the owner has made; Live reads that port as an ordinary MIDI input. Works without any plug-in output, needs loopMIDI installed and set up by the owner.
+
+What the second spike (P2t, four outputs) must answer before B2 is designed further: whether Live lists the four outputs separately, which note reaches which track, and what happens to CC and pitch bend. If Live shows only the first bus, the direction above falls back to the channel idea or to loopMIDI.
+
+Not built: B2. Nothing in the normal plug-in changed.

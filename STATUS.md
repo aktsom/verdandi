@@ -1,3 +1,8 @@
+## P2t: findings of the MIDI-out spike and a second spike with four outputs
+- Findings and analysis: `plugin/docs/phase-p2t.md`, `plugin/docs/design-midi-devices.md` (B2 direction: several virtual devices "Verdandi host 1..N", each with its own output; fallbacks channel plus filter, loopMIDI). B2 is not built.
+- Spike 2 (`COMPANION_MIDI_SPIKE`, own zip, no -latest copy): four event output buses, one note each on channel 1 (60, 64, 67, 72), bus 1 also a controller 1 and a pitch bend on three channels as a probe. Cause of the missing CC and the channel shift: not proved, so nothing was "fixed" (see the note).
+- Tested here: the test host's spike mode (41 checks) and the Steinberg validator on Linux. Not testable here: Live.
+
 ## P2s: one MIDI switch per row (A1), the open pages redraw by themselves (A2), and the MIDI-out spike (B)
 - **A1 (built):** E3 on a MIDI row switches that port only. The file keeps the exact port name Windows gives (`off=MIDIIN2 (Midronome)`, with `ports=1`); a P2r file (device-wide `off=`, `off*=`) still works and is turned into per-port lines when one of its ports is switched on. Identical names share one switch. Per-port resync: a switched port leaves norns' list and comes back in its slot; the other ports of the device are not touched (`vmidi_sink.remove_port`, `dev_list_midi_remove_port`).
 - **A2 (built):** the DEVICES list word follows the shared file (not only the device of the slot, which is replaced at the next scan) and the poll redraws; the MIDI MAP page has a one-second timer that redraws when an `(OFF)` mark changes.

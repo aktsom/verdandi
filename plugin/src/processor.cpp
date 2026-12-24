@@ -128,7 +128,11 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
     }
     addEventInput(USTRING("MIDI in"), 16);
 #ifdef COMPANION_MIDI_SPIKE
-    addEventOutput(USTRING("MIDI out"), 16); // P2s spike: an event output bus of 16 channels (what Live needs to offer this track as a MIDI source)
+    // P2t spike: FOUR event output buses of 16 channels each (P2s had one): whether Live lists them one by one in the second MIDI From dropdown of another track
+    addEventOutput(USTRING("MIDI out 1"), 16);
+    addEventOutput(USTRING("MIDI out 2"), 16);
+    addEventOutput(USTRING("MIDI out 3"), 16);
+    addEventOutput(USTRING("MIDI out 4"), 16);
     {
 #ifdef _WIN32
         char vb[8] = {0};   // the process's own environment block (a plug-in with a static C runtime has its own copy of the C runtime's environment, which a host's _putenv does not reach)
@@ -138,7 +142,7 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
         const char *v = getenv("VERDANDI_MIDI_SPIKE");
         spike_ = v != nullptr && v[0] == '1' && v[1] == 0;
 #endif
-        logText(&tag_, std::string("MIDI-out spike build: the event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). Test MIDI is " + (spike_ ? "ON (VERDANDI_MIDI_SPIKE=1)" : "OFF (VERDANDI_MIDI_SPIKE is not 1): nothing is sent"));
+        logText(&tag_, std::string("MIDI-out spike build (P2t): four event output buses 'MIDI out 1' to 'MIDI out 4' (16 channels each) are declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). Test MIDI is " + (spike_ ? "ON (VERDANDI_MIDI_SPIKE=1)" : "OFF (VERDANDI_MIDI_SPIKE is not 1): nothing is sent"));
     }
 #endif
     addAudioOutput(USTRING("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
@@ -901,8 +905,10 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
 
 
 #ifdef COMPANION_MIDI_SPIKE
-// P2s spike: once a second, alternating (a) note 60 on channel 1 and (b) note 64 on channel 2, each note on and then off 200 ms later; also once a second controller 1 (value changes every time) on channel 1 and a pitch bend
-// (value changes every time) on channel 2. Everything is placed at the sample where the second starts (or the note off falls). Nothing is allocated; every event is logged.
+// P2t spike. Once a second each of the four event output buses sends ONE note on channel index 0 (bus 1 note 60, bus 2 note 64, bus 3 note 67, bus 4 note 72), the note off 200 ms later.
+// Bus 1 only: controller 1 (a new value each second) and a pitch bend (a new value each second), each sent as a legacy CC out event on THREE channel indexes (0, 1, 2) in the same second.
+// Why three: the owner's P2s test showed the controller missing and the bend on another channel than sent; with the rows of three channels the monitor shows which channel numbers Live accepts and how it
+// numbers them (0 based as the SDK says, or 1 based), without anything being guessed. Everything is placed at the sample where the second starts; every event is logged with bus and channel as sent.
 void CompanionProcessor::spikeProcess(ProcessData &data) {
     IEventList *out = data.outputEvents;
     const int32 n = data.numSamples;
@@ -914,45 +920,43 @@ void CompanionProcessor::spikeProcess(ProcessData &data) {
     const int64_t second = (int64_t)(sampleRate_ > 1000.0 ? sampleRate_ : 48000.0);
     const int64_t offAfter = second / 5; // 200 ms
     const int64_t blockEnd = spikeClock_ + n;
-    auto log = [&](uint8_t kind, uint8_t ch, uint16_t d1, uint16_t d2, int64_t at) { LogRecord r; r.type = LT_SPIKE; r.a = kind; r.b = ch; r.c = d1; r.d = d2; r.i = at; push(r); };
-    auto sendNote = [&](bool on, int ch, int32 off) {
+    auto log = [&](uint8_t kind, int bus, uint8_t ch, uint16_t d1, uint16_t d2, int64_t at) { LogRecord r; r.type = LT_SPIKE; r.a = kind; r.b = ch; r.c = d1; r.d = d2; r.i = at; r.v[0] = bus + 1; push(r); };
+    auto sendNote = [&](bool on, int bus, int32 off) {
         Event e = {};
-        e.busIndex = 0; e.sampleOffset = off; e.ppqPosition = 0; e.flags = 0;
-        if (on) { e.type = Event::kNoteOnEvent; e.noteOn.channel = (int16)ch; e.noteOn.pitch = (int16)spikeNotes_[ch]; e.noteOn.velocity = 100.f / 127.f; e.noteOn.length = 0; e.noteOn.tuning = 0.f; e.noteOn.noteId = -1; }
-        else { e.type = Event::kNoteOffEvent; e.noteOff.channel = (int16)ch; e.noteOff.pitch = (int16)spikeNotes_[ch]; e.noteOff.velocity = 0.f; e.noteOff.noteId = -1; e.noteOff.tuning = 0.f; }
+        e.busIndex = bus; e.sampleOffset = off; e.ppqPosition = 0; e.flags = 0;
+        if (on) { e.type = Event::kNoteOnEvent; e.noteOn.channel = 0; e.noteOn.pitch = (int16)spikeNotes_[bus]; e.noteOn.velocity = 100.f / 127.f; e.noteOn.length = 0; e.noteOn.tuning = 0.f; e.noteOn.noteId = -1; }
+        else { e.type = Event::kNoteOffEvent; e.noteOff.channel = 0; e.noteOff.pitch = (int16)spikeNotes_[bus]; e.noteOff.velocity = 0.f; e.noteOff.noteId = -1; e.noteOff.tuning = 0.f; }
         out->addEvent(e);
-        log(on ? 0 : 1, (uint8_t)ch, spikeNotes_[ch], 0, spikeClock_ + off);
+        log(on ? 0 : 1, bus, 0, spikeNotes_[bus], 0, spikeClock_ + off);
     };
-    // note offs that fall in this block
-    for (int ch = 0; ch < 2; ch++) {
-        if (spikeOff_[ch] >= spikeClock_ && spikeOff_[ch] < blockEnd) { sendNote(false, ch, (int32)(spikeOff_[ch] - spikeClock_)); spikeOff_[ch] = -1; }
+    for (int b = 0; b < 4; b++) {   // note offs that fall in this block
+        if (spikeOff_[b] >= spikeClock_ && spikeOff_[b] < blockEnd) { sendNote(false, b, (int32)(spikeOff_[b] - spikeClock_)); spikeOff_[b] = -1; }
     }
-    // a second starts in this block
-    while (spikeNext_ >= spikeClock_ && spikeNext_ < blockEnd) {
+    while (spikeNext_ >= spikeClock_ && spikeNext_ < blockEnd) {   // a second starts in this block
         const int32 off = (int32)(spikeNext_ - spikeClock_);
-        const int which = spikeSecond_ & 1;          // 0: note 60 on channel 1, 1: note 64 on channel 2
-        sendNote(true, which, off);
-        spikeOff_[which] = spikeNext_ + offAfter;
-        {   // a controller on channel 1 (value changes every second), a pitch bend on channel 2 (changes too)
-            const uint8_t ccv = (uint8_t)((spikeSecond_ * 9 + 1) % 128);
+        for (int b = 0; b < 4; b++) {
+            sendNote(true, b, off);
+            spikeOff_[b] = spikeNext_ + offAfter;
+        }
+        for (int ch = 0; ch < 3; ch++) {   // bus 1 only
+            const uint8_t ccv = (uint8_t)((spikeSecond_ * 9 + 1 + ch * 40) % 128);
             Event c = {};
             c.busIndex = 0; c.sampleOffset = off; c.type = Event::kLegacyMIDICCOutEvent;
-            c.midiCCOut.channel = 0; c.midiCCOut.controlNumber = 1; c.midiCCOut.value = (int8)ccv; c.midiCCOut.value2 = 0;
+            c.midiCCOut.channel = (int8)ch; c.midiCCOut.controlNumber = 1; c.midiCCOut.value = (int8)ccv; c.midiCCOut.value2 = 0;
             out->addEvent(c);
-            log(2, 0, 1, ccv, spikeClock_ + off);
-            const uint16_t bend = (uint16_t)(8192 + ((spikeSecond_ % 8) - 4) * 1500);
-            Event b = {};
-            b.busIndex = 0; b.sampleOffset = off; b.type = Event::kLegacyMIDICCOutEvent;
-            b.midiCCOut.channel = 1; b.midiCCOut.controlNumber = 129; b.midiCCOut.value = (int8)(bend & 0x7f); b.midiCCOut.value2 = (int8)(bend >> 7);
-            out->addEvent(b);
-            log(3, 1, 0, bend, spikeClock_ + off);
+            log(2, 0, (uint8_t)ch, 1, ccv, spikeClock_ + off);
+            const uint16_t bend = (uint16_t)(8192 + ((spikeSecond_ % 4) - 2) * 800 + (ch - 1) * 2400);   // differs per channel and per second
+            Event pb = {};
+            pb.busIndex = 0; pb.sampleOffset = off; pb.type = Event::kLegacyMIDICCOutEvent;
+            pb.midiCCOut.channel = (int8)ch; pb.midiCCOut.controlNumber = 129; pb.midiCCOut.value = (int8)(bend & 0x7f); pb.midiCCOut.value2 = (int8)(bend >> 7);
+            out->addEvent(pb);
+            log(3, 0, (uint8_t)ch, 0, bend, spikeClock_ + off);
         }
         spikeSecond_++;
         spikeNext_ += second;
     }
-    // a note off whose time fell in the gap before the block (the second started in the block before and its off lands here): handled above; a late one (the block was skipped) goes out now
-    for (int ch = 0; ch < 2; ch++) {
-        if (spikeOff_[ch] >= 0 && spikeOff_[ch] < spikeClock_) { sendNote(false, ch, 0); spikeOff_[ch] = -1; }
+    for (int b = 0; b < 4; b++) {   // a late note off (a skipped block) goes out now
+        if (spikeOff_[b] >= 0 && spikeOff_[b] < spikeClock_) { sendNote(false, b, 0); spikeOff_[b] = -1; }
     }
     spikeClock_ = blockEnd;
 }

@@ -137,14 +137,17 @@ std::string describe(const LogRecord &r) {
         }
         }
     }
-    case LT_SPIKE:
+    case LT_SPIKE: {
+        // v[0]: the event output bus (1..4) as sent; b: the channel INDEX as sent (0..15, the VST3 rule), written here as index and as 1..16
+        const unsigned bus = (unsigned)(r.v[0] + 0.5);
         switch (r.a) {
-        case 0: return fmt("SPIKE sent note on  channel %u note %u velocity 100 (at sample %lld of the spike clock)", r.b + 1u, (unsigned)r.c, (long long)r.i);
-        case 1: return fmt("SPIKE sent note off channel %u note %u (at sample %lld of the spike clock)", r.b + 1u, (unsigned)r.c, (long long)r.i);
-        case 2: return fmt("SPIKE sent controller %u value %u on channel %u (at sample %lld of the spike clock)", (unsigned)r.c, (unsigned)r.d, r.b + 1u, (long long)r.i);
-        case 3: return fmt("SPIKE sent pitch bend value %u (of 16383) on channel %u (at sample %lld of the spike clock)", (unsigned)r.d, r.b + 1u, (long long)r.i);
+        case 0: return fmt("SPIKE sent bus %u note on  note %u velocity 100, channel index %u (= channel %u) (at sample %lld of the spike clock)", bus, (unsigned)r.c, (unsigned)r.b, r.b + 1u, (long long)r.i);
+        case 1: return fmt("SPIKE sent bus %u note off note %u, channel index %u (= channel %u) (at sample %lld of the spike clock)", bus, (unsigned)r.c, (unsigned)r.b, r.b + 1u, (long long)r.i);
+        case 2: return fmt("SPIKE sent bus %u controller %u value %u as a legacy CC event, channel index %u (= channel %u) (at sample %lld of the spike clock)", bus, (unsigned)r.c, (unsigned)r.d, (unsigned)r.b, r.b + 1u, (long long)r.i);
+        case 3: return fmt("SPIKE sent bus %u pitch bend value %u (of 16383) as a legacy CC event, channel index %u (= channel %u) (at sample %lld of the spike clock)", bus, (unsigned)r.d, (unsigned)r.b, r.b + 1u, (long long)r.i);
         default: return fmt("SPIKE the host gave no output event list in this block: nothing could be sent");
         }
+    }
     case LT_CTLTRACE:
         return fmt("push-trace (plug-in): controller %u value %d of 127 (point %u of %u in this block's queue, sample offset %lld, plug-in block %.0f)", (unsigned)r.c, (int)(r.v[0] * 127 + 0.5), (unsigned)r.b + 1u, (unsigned)r.a, (long long)r.i, r.v[1]);
     case LT_OFFLINE:
