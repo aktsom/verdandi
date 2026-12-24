@@ -27,6 +27,9 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
+#if defined(COMPANION_MIDI_SPIKE) && defined(_WIN32)
+extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *name, char *buf, unsigned long size); // (no windows.h here: the SDK's headers and its macros stay as they are)
+#endif
 namespace companion {
 namespace {
 
@@ -127,8 +130,14 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 #ifdef COMPANION_MIDI_SPIKE
     addEventOutput(USTRING("MIDI out"), 16); // P2s spike: an event output bus of 16 channels (what Live needs to offer this track as a MIDI source)
     {
+#ifdef _WIN32
+        char vb[8] = {0};   // the process's own environment block (a plug-in with a static C runtime has its own copy of the C runtime's environment, which a host's _putenv does not reach)
+        unsigned long vn = GetEnvironmentVariableA("VERDANDI_MIDI_SPIKE", vb, sizeof vb);
+        spike_ = vn == 1 && vb[0] == '1';
+#else
         const char *v = getenv("VERDANDI_MIDI_SPIKE");
         spike_ = v != nullptr && v[0] == '1' && v[1] == 0;
+#endif
         logText(&tag_, std::string("MIDI-out spike build: the event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). Test MIDI is " + (spike_ ? "ON (VERDANDI_MIDI_SPIKE=1)" : "OFF (VERDANDI_MIDI_SPIKE is not 1): nothing is sent"));
     }
 #endif
