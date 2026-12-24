@@ -109,6 +109,7 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     // P2o: this instance's flag "may read the Push's port" is written by the plug-in's active-instance logic (push_active.h) from now on; the current value is written at once
     pushSeen_ = pushActive().lastSeq();
     attachedNo_ = inst;
+    diagSeen_ = pushActive().lastDiagSeq();
     pushActive().attach(inst, [this](bool v) {
         if (ipc_.sh) cipc_store(&ipc_.sh->plug_push_pass, v ? 1 : 0);
         info_->pushPass.store(v, std::memory_order_relaxed);
@@ -340,13 +341,20 @@ void CompanionLink::publishStats() {
             const char *what = h.info.kind == 1 || h.info.kind == 2 ? (h.info.d1 <= 12 ? "touch note" : "note") : "controller";
             char was[40] = "nobody was active before";
             if (h.old) std::snprintf(was, sizeof was, "was instance %u", h.old);
-            std::snprintf(b, sizeof b, "Push active instance: %u (%s %u)   [%s; %.1f ms from the first message to the switch]", no, what, (unsigned)h.info.d1, was, h.latencyUs / 1000.0);
+            char extra[120] = "";
+            if (h.oldLastClaimAgeUs >= 0) std::snprintf(extra, sizeof extra, "; instance %u had claimed nothing in that time, its claim before was %.0f ms earlier", h.old, h.oldLastClaimAgeUs / 1000.0);
+            else if (h.coArmed) std::snprintf(extra, sizeof extra, "; both were armed a moment ago: waited longer");
+            std::snprintf(b, sizeof b, "Push active instance: %u (%s %u)   [%s; %.1f ms from the first message to the switch%s]", no, what, (unsigned)h.info.d1, was, h.latencyUs / 1000.0, extra);
             info_->pushLastKind.store(h.info.kind, std::memory_order_relaxed);
             info_->pushLastD1.store(h.info.d1, std::memory_order_relaxed);
             info_->pushLastLatencyUs.store(h.latencyUs, std::memory_order_relaxed);
             info_->pushLastAtMs.store(nowMs(), std::memory_order_relaxed);
             info_->pushHandovers.fetch_add(1, std::memory_order_relaxed);
             log(b);
+        }
+        for (const auto &d : pushActive().diagSince(diagSeen_)) { // P2q: debug lines about the claims around a handover
+            diagSeen_ = d.seq;
+            if (d.no == no) log(d.text);
         }
     }
 }

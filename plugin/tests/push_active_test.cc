@@ -73,6 +73,7 @@ int main() {
         Rig r(2);
         r.claim(1, 1, 0);
         r.run(60000);
+        r.run(300000); // (P2q: a higher instance cannot take the Push from one that claimed in the last 150 ms: the owner switches tracks more slowly than that)
         r.claim(2, 1, 4);
         r.run(40000);
         CHECK(r.p.active() == 2, "touch note: 2 active");
@@ -110,9 +111,20 @@ int main() {
         for (int i = 0; i < 10; i++) { s.claim(2, 3, 71, (uint16_t)(1 + i)); s.run(1000); s.claim(1, 3, 71, (uint16_t)(1 + i)); s.run(60000); }
         CHECK(s.p.active() == 1 && s.handovers == 2, "1 armed as well: the lowest wins once, no flapping");
         // 1 is disarmed, 2 stays armed and touched: 2 alone claims and takes it
+        s.run(3000000); // (more than the 2 s that two armed instances are remembered for)
         s.claim(2, 1, 5);
-        s.run(60000);
-        CHECK(s.p.active() == 2, "1 disarmed, 2 touched alone: 2 active");
+        s.run(30000);
+        CHECK(s.p.active() == 2 && s.lastLatency <= 26000, "1 disarmed, 2 touched alone, 3 s after both were armed: 2 active after the normal confirm time");
+        // right after both were armed (within 2 s) the higher instance waits 60 ms for a claim of the lower one
+        Rig u(2);
+        for (int i = 0; i < 4; i++) { u.claim(2, 1, (uint16_t)i); u.run(1000); u.claim(1, 1, (uint16_t)i); u.run(100000); }
+        CHECK(u.p.active() == 1, "two armed: 1 active");
+        u.run(500000);
+        u.claim(2, 1, 9); // 1 is disarmed now, 2 touched alone
+        u.run(30000);
+        CHECK(u.p.active() == 1, "within 2 s of two armed tracks the higher one still waits (60 ms) ...");
+        u.run(60000);
+        CHECK(u.p.active() == 2 && u.lastLatency >= 60000 && u.lastLatency <= 66000, "... and then takes the Push (about 60 ms)");
     }
     // 5b. the tie arrives late (the lower one after the confirm time): it takes over at once, and the message is not claimed twice
     {
@@ -274,6 +286,74 @@ int main() {
         }
         CHECK(bad == 0, "400 random fast turns: at most one handover and the lowest armed instance (2) ends with the Push");
         printf("push_active: 400 random fast turns, worst case %d handover(s)\n", worst);
+    }
+    // 15. P2q: ONE touch note reaches two armed instances (1 and 2) at different moments (offsets 0, 5, 10, 20 and 30 ms, both orders, the lower or the higher number active before): the lower number ends with the Push.
+    //     Handovers: at most one while the two claims are less than the confirm time (20 ms) apart. At 20 ms and more the higher instance's claim can be decided before the lower one's arrives (a take and a take-back,
+    //     2 handovers); the lower one's late claim of the same message mends it at once, and the next touch of the same pair costs nothing (co-armed memory: the higher one waits 60 ms).
+    {
+        int offs[] = {0, 5, 10, 20, 30};
+        for (int activeBefore = 1; activeBefore <= 2; activeBefore++) {
+            for (int lowFirst = 0; lowFirst <= 1; lowFirst++) {
+                for (int o : offs) {
+                    Rig r(2);
+                    r.blockUs = 1000;
+                    r.claim((uint32_t)activeBefore, 1, 3);
+                    r.run(500000);
+                    int h0 = r.handovers;
+                    auto touch = [&](int d1) {
+                        uint32_t first = lowFirst ? 1 : 2, second = lowFirst ? 2 : 1;
+                        r.claim(first, 1, (uint16_t)d1);
+                        r.run((int64_t)o * 1000);
+                        r.claim(second, 1, (uint16_t)d1);
+                        r.run(300000);
+                    };
+                    touch(0);
+                    char m[200];
+                    int h = r.handovers - h0;
+                    std::snprintf(m, sizeof m, "touch note offset %d ms, %s first, instance %d active before: the lower instance (1) ends with the Push", o, lowFirst ? "the lower" : "the higher", activeBefore);
+                    CHECK(r.p.active() == 1 && r.pass[1] == 1 && r.pass[2] == 0, m);
+                    int most = (o < 20 || lowFirst || activeBefore == 2) ? 1 : 2;
+                    std::snprintf(m, sizeof m, "touch note offset %d ms, %s first, instance %d active before: at most %d handover(s) (%d seen)", o, lowFirst ? "the lower" : "the higher", activeBefore, most, h);
+                    CHECK(h <= most, m);
+                    int h1 = r.handovers;
+                    touch(1); // the same pair again: nothing at all may change hands
+                    std::snprintf(m, sizeof m, "touch note offset %d ms, %s first: the same touch again changes nothing (co-armed)", o, lowFirst ? "the lower" : "the higher");
+                    if (!(r.p.active() == 1 && r.handovers == h1)) printf("  detail: active before %d, active now %u, handovers extra %d\n", activeBefore, r.p.active(), r.handovers - h1);
+                    CHECK(r.p.active() == 1 && r.handovers == h1, m);
+                }
+            }
+        }
+    }
+    // 16. P2q regression: with the lower instance disarmed (it receives nothing) a touch note of the higher instance takes the Push after the confirm time, as before (about 21 ms)
+    {
+        Rig r(2);
+        r.claim(1, 1, 3);
+        r.run(500000);
+        r.claim(2, 1, 0); // touch note 0, only instance 2 gets it
+        r.run(40000);
+        CHECK(r.p.active() == 2 && r.pass[2] == 1 && r.pass[1] == 0, "lower instance disarmed: the touch note of instance 2 takes the Push");
+        CHECK(r.lastLatency >= 20000 && r.lastLatency <= 26000, "and it takes the confirm time (20 ms) plus at most one block");
+        // instance 1 comes back (armed, touched): the lower number takes it from the higher at once (after its own confirm time)
+        r.run(500000);
+        r.claim(1, 1, 5);
+        r.run(40000);
+        CHECK(r.p.active() == 1, "a lower instance may take the Push from a higher one at any time");
+    }
+    // 17. P2q: the debug lines for the log say what happened (the claims of the instance that lost the Push)
+    {
+        Rig r(2);
+        r.claim(1, 1, 3);
+        r.run(500000);
+        uint64_t d0 = r.p.lastDiagSeq();
+        r.claim(2, 1, 0);
+        r.run(40000);
+        r.run(8000);
+        r.claim(1, 1, 0); // instance 1 claims the same note late
+        auto d = r.p.diagSince(d0);
+        bool took = false, late = false;
+        for (auto &x : d) { if (x.no == 2 && x.text.find("had claimed nothing") != std::string::npos) took = true; if (x.no == 1 && x.text.find("came") != std::string::npos) late = true; }
+        CHECK(took, "a debug line says that instance 1 claimed nothing before instance 2 took the Push");
+        CHECK(late, "a debug line says when instance 1's late claim came");
     }
     printf(fails ? "push_active: FAILED\n" : "push_active: all passed\n");
     return fails != 0;

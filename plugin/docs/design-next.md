@@ -445,3 +445,6 @@ Done in `docs/phase-p2o.md`: the active instance for the Push (claims from the h
 
 ## R. P2p notes
 Done in `docs/phase-p2p.md`: no ping-pong between armed instances (time-based rules in `push_active.h`), stable instance numbers (`instance_numbers.h`, saved in the state), answers on the UPDATE row, the norns base version and an update path. Later list (nothing built): one Windows installer for the standalone and the plug-in, Live macro parameters, a show/hide norns button in Live's header, a shared mods list and shared look (design H), softcut stems, the four probe scripts for the new right-click menu, a Push 2 instance switch with a button, an UPDATE row that tells about a new release.
+
+## S. P2q notes
+Part A in `docs/phase-p2q.md`. Plans in `docs/design-midi-devices.md`: MIDI devices on/off (B1), "Verdandi host" as a MIDI output (B2). Not built.

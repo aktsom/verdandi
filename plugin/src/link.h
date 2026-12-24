@@ -49,6 +49,7 @@ class CompanionLink {
     bool spawn(std::string &err);
     void publishStats();
     uint32_t attachedNo_ = 0; // P2p: the number this instance had in the active-instance logic since start() (the number can change while the companion is stopped)
+    uint64_t diagSeen_ = 0; // P2q: the debug lines about claims already logged
     uint64_t pushSeen_ = 0; // P2o: the handovers of the active instance already looked at (supervisor thread)
     uint64_t showSent_ = 0; // P2h: the presses of the show/hide button already handed to the companion (the supervisor thread only)
     void logTrouble(double secs);

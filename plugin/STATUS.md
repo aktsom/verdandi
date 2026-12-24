@@ -147,6 +147,11 @@ Build 15c6e9b on `plugin-test-latest` (run 50451575021, all green after one re-r
 - Task 2 built: a new plug-in instance opens its norns window at the smallest size, 496 x 331 points; saved instances keep their size; the standalone is unchanged.
 - Not proved by CI: the real window size on Windows, Live.
 
+## P2q (local until the push)
+Docs: `docs/phase-p2q.md`, `docs/design-midi-devices.md`.
+- **Part A built:** a higher instance cannot take the Push from a lower active one with a touch note while the lower one claimed in the last 150 ms; co-armed memory (2 s) makes the first touch of the higher one wait 60 ms; debug lines in the log with the claim times. Why instance 1's claim was missing in the owner's log is NOT established (not handed the note, or handed it more than 50 ms later): the debug lines will tell. One case still gives two handovers (lower active, higher's note first, lower's 20 to 30 ms later, first time): kept at 21 ms on purpose, documented.
+- **Part B plan only** (nothing built): on/off per MIDI device (Midronome), "Verdandi host" as a MIDI output to Live. The Ableton article could not be read from here and the mock-up image did not reach me: both are said in the plan.
+
 ## P2p (local until the push)
 Docs: `docs/phase-p2p.md`. After the owner's hand test of the P2o build 2704ecf (first touch, slow turns, switching by arming, none armed, "From Push" never claims, Monitor In claims, save and reopen, smooth handover: all passed).
 - **Ping-pong fixed** (two armed instances, fast encoder turns, both took the Push from each other more than ten times in 50 ms): reproduced first by a test (180 handovers), then `push_active.h` `claim()` changed: a higher-numbered instance cannot take the Push by controller messages while the active one still receives claims (150 ms) or in the 300 ms hold-off after a handover; touch notes still take over after the 20 ms confirm; a lower-numbered instance may win any time; everybody who claims during a confirm time is decided together (lowest wins, one handover, one log line). Tests: 24 fast-turn combinations and 400 random fast turns (at most one handover each), plus single handover with a touch note (20 to 26 ms).

@@ -1388,6 +1388,7 @@ int main(int argc, char **argv) {
         CHECK(ok1, "P2o: a note for the first instance: it stays the reader and the second one is held");
         CHECK(logHas("Push active instance: " + std::to_string(lo), 8000), "P2o: the log says the first instance is the active one");
         std::printf("P2o: first claim to the stand-in's flag change seen: about %.0f ms (includes this test's polling)\n", ms1);
+        pace(500); // (P2q: a higher instance cannot take the Push from one that claimed in the last 150 ms: the owner switches tracks more slowly)
         t0 = std::chrono::steady_clock::now();
         note(Q, 4); // now the second track is armed and touched
         bool ok2 = waitFlags(0, 1, 8000);
