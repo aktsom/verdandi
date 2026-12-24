@@ -14,7 +14,8 @@ package.loaded["core/keyboard"] = {keymap = {us = true}, selected_map = "us"}
 norns = {none = function() end, menu_midi_event = function() end}
 tab = require "tabutil"
 params = {lookup = {}}
-_menu = {rebuild_params = function() end, redraw = function() end, set_page = function() end}
+local timer = {started = false, start = function(self) self.started = true end, stop = function(self) self.started = false end}
+_menu = {rebuild_params = function() end, redraw = function() end, set_page = function() end, timer = timer}
 screen = setmetatable({}, {__index = function() return function() end end})
 local rows = {}          -- y -> {left = text, right = word}
 local cur_y = 0
@@ -36,6 +37,12 @@ local function install_switch()
   _norns.midi_set_off = function(dev, want) set_calls[#set_calls + 1] = {dev = dev, want = want}; return true end
 end
 install_switch()
+local file_off = {}  -- the shared file as the monitor reads it: label -> true when off (nil: as the device says)
+_norns.midi_port_off = function(label)   -- the file; where nothing was written it agrees with the device of the slot (the monitor made the device from the file)
+  if file_off[label] ~= nil then return file_off[label] end
+  for i = 1, 16 do local vp = midi.vports[i]; if vp.name == label and vp.device and off[vp.device.dev] ~= nil then return off[vp.device.dev] end end
+  return false
+end
 
 midi = dofile("lua/core/midi.lua")
 local function fresh() for i = 1, 16 do midi.vports[i].name = "none" end for k in pairs(midi.devices) do midi.devices[k] = nil end rows = {}; set_calls = {}; sent = {} end
@@ -68,67 +75,116 @@ eq(row_at(1).left, "6. none", "an empty slot")
 check(row_at(1).right == nil, "an empty slot has no word")
 m.pos = 2
 
--- E3 switches the device of the row: one switch for one turn of the knob (the ticks that follow in 0.35 s do not)
+-- E3 switches the device of the row: ONE row, one switch per turn of the knob (the ticks that follow in 0.35 s do not)
+-- a script is connected to the second Midronome port (slot 3) before anything is switched
+local script_got, script_m = {}, nil
+script_m = midi.connect(3)
+script_m.event = function(d) script_got[#script_got + 1] = d end
 m.enc(3, 1)
 eq(#set_calls, 1, "E3: one switch")
-eq(set_calls[1] and set_calls[1].dev, "d_mid1", "E3: the device of the row (the first port of the Midronome)")
+eq(set_calls[1] and set_calls[1].dev, "d_mid1", "E3: the device of the row (the first Midronome port)")
 eq(set_calls[1] and set_calls[1].want, true, "E3: on to off")
 eq(row_at(1).right, "off", "the word says off at once (before the device is back)")
 T = T + 0.05; m.enc(3, 1); T = T + 0.05; m.enc(3, 1)
 eq(#set_calls, 1, "E3: the rest of the same turn is not another switch")
--- the monitor does its part: all three ports leave and come back in the same slots, now off
-local script_got, script_m = {}, nil
--- a script connected to the second port of the Midronome (slot 3) before the switch
-script_m = midi.connect(3)
-script_m.event = function(d) script_got[#script_got + 1] = d end
-for id = 2, 4 do _norns.midi.remove(id) end
-eq(midi.vports[3].name, "Midronome 2", "the slot keeps its name while the device is away")
-check(midi.vports[3].device == nil, "and has no device meanwhile")
-check(row_at(1).right == "off", "the word asked for stays until the device is back")
-off["d_mid1b"], off["d_mid2b"], off["d_mid3b"] = true, true, true
+-- the monitor does its part: ONLY this port leaves and comes back, in the same slot, now off
+_norns.midi.remove(2)
+eq(midi.vports[2].name, "Midronome 1", "the slot keeps its name while the port is away")
+check(midi.vports[2].device == nil, "and has no device meanwhile")
+check(midi.vports[3].device ~= nil and midi.vports[3].device.dev == "d_mid2" and midi.vports[4].device.dev == "d_mid3", "the other two ports of the device were not touched")
+eq(row_at(1).right, "off", "the word asked for stays until the port is back")
+off["d_mid1b"] = true
 _norns.midi.add(2, "Midronome 1", "d_mid1b")
-_norns.midi.add(3, "Midronome 2", "d_mid2b")
-_norns.midi.add(4, "Midronome 3", "d_mid3b")
-eq(midi.vports[2].name .. "|" .. midi.vports[3].name .. "|" .. midi.vports[4].name, "Midronome 1|Midronome 2|Midronome 3", "the three rows are in the same slots")
-eq(midi.vports[3].device and midi.vports[3].device.dev, "d_mid2b", "the slot has the new device (no port open)")
-eq(row_at(1).right, "off", "the device says off")
+eq(midi.vports[2].device and midi.vports[2].device.dev, "d_mid1b", "the slot has the new device (no port open)")
+eq(row_at(1).right, "off", "this row says off")
 m.pos = 3
-eq(row_at(1).right, "off", "the other ports say off too")
--- the script that was connected: same vport, same table, still gets events and its sends reach the device
-eq(script_m.device and script_m.device.dev, "d_mid2b", "the script's vport has the device again")
+eq(row_at(1).right, "on", "the second Midronome row still says on: not what was switched")
+m.pos = 4
+eq(row_at(1).right, "on", "the third too")
+-- the script that is connected to row 3 did not notice anything
 _norns.midi.event(3, {0x90, 60, 100})
-eq(#script_got, 1, "an event of the device reaches the script after the switch")
+eq(#script_got, 1, "an event of the untouched port reaches the script")
+-- now the script's own port is switched: same vport, same table, events and sends still work
+m.pos = 3
+T = T + 1
+m.enc(3, 1)
+eq(set_calls[2] and set_calls[2].dev, "d_mid2", "E3 on the third row switches that port")
+_norns.midi.remove(3)
+off["d_mid2b"] = true
+_norns.midi.add(3, "Midronome 2", "d_mid2b")
+eq(script_m.device and script_m.device.dev, "d_mid2b", "the script's vport has the port again")
+_norns.midi.event(3, {0x90, 62, 100})
+eq(#script_got, 2, "an event reaches the script after its own port was switched")
 script_m:note_on(60, 100, 1)
-eq(sent[#sent] and sent[#sent].dev, "d_mid2b", "the script's send goes to the device (it does nothing there: no port is open)")
--- other rows and the OSC input did not change
+eq(sent[#sent] and sent[#sent].dev, "d_mid2b", "the script's send goes to the port (it does nothing there: no port is open)")
+m.pos = 2
+eq(row_at(1).right, "off", "row 1 is still off")
+-- the BeatStep and the OSC input did not change
 m.pos = 1
 eq(row_at(1).right, "on", "the BeatStep is still on")
--- E3 again, after a pause: the Midronome comes back on
+-- E3 again, after a pause: the first Midronome port comes back on
 m.pos = 2
 T = T + 1
 m.enc(3, -1)
-eq(#set_calls, 2, "a second turn after a pause switches again")
-eq(set_calls[2].want, false, "off to on")
+eq(#set_calls, 3, "a second turn after a pause switches again")
+eq(set_calls[3].dev, "d_mid1b", "the same row")
+eq(set_calls[3].want, false, "off to on")
 eq(row_at(1).right, "on", "the word says on at once")
--- a turn while the device is away (no device in the slot): nothing happens, no error
-for id = 2, 4 do _norns.midi.remove(id) end
+-- a turn while the port is away (no device in the slot): nothing happens, no error
+_norns.midi.remove(2)
 T = T + 1
 m.enc(3, 1)
-eq(#set_calls, 2, "no device in the slot: E3 does nothing")
-off["d_mid1c"], off["d_mid2c"], off["d_mid3c"] = false, false, false
+eq(#set_calls, 3, "no device in the slot: E3 does nothing")
+off["d_mid1c"] = false
 _norns.midi.add(2, "Midronome 1", "d_mid1c")
-_norns.midi.add(3, "Midronome 2", "d_mid2c")
-_norns.midi.add(4, "Midronome 3", "d_mid3c")
 eq(row_at(1).right, "on", "back on")
 -- K3 still chooses the device of the slot (select mode), E2 still moves
 m.key(3, 1)
 eq(m.mode, "select", "K3 opens the choice of the device of the slot")
 m.key(2, 1)
 eq(m.mode, "list", "K2 goes back")
--- E3 is not for anything in select mode
 local before = #set_calls
 m.key(3, 1); T = T + 1; m.enc(3, 1); m.key(2, 1)
 eq(#set_calls, before, "E3 in the choice of a device does not switch")
+
+-- A2 (P2s): the file says a port is off, the device of the slot has not been replaced yet (the scan takes up to 2 s): the word and the poll already follow the file
+do
+  local redraws = 0
+  _menu.redraw = function() redraws = redraws + 1; m.redraw() end
+  m.init(); m.key(3, 1)
+  m.pos = 1
+  redraws = 0
+  file_off["Arturia BeatStep Pro"] = true
+  timer.event()
+  eq(redraws, 1, "the file changed: the open list redraws within the poll, before the device is replaced")
+  eq(row_at(1).right, "off", "and the word says off")
+  file_off["Arturia BeatStep Pro"] = nil
+  timer.event()
+  eq(redraws, 2, "the file back: it redraws again")
+  eq(row_at(1).right, "on", "and says on")
+end
+
+-- A2: a port is switched in ANOTHER program (the file): the monitor takes the port out and puts it back, the open page redraws by itself within the poll, nobody touches it
+do
+  local redraws = 0
+  _menu.redraw = function() redraws = redraws + 1 end
+  m.init(); m.key(3, 1)          -- the page is opened again: the poll starts
+  m.pos = 3
+  check(timer.event ~= nil and timer.started, "the page starts its poll")
+  _menu.redraw = function() redraws = redraws + 1; m.redraw() end
+  redraws = 0
+  timer.event()
+  eq(redraws, 0, "nothing changed: no redraw")
+  _norns.midi.remove(4)
+  off["d_mid3b"] = true
+  _norns.midi.add(4, "Midronome 3", "d_mid3b")
+  timer.event()
+  eq(redraws, 1, "another program switched a port: the page redraws by itself")
+  m.pos = 4
+  eq(row_at(1).right, "off", "and now says off")
+  timer.event()
+  eq(redraws, 1 + 0, "nothing more changed: no more redraws")
+end
 
 -- a build that has no switch (Linux, macOS): no word, E3 does nothing, the page draws as before
 _norns.midi_is_off, _norns.midi_set_off = nil, nil

@@ -200,3 +200,9 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## M64: touch trail constants (no gate)
 - `ARC_TRAIL_TOUCH_STRETCH` 0.15 s, `ARC_TRAIL_TOUCH_CAP` 4000 ticks/s, `ARC_TRAIL_CATCHUP_TIME` 0.04 s (half-sine): my choices, in `arc_trail.h`, one place each. The mouse constants are untouched. Alternative for the speed: the mean over the stretch (calmer, but an easy flick would then often be too slow): not taken.
+
+## P2s: one switch per MIDI row
+- **D-P2S-1** Port identity = the exact raw WinMM port name (the input's name, else the output's), compared without case, blanks, `_`, `-`. Two ports with exactly the same name cannot be told apart (numbers can swap after a replug), so they share one switch; that is the safest rule, because a switch never lands on the wrong device after a swap.
+- **D-P2S-2** File format: `ports=1` marks per-port `off=` lines. A file without it is a P2r file: its `off=` lines are device-wide and are kept as `off_device=` lines when written back; `off*=` is unchanged. Switching one port on removes the line that kept it off and writes exact lines for the other connected ports that line caught (a port not connected at that moment is not remembered).
+- **D-P2S-3** Resync is per port (a sink callback `remove_port`; without it the whole device is taken out and added again). The device-level "all off" is only used for the `(OFF)` label of the whole-device DEVICE choice.
+- **D-P2S-4** A2: the list word follows the file (`_norns.midi_port_off`) when it differs from the device of the slot; MIDI MAP gets a one-second timer on `_menu.timer` (Windows only, only where `_norns.midi_port_off` exists).

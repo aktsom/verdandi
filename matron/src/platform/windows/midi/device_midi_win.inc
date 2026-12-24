@@ -97,8 +97,8 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
         }
         base->name = with_port;
     }
-    if (f.off && !f.extra) {
-        // P2r: a device that is switched off is still registered in its slot (scripts keep their vport) but nothing of it is opened: no input, a send does nothing
+    if (!f.extra && port_index < 32 && f.port_off[port_index]) {
+        // P2r/P2s: a port that is switched off is still registered in its slot (scripts keep their vport) but nothing of it is opened: no input, a send does nothing
         if (f.in_idx[port_index] < 0 && f.out_idx[port_index] < 0) {
             return -1;
         }
@@ -229,13 +229,13 @@ int dev_midi_win_is_off(void *self) {
     return midi->win_off ? 1 : 0;
 }
 
-// P2r (Lua: _norns.midi_set_off): switch the device on or off (the file, then one scan: the device leaves and comes back in the same slot). 1 done, 0 not a device, -1 not written
+// P2r/P2s (Lua: _norns.midi_set_off): switch THIS PORT (this row of the page) on or off (the file, then one scan: the port leaves and comes back in the same slot, no other port is touched). 1 done, 0 not a port, -1 not written
 int dev_midi_win_set_off(void *self, int off) {
     struct dev_common *base = (struct dev_common *)self;
     if (base == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
         return 0;
     }
-    return vmidi_monitor_set_off(base->path, off);
+    return vmidi_monitor_set_off(base->path, (int)((struct dev_midi *)self)->port_index, off);
 }
 
 ssize_t dev_midi_send(void *self, uint8_t *data, size_t n) {

@@ -26,6 +26,9 @@ extern bool dev_list_has_monome(struct dev_monome *md);
 extern int dev_list_midi_sweep(void);
 // how many ports of this node are in the list
 extern int dev_list_midi_ports_listed(const char *node);
+#ifdef NORNS_WINDOWS
+extern void dev_list_midi_remove_port(const char *node, unsigned int port_index); // P2s: one port of a MIDI device leaves the list
+#endif
 #ifndef NORNS_WINDOWS
 // M45 (docs/port/phase-m45.md): the real grid that takes part in the copy of the LEDs at a switch between it and the virtual grid. core/grid.lua tells it (_norns.grid_peer): the grid that is in slot 1 now,
 // or, while the virtual grid is on, the one it pushed out of slot 1; none when slot 1 has no real grid (then nothing is copied either way, a real grid in another slot is never written to)

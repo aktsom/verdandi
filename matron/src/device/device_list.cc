@@ -623,6 +623,22 @@ static void real_gone_quiet(struct dev_node *dn) {
 }
 #endif
 
+#ifdef NORNS_WINDOWS
+// P2s: ONE port of a MIDI device leaves the list (a port that was switched off or on): the other ports of the device are not touched. Lua is told as for any removed device
+void dev_list_midi_remove_port(const char *node, unsigned int port_index) {
+    pthread_mutex_lock(&lock);
+    for (struct dev_node *dn = dq.head; dn != NULL; dn = dn->next) {
+        if (dn->d != NULL && dn->d->base.type == DEV_TYPE_MIDI && dn->d->base.path != NULL && node != NULL && strcmp(dn->d->base.path, node) == 0 && dn->d->midi.port_index == port_index) {
+            union event_data *ev = event_data_new(EVENT_MIDI_REMOVE);
+            ev->midi_remove.id = dn->d->base.id;
+            dev_list_remove_node(dn, ev);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+#endif
+
 void dev_list_remove(device_t type, const char *node) {
 #if defined(NORNS_LINUX_DESKTOP) && !defined(NORNS_WINDOWS)
     if (type == DEV_TYPE_MIDI && is_alsa_midi_path(node)) {

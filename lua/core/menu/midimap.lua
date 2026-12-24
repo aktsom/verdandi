@@ -413,8 +413,34 @@ function m.changed()
   if _menu.page == "MIDIMAP" and norns.menu.status() then _menu.redraw() end
 end
 
+-- P2s (Windows): a MIDI port that is switched on or off in another program or instance (the shared file) changes the (OFF) mark of a choice of the DEVICE row. A timer of one second looks at the marks and draws the page
+-- again when one changed, so that an open page is right without being touched. Only where the layer can say it (_norns.midi_port_off); a page of the Mac or Linux has no timer
+local off_sig
+local function off_signature()
+  local parts = {}
+  for _, c in ipairs(m.device_choices(false)) do parts[#parts + 1] = tostring(c.label) end
+  return table.concat(parts, "|")
+end
+function m.off_poll_tick()
+  if _norns == nil or _norns.midi_port_off == nil then return end
+  local sig = off_signature()
+  if sig ~= off_sig then
+    off_sig = sig
+    if _menu ~= nil and _menu.page == "MIDIMAP" and norns.menu.status() and _menu.redraw then _menu.redraw() end
+  end
+end
+local function off_poll_start()
+  if _norns == nil or _norns.midi_port_off == nil or _menu == nil or _menu.timer == nil then return end
+  off_sig = off_signature()
+  _menu.timer.time = 1
+  _menu.timer.count = -1
+  _menu.timer.event = m.off_poll_tick
+  _menu.timer:start()
+end
+
 m.init = function()
   mm.load()
+  pcall(off_poll_start)
   mm.on_change = m.changed
   m.mode, m.confirm, m.msg, m.browse, m.ctl, m.wait = "controls", nil, nil, nil, nil, nil
   m.cpos, m.ctop = 1, 1
@@ -422,6 +448,7 @@ m.init = function()
 end
 
 m.deinit = function()
+  if _norns ~= nil and _norns.midi_port_off ~= nil and _menu ~= nil and _menu.timer ~= nil and _menu.timer.stop then _menu.timer:stop() end
   m.wait = nil
   mm.leave()
   mm.on_change = nil

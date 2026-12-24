@@ -36,7 +36,8 @@ static std::map<std::string, std::string> PORTSIG;     // key -> the ports that 
 static std::string DEVCONF_PATH;                         // P2r: midi_devices.conf ("" = none: nothing is off)
 static vmidi::devconf::Store DEVCONF;
 static long long DEVCONF_STAMP = -1;
-static std::map<std::string, std::vector<std::string>> IDS; // key -> the names the system gave (for a "contains" line)
+static std::map<std::string, std::vector<vmidi::devconf::Seen>> PSEEN; // key -> one entry per port (index = port - 1): the names the system gave it (P2s)
+static std::vector<std::string> KNOWNLABELS;             // P2s: normalised labels and names of every device and port of the last scan (a label that is not here is a port that is not connected)
 static std::vector<std::string> OFFLABELS;               // normalised labels of the ports (and names) of the devices that are off
 static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
 
@@ -90,6 +91,16 @@ static std::string norm(const std::string &s) {
 }
 
 static std::string port_label(const vmidi::Device &d, int k) { return d.nports > 1 ? d.name + " " + std::to_string(k + 1) : d.name; }
+
+// P2s: one port as the file's rules see it: the exact name Windows gives it (the input's, else the output's), the device's base name, the raw names of this port
+static vmidi::devconf::Seen seen_of(const vmidi::Device &d, int k, const std::vector<std::string> &vi, const std::vector<std::string> &vo) {
+    vmidi::devconf::Seen s;
+    s.base = d.base;
+    if (d.in_idx[k] >= 0) s.ids.push_back(vi[d.in_idx[k]]);
+    if (d.out_idx[k] >= 0) s.ids.push_back(vo[d.out_idx[k]]);
+    s.name = !s.ids.empty() ? s.ids[0] : d.name;
+    return s;
+}
 
 void vmidi_monitor_set_allow(const char *names) {
     pthread_mutex_lock(&LK);
@@ -146,7 +157,7 @@ int vmidi_monitor_scan(void) {
         if (changed && log_it) fprintf(stderr, "midi: the system's input ports (WinMM index, name as Windows gives it): %s\n", logline.empty() ? "none" : logline.c_str());
     }
     {   // P2r: the file (when it changed) and which ports belong to a device that is off, before the allow list or anything else leaves devices out
-        std::vector<std::string> offl;
+        std::vector<std::string> offl, known;
         pthread_mutex_lock(&LK);
         devconf_refresh();
         vmidi::devconf::Store st = DEVCONF;
@@ -154,19 +165,28 @@ int vmidi_monitor_scan(void) {
         pthread_mutex_unlock(&LK);
         if (have) {
             for (auto &d : all) {
-                std::vector<std::string> ids;
+                known.push_back(norm(d.name));
+                known.push_back(norm(d.base));
+                for (int k = 0; k < d.nports; k++) known.push_back(norm(port_label(d, k)));
+                int on_ports = 0, off_ports = 0;
                 for (int k = 0; k < d.nports; k++) {
-                    if (d.in_idx[k] >= 0) ids.push_back(vi[d.in_idx[k]]);
-                    if (d.out_idx[k] >= 0) ids.push_back(vo[d.out_idx[k]]);
+                    if (d.in_idx[k] < 0 && d.out_idx[k] < 0) continue;
+                    if (vmidi::devconf::is_off(st, seen_of(d, k, vi, vo))) {
+                        offl.push_back(norm(port_label(d, k)));
+                        off_ports++;
+                    } else {
+                        on_ports++;
+                    }
                 }
-                if (!vmidi::devconf::is_off(st, d.base, ids)) continue;
-                offl.push_back(norm(d.name));
-                offl.push_back(norm(d.base));
-                for (int k = 0; k < d.nports; k++) offl.push_back(norm(port_label(d, k)));
+                if (off_ports > 0 && on_ports == 0) {   // the device as a whole (the DEVICE row's "all ports" entry) is off only when every port is
+                    offl.push_back(norm(d.name));
+                    offl.push_back(norm(d.base));
+                }
             }
         }
         pthread_mutex_lock(&LK);
         OFFLABELS = offl;
+        KNOWNLABELS = known;
         pthread_mutex_unlock(&LK);
     }
     pthread_mutex_lock(&LK);
@@ -199,18 +219,33 @@ int vmidi_monitor_scan(void) {
             }
             continue;
         }
-        {   // P2r: a device that is off stays in the list (its slot) but nothing of it is opened
+        {   // P2s: a port that is off stays in the list (its slot) but nothing of it is opened. Each port has its own switch
             pthread_mutex_lock(&LK);
             bool have = !DEVCONF_PATH.empty();
-            d.off = have && vmidi::devconf::is_off(DEVCONF, d.base, names);
-            if (have) IDS[d.key] = names;
+            int offn = 0, usedn = 0;
+            std::vector<vmidi::devconf::Seen> ps(d.nports);
+            for (int k = 0; k < d.nports; k++) {
+                d.port_off[k] = false;
+                if (d.in_idx[k] < 0 && d.out_idx[k] < 0) continue;
+                ps[k] = seen_of(d, k, vi, vo);
+                usedn++;
+                if (have && vmidi::devconf::is_off(DEVCONF, ps[k])) {
+                    d.port_off[k] = true;
+                    offn++;
+                }
+            }
+            d.off = usedn > 0 && offn == usedn;
+            if (have) PSEEN[d.key] = ps;
             pthread_mutex_unlock(&LK);
-            if (d.off && !OFF_TOLD[d.key]) {
-                OFF_TOLD[d.key] = true;
-                fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, no port is opened\n", d.name.c_str());
-            } else if (!d.off && OFF_TOLD[d.key]) {
-                OFF_TOLD[d.key] = false;
-                fprintf(stderr, "midi: %s is switched on\n", d.name.c_str());
+            for (int k = 0; k < d.nports; k++) {
+                std::string tk = d.key + "|" + std::to_string(k);
+                if (d.port_off[k] && !OFF_TOLD[tk]) {
+                    OFF_TOLD[tk] = true;
+                    fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing of it is opened\n", port_label(d, k).c_str());
+                } else if (!d.port_off[k] && OFF_TOLD[tk]) {
+                    OFF_TOLD[tk] = false;
+                    fprintf(stderr, "midi: %s is switched on\n", port_label(d, k).c_str());
+                }
             }
         }
         if (vmidi::looks_virtual(d.name)) virt.push_back(d.name);
@@ -227,20 +262,34 @@ int vmidi_monitor_scan(void) {
     RAWNAMES = raw;
     VIRT = virt;
     std::vector<std::string> resync;
+    std::vector<std::pair<std::string, int>> port_resync;
     {   // P2k: the ports that are opened for a device changed (the list of names was changed): the device is taken out of norns' list and added again with the new ports.
-        // P2r: the same when a device was switched on or off: it leaves and comes back in the same slot, with its ports opened or closed. The standalone watches only the off state (nothing else changes for it)
+        // P2s: a port that was switched on or off leaves norns' list alone and comes back in the same slot with its port opened or closed (the other ports of the device are not touched).
+        // The standalone watches only the off state of each port (nothing else changes for it)
         for (auto &d : scan) {
             std::string sig;
             if (track) {
                 for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';
             }
-            sig += d.off ? 'o' : '-';
+            std::string offsig;
+            for (int k = 0; k < d.nports; k++) offsig += d.port_off[k] ? 'o' : '-';
             auto f = PORTSIG.find(d.key);
-            if (f != PORTSIG.end() && f->second != sig && std::find(LISTED.begin(), LISTED.end(), d.key) != LISTED.end()) {
-                LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
-                resync.push_back(d.key);
+            bool listed = std::find(LISTED.begin(), LISTED.end(), d.key) != LISTED.end();
+            if (f != PORTSIG.end() && listed) {
+                const std::string &was = f->second;           // ports signature + "|" + off signature
+                size_t bar = was.find('|');
+                std::string was_ports = bar == std::string::npos ? was : was.substr(0, bar);
+                std::string was_off = bar == std::string::npos ? "" : was.substr(bar + 1);
+                if (was_ports != sig) {
+                    LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
+                    resync.push_back(d.key);
+                } else if (was_off != offsig) {
+                    for (int k = 0; k < d.nports && k < (int)was_off.size(); k++)
+                        if (was_off[k] != offsig[k]) port_resync.push_back({d.key, k});
+                    for (int k = (int)was_off.size(); k < d.nports; k++) port_resync.push_back({d.key, k});
+                }
             }
-            PORTSIG[d.key] = sig;
+            PORTSIG[d.key] = sig + "|" + offsig;
         }
     }
     for (auto &kv : EXTRA) {
@@ -267,6 +316,18 @@ int vmidi_monitor_scan(void) {
         }
     }
     pthread_mutex_unlock(&LK);
+    for (auto &pr : port_resync) {   // P2s: one port of a device that stays listed: out of the list and back in the same slot, by the add below (it adds what is missing)
+        fprintf(stderr, "midi: %s port %d: switched, taken out and added again\n", pr.first.c_str(), pr.second + 1);
+        if (SINK.remove_port) {
+            SINK.remove_port(pr.first.c_str(), pr.second);
+            if (SINK.add) { std::string nm; for (auto &d : scan) if (d.key == pr.first) nm = d.name; SINK.add(pr.first.c_str(), nm.c_str()); }
+        } else {
+            LAST_TRY.erase(pr.first);
+            if (SINK.remove) SINK.remove(pr.first.c_str());
+            if (SINK.add) { std::string nm; for (auto &d : scan) if (d.key == pr.first) nm = d.name; SINK.add(pr.first.c_str(), nm.c_str()); }
+        }
+        changes++;
+    }
     for (auto &k : resync) {
         fprintf(stderr, "midi: %s: the ports that are opened changed: taken out and added again\n", k.c_str());
         LAST_TRY.erase(k);
@@ -313,6 +374,7 @@ int vmidi_monitor_find(const char *key, vmidi_found *out) {
             snprintf(out->name, sizeof out->name, "%s", d.name.c_str());
             snprintf(out->base, sizeof out->base, "%s", d.base.c_str());
             out->off = d.off ? 1 : 0;
+            for (int i = 0; i < 32; i++) out->port_off[i] = d.port_off[i] ? 1 : 0;
             out->nports = d.nports;
             for (int i = 0; i < 32; i++) { out->in_idx[i] = d.in_idx[i]; out->out_idx[i] = d.out_idx[i]; }
             ok = 1;
@@ -342,32 +404,35 @@ int vmidi_monitor_port_off(const char *label) {
     pthread_mutex_lock(&LK);
     devconf_refresh();
     if (std::find(OFFLABELS.begin(), OFFLABELS.end(), n) != OFFLABELS.end()) r = 1;
-    if (!r && !DEVCONF_PATH.empty()) {   // a device that is not connected: by the saved name ("Name" or "Name 2" for port 2)
-        std::vector<std::string> ids{label};
-        if (vmidi::devconf::is_off(DEVCONF, label, ids)) r = 1;
-        else {
-            size_t sp = std::string(label).find_last_of(' ');
-            if (sp != std::string::npos && sp + 1 < strlen(label)) {
-                bool digits = true;
-                for (const char *c = label + sp + 1; *c; c++) digits = digits && isdigit((unsigned char)*c);
-                if (digits) r = vmidi::devconf::is_off(DEVCONF, std::string(label).substr(0, sp), ids) ? 1 : 0;
-            }
-        }
+    if (!r && !DEVCONF_PATH.empty() && std::find(KNOWNLABELS.begin(), KNOWNLABELS.end(), n) == KNOWNLABELS.end()) {   // a port that is not connected: by the saved name (the exact name Windows gave it is what the file holds, so only an exact name, or a whole-device or "contains" line, can match a label)
+        vmidi::devconf::Seen s;
+        s.name = label;
+        s.base = label;
+        s.ids.push_back(label);
+        size_t sp = std::string(label).find_last_of(' ');
+        bool digits = sp != std::string::npos && sp + 1 < strlen(label);
+        if (digits) for (const char *c = label + sp + 1; *c; c++) digits = digits && isdigit((unsigned char)*c);
+        if (digits) s.base = std::string(label).substr(0, sp);
+        if (vmidi::devconf::is_off(DEVCONF, s)) r = 1;
     }
     pthread_mutex_unlock(&LK);
     return r;
 }
 
-int vmidi_monitor_set_off(const char *key, int off) {
+int vmidi_monitor_set_off(const char *key, int port_index, int off) {
     std::vector<vmidi::devconf::Seen> seen;
     vmidi::devconf::Seen me;
     bool found = false;
     pthread_mutex_lock(&LK);
     if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); return 0; }
     for (auto &d : SCAN) {
-        vmidi::devconf::Seen s{d.base, IDS[d.key]};
-        seen.push_back(s);
-        if (d.key == key) { me = s; found = true; }
+        auto ps = PSEEN.find(d.key);
+        if (ps == PSEEN.end()) continue;
+        for (int k = 0; k < d.nports && k < (int)ps->second.size(); k++) {
+            if (d.in_idx[k] < 0 && d.out_idx[k] < 0) continue;
+            seen.push_back(ps->second[k]);
+            if (d.key == key && k == port_index) { me = ps->second[k]; found = true; }
+        }
     }
     if (!found) { pthread_mutex_unlock(&LK); return 0; }
     vmidi::devconf::Store st;
@@ -383,7 +448,7 @@ int vmidi_monitor_set_off(const char *key, int off) {
         fprintf(stderr, "midi: could not write %s: the switch is not kept\n", DEVCONF_PATH.c_str());
         return -1;
     }
-    fprintf(stderr, "midi: %s switched %s by the page\n", me.base.c_str(), off ? "off" : "on");
+    fprintf(stderr, "midi: port '%s' switched %s by the page\n", me.name.c_str(), off ? "off" : "on");
     vmidi_monitor_poke_now();
     return 1;
 }

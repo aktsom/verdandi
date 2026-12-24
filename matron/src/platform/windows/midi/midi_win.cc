@@ -86,6 +86,7 @@ extern "C" void vmidi_win_port_closed(void *port) {
 static void sink_add(const char *key, const char *name) { dev_list_add(DEV_TYPE_MIDI, key, strdup(name), NULL); }
 static void sink_remove(const char *key) { dev_list_remove(DEV_TYPE_MIDI, key); }
 static int sink_listed(const char *key) { return dev_list_midi_ports_listed(key); }
+static void sink_remove_port(const char *key, int port_index) { dev_list_midi_remove_port(key, (unsigned int)port_index); } // P2s
 
 static bool STARTED;
 static pthread_t LOGTH;
@@ -156,7 +157,7 @@ extern "C" int vmidi_win_host_ports(char *buf, size_t n) { return vmidi_monitor_
 void vmidi_win_monitor_init(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
-        static vmidi_sink csink = {sink_add, sink_remove, sink_listed};
+        static vmidi_sink csink = {sink_add, sink_remove, sink_listed, sink_remove_port};
         std::string cig;
         if (const char *cenv = getenv("VERDANDI_MIDI_IGNORE")) cig = cenv; // (a test hook of the CI; the devices that are off come from midi_devices.conf, P2r)
         vmidi_monitor_init(&vmidi_winmm_backend, &csink, cig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : cig.c_str());
@@ -176,7 +177,7 @@ void vmidi_win_monitor_init(void) {
     }
     std::string op = conf_value("osc_in_port", &found);
     if (found && !op.empty()) OSC_PORT = atoi(op.c_str());
-    static vmidi_sink sink = {sink_add, sink_remove, sink_listed};
+    static vmidi_sink sink = {sink_add, sink_remove, sink_listed, sink_remove_port};
     vmidi_monitor_init(&vmidi_winmm_backend, &sink, ig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : ig.c_str());
     devices_conf_init();
     if (OSC_PORT > 0 && OSC_PORT < 65536) {

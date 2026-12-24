@@ -264,6 +264,11 @@ local function onoff_word(i)
   local dev = vp and vp.device
   local actual = nil
   if dev and dev.dev ~= nil then actual = _norns.midi_is_off(dev.dev) end -- (true, false or nil: not `and ... or`, which would turn false into nil)
+  -- P2s: what the shared file says wins when it is not the same (another program switched this port: the device of the slot is replaced only at the next scan, up to 2 s later)
+  if actual ~= nil and _norns.midi_port_off ~= nil and vp.name then
+    local f = _norns.midi_port_off(vp.name)
+    if f ~= nil then actual = (f == true or f == 1) end
+  end
   local p = pending[i]
   if p then
     if actual == p.off or onoff_now() - p.at > PENDING_SECONDS then pending[i] = nil

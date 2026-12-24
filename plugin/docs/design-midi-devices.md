@@ -7,7 +7,7 @@ What I read to write this: `matron/src/platform/windows/midi/midi_core.h` (group
 
 ---
 
-## B1. On/off per MIDI device (the Midronome problem): BUILT in P2r
+## B1. On/off per MIDI device (the Midronome problem): BUILT in P2r; P2s: the owner chose ONE SWITCH PER ROW (per port), not one row per physical device as in the mock-up. Each port of a Midronome or a Push is its own switch (`phase-p2s.md`)
 
 The sections below are the plan as agreed; where the build differs, `phase-p2r.md` says so (rows stay per port, switch per device; E3 once per turn; migrated entries are `off*=` lines; `(OFF)` in upper case).
 

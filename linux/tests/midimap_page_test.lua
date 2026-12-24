@@ -213,6 +213,29 @@ do
     local solo = labs_now()
     check(solo:find("MIO (ALL PORTS) (OFF)", 1, true) or solo:find("MIO (OFF)", 1, true), "P2r: the standalone's row says it too: " .. solo)
     S.in_plugin = function() return true end
+    -- P2s (A2): another program switches a port: the open page draws itself again from its own timer, nobody touches it
+    do
+      local tm = {started = false, stopped = 0, start = function(self) self.started = true end, stop = function(self) self.stopped = self.stopped + 1; self.started = false end}
+      _menu.timer = tm
+      local portoff = {}
+      _norns.midi_port_off = function(n) return portoff[n] == true end
+      page.init()
+      check(tm.started and tm.event ~= nil and tm.time == 1, "P2s: the page starts a timer of one second")
+      local r0 = redraws
+      tm.event()
+      eq(redraws, r0, "P2s: nothing changed: no redraw")
+      portoff["Minilab"] = true
+      tm.event()
+      eq(redraws, r0 + 1, "P2s: a port switched off elsewhere: the page redraws by itself")
+      tm.event()
+      eq(redraws, r0 + 1, "P2s: and only once")
+      portoff["Minilab"] = nil
+      tm.event()
+      eq(redraws, r0 + 2, "P2s: switched on again: it redraws again")
+      page.deinit()
+      eq(tm.stopped, 1, "P2s: leaving the page stops the timer")
+      _menu.timer = nil
+    end
     _norns.midi_port_off = nil
   end
   S.set_global("dev", "Ableton Push 2 2")

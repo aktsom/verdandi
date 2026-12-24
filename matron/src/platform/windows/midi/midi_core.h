@@ -93,13 +93,15 @@ static inline std::string key_of(const std::string &base, int instance) {
 }
 
 static const int MAX_PORTS = 32;
+#define MAX_PORTS_FOR_OFF 32
 
 struct Device {
     std::string key;  // the path
     std::string name; // the name in the list: "Name", "Name 2" for the second device of that name
     std::string base; // P2r: the name without the wrapper and without a number (what "off" is stored under)
     int nports = 0;
-    bool off = false; // P2r: switched off (SYSTEM > DEVICES > MIDI): listed in its slot, no port opened
+    bool off = false; // P2r: every port of it is switched off
+    bool port_off[MAX_PORTS_FOR_OFF] = {}; // P2s: this port is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing opened
     int in_idx[MAX_PORTS];  // the WinMM input index of port k+1, -1 = none
     int out_idx[MAX_PORTS]; // the WinMM output index, -1 = none
     Device() {

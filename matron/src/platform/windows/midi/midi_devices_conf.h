@@ -4,10 +4,13 @@
 // the file (%USERPROFILE%\Verdandi\midi_devices.conf, one for the user: the standalone and every plug-in instance read the same one):
 //   # comment
 //   migrated=midi_ignore        the entries of audio.conf's midi_ignore= were taken over once; after that midi_ignore is not read any more
-//   off=Midronome               this device is off: the name WITHOUT the MIDIINn ( ) wrapper and without a number ("Name 2" for the second device of that name is the same off as "Name")
-//   off*=UC MIDI                taken over from midi_ignore: off for every device whose name CONTAINS this (the rule midi_ignore had). Replaced by exact off= lines of the devices as soon as one of
-//                               the devices it matches is switched on or off in the page
-// names are compared without case, blanks, "_" and "-" (midi_ignore::normalize). unknown lines are kept out of the way (ignored) and not written back.
+//   ports=1                     (P2s) every off= line below is ONE PORT, named as Windows names it. A file without this line is a P2r file: its off= lines name a whole device
+//   off=MIDIIN2 (Midronome)     this port is off: the exact port name Windows gives (the input's name; the output's when the port has no input). Compared without case, blanks, "_" and "-".
+//                               Two ports with the same name (identical devices) cannot be told apart and share the switch
+//   off_device=Midronome        (a P2r file's off= lines, kept as they are) every port of the device of this name (without wrapper and number) is off, until one of its ports is switched
+//   off*=UC MIDI                taken over from midi_ignore: off for every port whose name, or whose device's name, CONTAINS this (the rule midi_ignore had)
+// When a port is switched ON that one of the last two kinds of line keeps off, that line goes and exact off= lines are written for the other ports it kept off.
+// unknown lines are ignored and not written back.
 #pragma once
 
 #include <stdio.h>
@@ -39,12 +42,15 @@ namespace devconf {
 
 struct Store {
     bool migrated = false;
-    std::vector<std::string> off;      // exact (the name as it was written)
-    std::vector<std::string> off_like; // contains
+    std::vector<std::string> off;        // exact port names
+    std::vector<std::string> off_device; // a whole device (the base name), from a P2r file
+    std::vector<std::string> off_like;   // contains
 };
 
 static inline Store parse(const std::string &text) {
     Store s;
+    bool ports_marker = false;
+    std::vector<std::string> offs;
     size_t pos = 0;
     while (pos <= text.size()) {
         size_t e = text.find('\n', pos);
@@ -56,16 +62,23 @@ static inline Store parse(const std::string &text) {
         if (eq == std::string::npos) continue;
         std::string k = midi_ignore::trim(line.substr(0, eq)), v = midi_ignore::trim(line.substr(eq + 1));
         if (k == "migrated") s.migrated = true;
-        else if (k == "off" && !v.empty()) s.off.push_back(v);
+        else if (k == "ports") ports_marker = true;
+        else if (k == "off" && !v.empty()) offs.push_back(v);
+        else if (k == "off_device" && !v.empty()) s.off_device.push_back(v);
         else if (k == "off*" && !v.empty()) s.off_like.push_back(v);
     }
+    // a file of P2r has no ports= line: its off= lines name a whole device
+    if (ports_marker) s.off = offs;
+    else for (const auto &v : offs) s.off_device.push_back(v);
     return s;
 }
 
 static inline std::string serialize(const Store &s) {
-    std::string t = "# Verdandi: MIDI devices that are switched off (SYSTEM > DEVICES > MIDI, E3). Written by the page; one file for the standalone and every plug-in instance.\n";
+    std::string t = "# Verdandi: MIDI ports that are switched off (SYSTEM > DEVICES > MIDI, E3). Written by the page; one file for the standalone and every plug-in instance.\n";
     if (s.migrated) t += "migrated=midi_ignore\n";
+    t += "ports=1\n";
     for (const auto &n : s.off) t += "off=" + n + "\n";
+    for (const auto &n : s.off_device) t += "off_device=" + n + "\n";
     for (const auto &n : s.off_like) t += "off*=" + n + "\n";
     return t;
 }
@@ -132,16 +145,25 @@ static inline bool load(const std::string &path, Store *s) {
 
 static inline bool save(const std::string &path, const Store &s) { return write_atomic(path, serialize(s)); }
 
-// the name of the device without a number: "Name 2" is "Name" when it is a second device of that name. `base` is what midi_core.h's group() already took the wrapper off and has no number
-static inline bool exact(const std::string &line, const std::string &base) { return midi_ignore::normalize(line) == midi_ignore::normalize(base); }
+static inline bool exact(const std::string &line, const std::string &name) { return midi_ignore::normalize(line) == midi_ignore::normalize(name); }
 
-// is this device off? `base` the name of the device without wrapper and number; `ids` the names the system gave (a "contains" line is tried against them as midi_ignore did)
-static inline bool is_off(const Store &s, const std::string &base, const std::vector<std::string> &ids) {
+// one port as the monitor sees it. `name`: the exact name Windows gives the port (its input's, else its output's); `base`: the device's name without wrapper and number; `ids`: the names Windows gave this port
+// (input and output) and the device's name, for a "contains" line
+struct Seen {
+    std::string name;
+    std::string base;
+    std::vector<std::string> ids;
+};
+
+static inline bool is_off(const Store &s, const Seen &p) {
     for (const auto &l : s.off)
-        if (exact(l, base)) return true;
+        if (exact(l, p.name)) return true;
+    for (const auto &l : s.off_device)
+        if (exact(l, p.base)) return true;
     if (!s.off_like.empty()) {
-        std::vector<std::string> all = ids;
-        all.push_back(base);
+        std::vector<std::string> all = p.ids;
+        all.push_back(p.base);
+        all.push_back(p.name);
         if (midi_ignore::matches(s.off_like, all)) return true;
     }
     return false;
@@ -196,38 +218,42 @@ static inline int startup(const std::string &dir, const char *fallback_ignore, s
     return migrate(path, found ? ig.c_str() : "") ? 1 : -1;
 }
 
-// switch one device on or off in the store. `devices` are the devices of the last scan as {base, ids}: a "contains" line that goes (device switched on) is replaced by exact off= lines of the OTHER devices it matched.
-struct Seen {
-    std::string base;
-    std::vector<std::string> ids;
-};
-static inline void set_off(Store *s, const Seen &dev, bool off, const std::vector<Seen> &devices) {
+// switch ONE PORT on or off in the store. `ports` are all the ports of the last scan: a line that goes (a whole-device line or a "contains" line that kept this port off) is replaced by exact off= lines of the
+// OTHER ports it kept off, so that nothing else turns on. A port with the same name as this one is this port (identical devices share the switch).
+static inline void set_off(Store *s, const Seen &port, bool off, const std::vector<Seen> &ports) {
     if (off) {
-        if (!is_off(*s, dev.base, dev.ids)) s->off.push_back(dev.base);
+        if (!is_off(*s, port)) s->off.push_back(port.name);
         return;
     }
-    // on: every line that makes this device off goes
-    s->off.erase(std::remove_if(s->off.begin(), s->off.end(), [&](const std::string &l) { return exact(l, dev.base); }), s->off.end());
-    std::vector<std::string> keep;
-    std::vector<std::string> gone;
-    for (const auto &l : s->off_like) {
-        std::vector<std::string> all = dev.ids;
-        all.push_back(dev.base);
-        if (midi_ignore::matches(std::vector<std::string>{l}, all)) gone.push_back(l);
-        else keep.push_back(l);
+    s->off.erase(std::remove_if(s->off.begin(), s->off.end(), [&](const std::string &l) { return exact(l, port.name); }), s->off.end());
+    std::vector<std::string> gone_dev, gone_like;
+    {
+        std::vector<std::string> keep;
+        for (const auto &l : s->off_device) (exact(l, port.base) ? gone_dev : keep).push_back(l);
+        s->off_device = keep;
     }
-    s->off_like = keep;
-    for (const auto &l : gone) {
-        for (const auto &o : devices) {
-            if (exact(o.base, dev.base)) continue;
+    {
+        std::vector<std::string> keep;
+        std::vector<std::string> all = port.ids;
+        all.push_back(port.base);
+        all.push_back(port.name);
+        for (const auto &l : s->off_like) (midi_ignore::matches(std::vector<std::string>{l}, all) ? gone_like : keep).push_back(l);
+        s->off_like = keep;
+    }
+    for (const auto &o : ports) {
+        if (exact(o.name, port.name)) continue;
+        bool caught = false;
+        for (const auto &l : gone_dev) caught = caught || exact(l, o.base);
+        if (!caught) {
             std::vector<std::string> all = o.ids;
             all.push_back(o.base);
-            if (midi_ignore::matches(std::vector<std::string>{l}, all)) {
-                bool have = false;
-                for (const auto &x : s->off) have = have || exact(x, o.base);
-                if (!have) s->off.push_back(o.base);
-            }
+            all.push_back(o.name);
+            for (const auto &l : gone_like) caught = caught || midi_ignore::matches(std::vector<std::string>{l}, all);
         }
+        if (!caught) continue;
+        bool have = false;
+        for (const auto &x : s->off) have = have || exact(x, o.name);
+        if (!have) s->off.push_back(o.name);
     }
 }
 
