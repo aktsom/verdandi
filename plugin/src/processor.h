@@ -66,6 +66,14 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
     std::chrono::steady_clock::time_point winStart_;
     bool speedWarned_ = false;
+#ifdef COMPANION_MIDI_SPIKE
+    // P2s spike (separate build only, and only when the user environment variable VERDANDI_MIDI_SPIKE=1 is set): test MIDI out of the plug-in, to see what Live does with it
+    bool spike_ = false, spikeNoListLogged_ = false;
+    int64_t spikeClock_ = 0, spikeNext_ = 0, spikeOff_[2] = {-1, -1};
+    int spikeSecond_ = 0;
+    uint8_t spikeNotes_[2] = {60, 64};
+    void spikeProcess(Steinberg::Vst::ProcessData &data);
+#endif
 
     // the companion (P1), audio thread state (fixed size)
     uint32_t seenEpoch_ = 0;

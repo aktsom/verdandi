@@ -1,7 +1,7 @@
 ## P2s: one MIDI switch per row (A1), the open pages redraw by themselves (A2), and the MIDI-out spike (B)
 - **A1 (built):** E3 on a MIDI row switches that port only. The file keeps the exact port name Windows gives (`off=MIDIIN2 (Midronome)`, with `ports=1`); a P2r file (device-wide `off=`, `off*=`) still works and is turned into per-port lines when one of its ports is switched on. Identical names share one switch. Per-port resync: a switched port leaves norns' list and comes back in its slot; the other ports of the device are not touched (`vmidi_sink.remove_port`, `dev_list_midi_remove_port`).
 - **A2 (built):** the DEVICES list word follows the shared file (not only the device of the slot, which is replaced at the next scan) and the poll redraws; the MIDI MAP page has a one-second timer that redraws when an `(OFF)` mark changes.
-- **B (spike):** see below when done.
+- **B (spike, built):** `COMPANION_MIDI_SPIKE` build declares an event output bus 'MIDI out' (16 channels) and, only with the user variable `VERDANDI_MIDI_SPIKE=1`, sends test notes (ch 1/2), CC 1 and pitch bend; own zip `Verdandi-Companion-Spike-<commit>.zip`. Not tested here: what Live does with it (that is the experiment).
 - Tested here: `midi_devices_conf_test`, `midi_onoff_test`, `midi_onoff_page_test`, `midimap_page_test`, syntax of `midi_win.cc`/`device_midi.cc`. Not tested here: real WinMM ports, Live, a real Push or Midronome, the Windows UI.
 
 ## M72: a real grid goes dark the moment SHARE is on (Windows and Linux, one code path; macOS unchanged)

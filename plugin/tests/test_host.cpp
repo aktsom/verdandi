@@ -1001,6 +1001,67 @@ static int runFullFail(const VST3::Hosting::Module::Ptr &mod, HostApplication &h
     return g_fail ? 1 : 0;
 }
 
+// P2s: the MIDI-out spike build (only built with COMPANION_MIDI_SPIKE): the event output bus is declared (16 channels), and with VERDANDI_MIDI_SPIKE=1 the plug-in sends the test MIDI; without it nothing.
+// usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> spike 0
+static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, bool wantOn, std::vector<int64_t> &at) {
+    setEnvVar("VERDANDI_MIDI_SPIKE", wantOn ? "1" : nullptr);
+    std::vector<Event> got;
+    Inst D;
+    CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
+    if (!D.comp) return got;
+    chooseId(D);
+    CHECK(D.comp->getBusCount(kEvent, kOutput) == 1, "one event output bus is declared (got %d)", (int)D.comp->getBusCount(kEvent, kOutput));
+    BusInfo bi{};
+    if (D.comp->getBusInfo(kEvent, kOutput, 0, bi) == kResultOk) CHECK(bi.channelCount == 16, "the event output bus has 16 channels (got %d)", (int)bi.channelCount);
+    CHECK(prepare(D, kRealtime, 1), "prepare");
+    D.comp->activateBus(kEvent, kOutput, 0, true);
+    EventList outEv{256};
+    long long done = 0;
+    for (int k = 0; k < (int)(5.0 * kSR / 512); k++) {
+        setupData(D, 512);
+        outEv.clear();
+        D.pd.outputEvents = &outEv;
+        D.proc->process(D.pd);
+        for (int32 e = 0; e < outEv.getEventCount(); e++) {
+            Event ev;
+            if (outEv.getEvent(e, ev) == kResultOk) { got.push_back(ev); at.push_back(done + ev.sampleOffset); }
+        }
+        done += 512;
+    }
+    D.proc->setProcessing(false);
+    D.comp->setActive(false);
+    return got;
+}
+
+static int runSpike(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio) {
+    std::vector<int64_t> at;
+    std::vector<Event> ev = spikeRun(mod, host, audio, true, at);
+    int on60 = 0, on64 = 0, off60 = 0, off64 = 0, cc1 = 0, bend = 0;
+    int64_t first60 = -1, first64 = -1, firstOff60 = -1;
+    int lastCc = -1;
+    bool ccChanges = true;
+    for (size_t i = 0; i < ev.size(); i++) {
+        const Event &e = ev[i];
+        if (e.type == Event::kNoteOnEvent && e.noteOn.channel == 0 && e.noteOn.pitch == 60) { on60++; if (first60 < 0) first60 = at[i]; }
+        else if (e.type == Event::kNoteOnEvent && e.noteOn.channel == 1 && e.noteOn.pitch == 64) { on64++; if (first64 < 0) first64 = at[i]; }
+        else if (e.type == Event::kNoteOffEvent && e.noteOff.channel == 0 && e.noteOff.pitch == 60) { off60++; if (firstOff60 < 0) firstOff60 = at[i]; }
+        else if (e.type == Event::kNoteOffEvent && e.noteOff.channel == 1 && e.noteOff.pitch == 64) off64++;
+        else if (e.type == Event::kLegacyMIDICCOutEvent && e.midiCCOut.channel == 0 && e.midiCCOut.controlNumber == 1) { cc1++; if ((int)e.midiCCOut.value == lastCc) ccChanges = false; lastCc = e.midiCCOut.value; }
+        else if (e.type == Event::kLegacyMIDICCOutEvent && e.midiCCOut.channel == 1 && e.midiCCOut.controlNumber == 129) bend++;
+    }
+    std::printf("spike: %d events in 5 s: note 60 ch1 on %d off %d, note 64 ch2 on %d off %d, CC1 %d, bend %d\n", (int)ev.size(), on60, off60, on64, off64, cc1, bend);
+    CHECK(on60 == 3 && off60 == 3 && on64 == 2 && off64 == 2, "notes alternate once a second: 60 on channel 1 (3 in 5 s) and 64 on channel 2 (2), each with its note off");
+    CHECK(cc1 == 5 && bend == 5 && ccChanges, "a controller 1 and a pitch bend every second, the controller value changes every time");
+    CHECK(first60 == 0 && first64 > 0 && std::llabs(first64 - 48000) < 600, "the first note at once, the next about one second later (%lld, %lld)", (long long)first60, (long long)first64);
+    CHECK(firstOff60 > 0 && std::llabs(firstOff60 - 9600) < 600, "the note off comes 200 ms after the note on (%lld samples)", (long long)firstOff60);
+    CHECK(logHas("MIDI-out spike build: the event output bus 'MIDI out' (16 channels) is declared") && logHas("SPIKE sent note on  channel 1 note 60"), "the log has the bus declaration and every event sent");
+    at.clear();
+    std::vector<Event> none = spikeRun(mod, host, audio, false, at);
+    CHECK(none.empty(), "without VERDANDI_MIDI_SPIKE=1 nothing is sent (%d events)", (int)none.size());
+    std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 5) {
         std::printf("usage: %s module.vst3 auxCount auxChannels logfile\n", argv[0]);
@@ -1052,6 +1113,9 @@ int main(int argc, char **argv) {
     CHECK(readLog().empty(), "the log was written during load (it must stay quiet while scanning)");
 
     HostApplication host;
+    if (argc > 6 && std::string(argv[6]) == "spike") {
+        return runSpike(mod, host, audio);
+    }
     if (argc > 7 && std::string(argv[6]) == "full-fail") {
         int rc = runFullFail(mod, host, audio, std::atoi(argv[7]));
         std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);

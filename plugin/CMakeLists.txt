@@ -21,6 +21,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(COMPANION_BUILD "dev" CACHE STRING "commit shown in the plug-in window and log")
+option(COMPANION_MIDI_SPIKE "P2s: declare an event output bus and, when VERDANDI_MIDI_SPIKE=1, send test MIDI (an experiment: a separate zip, never the normal build)" OFF)
 
 add_subdirectory(${VST3_SDK_ROOT} ${CMAKE_BINARY_DIR}/vst3sdk)
 smtg_enable_vst3_sdk()
@@ -47,6 +48,9 @@ foreach(v IN LISTS COMPANION_VARIANTS)
   target_compile_definitions(${vtarget} PRIVATE
     COMPANION_AUX_COUNT=${vaux} COMPANION_AUX_CHANNELS=${vch} COMPANION_VARIANT=${vid}
     "COMPANION_PLUGIN_NAME=\"${vname}\"" "COMPANION_BUILD=\"${COMPANION_BUILD}\"")
+  if(COMPANION_MIDI_SPIKE)
+    target_compile_definitions(${vtarget} PRIVATE COMPANION_MIDI_SPIKE=1)
+  endif()
   target_link_libraries(${vtarget} PRIVATE sdk)
   if(MSVC)
     target_compile_options(${vtarget} PRIVATE /W3 /utf-8)
