@@ -1,7 +1,7 @@
 # Plan (nothing built): MIDI devices on/off, and "Verdandi host" as a MIDI output to Live
 
 Status: plan for the owner's decision (P2q, Part B). No code was written for this document.
-Note on the mock-up: the image that was meant to be attached to the request did not reach me (I only had the text), so the points below follow the written description: a SYSTEM > DEVICES > MIDI list with one row per device and an on/off for each. Where I would differ from what the mock-up may show is said under "Deviations". Please check the screen layout against the mock-up before anything is built.
+Mock-up: the image reached me after the first version of this plan (P2q, second round) and the plan below follows it. Section "Comparison with the mock-up" says what matches and what still differs.
 
 What I read to write this: `matron/src/platform/windows/midi/midi_core.h` (grouping of ports), `midi_win.cc` (`midi_ignore`, the companion's "nothing opened until a mapping names it"), `device_midi_win.inc` (the host device), `lua/core/menu/devices.lua`, `midiwin.lua`, `lua/core/midimap_settings.lua` (the DEVICE rows, ANY), `plugin/ipc/companion_ipc.h`, `plugin/src/processor.cpp`.
 
@@ -12,7 +12,7 @@ What I read to write this: `matron/src/platform/windows/midi/midi_core.h` (group
 **Today.** `midi_ignore=Midronome` in `%USERPROFILE%\Verdandi\audio.conf` keeps the ports out of the standalone and the plug-in ANY (a name matches when any identifier of the device contains it). It is a hand-edited file, needs a restart, and a device that is ignored is not listed at all, so nothing in the app says it is ignored or lets the owner switch it back.
 
 ### Grouping: one row per physical device
-The Windows layer already does this. WinMM lists every port as its own device ("Midronome", "MIDIIN2 (Midronome)", "MIDIIN3 (Midronome)"); `vmidi::parse_name()` takes the `MIDIINn ( )` / `MIDIOUTn ( )` wrapper and a `2- ` prefix off and `vmidi::group()` puts the ports of one base name together into one `Device` with up to MAX_PORTS ports (the three Midronome inputs become one device "Midronome" with three ports). The list row and the on/off key are that device.
+The Windows layer already does this. WinMM lists every port as its own device ("Midronome", "MIDIIN2 (Midronome)", "MIDIIN3 (Midronome)"); `vmidi::parse_name()` takes the `MIDIINn ( )` / `MIDIOUTn ( )` wrapper and a `2- ` prefix off and `vmidi::group()` puts the ports of one base name together into one `Device` with up to MAX_PORTS ports (the three Midronome inputs become one device "Midronome" with three ports). The list row and the on/off key are that device (one slot, as the page shows today).
 Failure cases (all known, none new):
 1. WinMM cuts names at 31 characters, so two different devices whose names start the same can look the same ("Arturia MiniLab mkII ..."). They would be one row. Rare; a row can say "2 ports/devices".
 2. A driver that gives its ports unrelated names (a port called "Foo MIDI" and another "Bar In") is two rows. The owner switches both.
@@ -31,8 +31,13 @@ Per user, not per project, in a new small file `%USERPROFILE%\Verdandi\midi_devi
 ### Migration of `midi_ignore`
 Recommendation: on the first start of a build that has this, if `midi_devices.conf` does not exist and `audio.conf` has `midi_ignore`, write each entry as an `off=` line (the entry text is the base name or part of it; entries that are substrings keep working as a name match, so none is lost), write a marker line `migrated=midi_ignore`, and from then on do not read `midi_ignore` on Windows. The owner's `Midronome` entry becomes the "off" Midronome row. I see no reason to keep reading it afterwards: two places that can switch a device off are confusing, which is the thing the owner wants to avoid. Not changed: Linux and macOS keep `midi_ignore` (its default hides the virtual raw card there); the environment variable `VERDANDI_MIDI_IGNORE` stays as a test hook for the CI.
 
-### What the list shows
-One word per row, plus the name: `on`, `off`, `held` (another program has the port open: the monitor already knows this from SYSTEM > PORTS), and a dimmed name for a device that is saved as off but not connected (`off`, dimmed, "not connected"). A device that is connected and on shows `on`. K3 (or E3) toggles the row; the row text and the help say what it does ("off: Verdandi never opens this device"). No other settings: no per-port switches, no input/output split (an off device is off for input and output; the Midronome problem is the opening itself).
+### What the list shows (as the mock-up)
+The page that exists now (SYSTEM > DEVICES > MIDI: slots 1 to 16, `N. name`) gets one word at the right of every row that has a device: `on` or `off`. Nothing else is added to the page. **E3** on the selected row switches the device on or off (E3 is unused on that page today; K3 keeps its job of choosing the device of the slot). The change acts at once, no restart: the monitor is poked, opens or closes the ports within one scan (well under a second). No pop-up, no confirm.
+- **An off device keeps its slot** (vport number and name), so scripts that connected to that vport keep their number; Verdandi just leaves the device alone (no port opened, no input; a send does nothing and returns no error). The device is in the list with `off`; when switched on, the same slot opens it. This needs one thing built: today an ignored device is not registered at all. An off device must be registered in its slot (name only) with its ports closed.
+- **A new device** (never seen, not in `midi_devices.conf`) takes the next free slot as it does today and starts `on`. No pop-up.
+- A device that is on but held by another program: the page shows `on`, as today; the existing "midi: N busy" mark of the DEVICES menu and SYSTEM > PORTS (`held`) stay. No extra word. (My first plan had `held` and a dimmed "not connected" word: dropped to keep to the mock-up.)
+- An off device that is unplugged leaves the list like any device; the `off` is remembered by name and applies when it returns. It cannot be switched on while it is away (it is not in the list), which is acceptable.
+No per-port switches and no input/output split (the Midronome problem is the opening itself).
 
 ### ANY in the plug-in
 Keep it (the owner's wish), now meaning "every device that is on". Removing it would break every saved mapping with dev=ANY (all old files and presets use it) and the standalone model, for no gain once devices can be switched off. Assessment: ANY and on/off complement each other; the risk that was there (a port that is never wanted opened by ANY) is exactly what on/off removes.
@@ -47,12 +52,17 @@ The list (`lua/core/menu/devices.lua`, `midiwin.lua`) and the Windows MIDI layer
 - The Lua page test (as `midimap_page_test.lua`) with a fake `_norns`: rows, the toggle, the words.
 - Not testable here: the real Midronome and U-SYNC (the owner's hands-on test: switch it off, start Live with U-SYNC, check sync).
 
-### Deviations from the mock-up (as far as I can tell without seeing it)
-1. Off devices stay listed (dimmed when not connected) instead of disappearing.
-2. One row per device, not per port; no extra rows for ports.
-3. Off wins over a DEVICE row, and the MIDI MAP row says so.
-4. `midi_ignore` ends after a one-time migration on Windows only.
-Effort: about two days including tests; the risky part is the monitor change (listing without opening).
+### Comparison with the mock-up
+Matches (built as shown): the word on/off at the right of every row of the existing page; the Midronome set `off` keeps its slot 4 and the slots after it stay as they are; E3 turns it `on` and no restart is needed; a new device takes the next free slot and starts `on`; no pop-up.
+Where I still differ or add something (for your yes or no):
+1. **Off wins over a DEVICE row in MIDI MAP** (not in the mock-up, needed to make "off" mean off): the MIDI MAP row keeps its text and shows `(off)`. Without it an old mapping would reopen the Midronome.
+2. **Migration of `midi_ignore`** (not in the mock-up): once, on Windows, then no longer read. Without it the owner's `Midronome` line would be read in parallel to the page.
+3. **Storage** `%USERPROFILE%\Verdandi\midi_devices.conf`, per user, shared by the standalone and every plug-in instance (the mock-up does not say where).
+4. **Several identical devices** share one `off` (stored by base name).
+5. **Dropped from my first plan:** `held` and "not connected" words, dimmed rows.
+6. **Needs building and tests** beyond the list change: registering an off device in its slot with ports closed (today an ignored port is not enumerated at all).
+7. Not shown in the mock-up and left as is: the plug-in's ANY (opens every device that is on).
+Effort: about two days including tests; the risky part is the monitor change (register without opening).
 
 ---
 
