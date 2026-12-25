@@ -48,7 +48,7 @@ class MidiOutTracker {
     unsigned heldNotes() const {
         unsigned n = 0;
         for (auto &c : held_)
-            for (auto w : c) n += (unsigned)__builtin_popcount(w);
+            for (auto w : c) for (; w; w &= w - 1) ++n; // (portable: MSVC has no __builtin_popcount)
         return n;
     }
     // calls f(status, d1, d2) for every note off and every sustain release that lets everything go, and forgets them. returns how many
