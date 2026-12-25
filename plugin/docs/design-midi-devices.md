@@ -142,3 +142,8 @@ The owner decided: real loopMIDI ports (`design-midi-ports.md`) are parked; each
 - Built: the companion-to-plug-in ring (protocol version 9), the event output bus with sample offsets, note tracking and flushes, the on/off word and switch on the "Verdandi host" row (off = sends do nothing; what Live sends in keeps working), a line in the plug-in window. Only channel messages go out: **no MIDI clock, start, stop or other real-time message, no system exclusive.** Details, tests and what could not be verified: `phase-p2v.md`.
 - Not built, as in the plan above: several devices "Verdandi host 1..N", channel-plus-filter, a channel selector. The spike findings above stay true: Live merges several declared outputs into one stream, so one output per instance is what the interface gives.
 - Known from the spikes and not explained: in Live 12.4.17 the channels showed one higher than sent (notes) and CC 1 did not arrive. The plug-in sends exactly what the script sends (no compensation); the option and its risks are in `phase-p2v.md`, and the CC probe zip tests the variants.
+
+## P2w findings on the MIDI output (see `phase-p2w.md`)
+- Channel drift seen in Live 12.4.17 is not made by the plug-in's code (checked in code and by test); the evidence run is the debug log `VERDANDI_MIDI_LOG=1` next to Live's monitor and the mapping probe zip.
+- Legacy CC out events: only the last of several events of one controller in one block arrived in the spike; hypothesis, tested by the sweep. Until the sweep is read, controllers from scripts may be merged or lost by Live; notes and pitch bend arrive.
+- No yellow indicator on the Verdandi track: cause unknown; probe `map+live`; declaration unchanged.

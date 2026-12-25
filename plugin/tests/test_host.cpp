@@ -462,6 +462,43 @@ static void scenarioMidiOut(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         shutdown(D);
         setEnvVar("STUB_MIDI_OUT", nullptr);
     }
+    // G (P2w, problem "the channels drift"): the channel the script sent is the channel index written, for all 16 channels, for notes and controllers, and it does not change over time (the same note on the same channel, 200 times); the event log (VERDANDI_MIDI_LOG=1) says the same
+    {
+        std::string s;
+        char b[64];
+        int ms = 100;
+        for (int c = 0; c < 16; c++) { std::snprintf(b, sizeof b, "%d:%X:%d:100;", ms, 0x90 | c, 36 + c); s += b; ms += 10; std::snprintf(b, sizeof b, "%d:%X:%d:55;", ms, 0xB0 | c, 1); s += b; ms += 10; }
+        for (int k = 0; k < 200; k++) { std::snprintf(b, sizeof b, "%d:92:60:90;", ms); s += b; ms += 5; std::snprintf(b, sizeof b, "%d:82:60:0;", ms); s += b; ms += 5; }
+        s.pop_back();
+        setEnvVar("STUB_MIDI_OUT", s.c_str());
+        setEnvVar("VERDANDI_MIDI_LOG", "1");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 4.0, 512);
+        CHECK(g.size() == 32 + 400, "G: 432 events came out (%d)", (int)g.size());
+        bool chOk = true, idOk = true, busOk = true;
+        for (size_t i = 0; i < g.size() && i < 32; i++) {
+            const Event &e = g[i].e;
+            const int c = (int)i / 2;
+            if (i % 2 == 0) chOk = chOk && isOn(e, c, 36 + c);
+            else chOk = chOk && isCC(e, c, 1, 55);
+        }
+        for (size_t i = 32; i < g.size(); i++) {
+            const Event &e = g[i].e;
+            if (i % 2 == 0) { chOk = chOk && isOn(e, 2, 60); idOk = idOk && e.noteOn.noteId == -1; }
+            else { chOk = chOk && isOff(e, 2, 60); idOk = idOk && e.noteOff.noteId == -1; }
+        }
+        for (auto &x : g) busOk = busOk && x.e.busIndex == 0 && x.e.ppqPosition == 0 && x.e.flags == 0;
+        CHECK(chOk, "G: all 16 channel indexes for notes and controllers, and 200 times channel index 2 (status 0x92) stay exactly as sent");
+        CHECK(idOk && busOk, "G: note id -1 on every note, bus 0, no flags, no position");
+        CHECK(logHas("MIDI event log is ON", 2000), "G: the log says the event log is on");
+        CHECK(logHas("MIDI event written: note on, channel index 2 (= channel 3), data 60 90, bus 0", 2000), "G: the event log has the note on of channel 3 with its channel index 2");
+        CHECK(logHas("MIDI event written: controller (legacy CC out event), channel index 15 (= channel 16), data 1 55, bus 0", 2000), "G: the event log has the controller on channel 16");
+        shutdown(D);
+        setEnvVar("VERDANDI_MIDI_LOG", nullptr);
+        setEnvVar("STUB_MIDI_OUT", nullptr);
+    }
     // B. the host stops the plug-in (a device off / bypass: setProcessing false, then true): what hangs is let go in the next block, once
     {
         setEnvVar("STUB_MIDI_OUT", "100:90:60:100;100:91:64:90;100:B0:64:127");
@@ -1195,7 +1232,7 @@ static int runFullFail(const VST3::Hosting::Module::Ptr &mod, HostApplication &h
 
 // P2v: the CC probe build (only built with COMPANION_MIDI_SPIKE): ONE event output bus; with VERDANDI_MIDI_SPIKE=cc the plug-in sends controller 1 in the variants a (channel indexes 0..2) and b (1..3) once a second, with cc+data also
 // the three bytes as a data event; without it (or with another value) nothing. usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> spike 0
-static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const char *value, std::vector<int64_t> &at) {
+static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const char *value, std::vector<int64_t> &at, double seconds = 5.0) {
     setEnvVar("VERDANDI_MIDI_SPIKE", value);
     std::vector<Event> got;
     Inst D;
@@ -1207,7 +1244,7 @@ static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostAp
     D.comp->activateBus(kEvent, kOutput, 0, true);
     EventList outEv{256};
     long long done = 0;
-    for (int k = 0; k < (int)(5.0 * kSR / 512); k++) {
+    for (int k = 0; k < (int)(seconds * kSR / 512); k++) {
         setupData(D, 512);
         outEv.clear();
         D.pd.outputEvents = &outEv;
@@ -1253,6 +1290,49 @@ static int runSpike(const VST3::Hosting::Module::Ptr &mod, HostApplication &host
     at.clear();
     std::vector<Event> one = spikeRun(mod, host, audio, "1", at);
     CHECK(one.empty(), "with VERDANDI_MIDI_SPIKE=1 (the older spikes' value) nothing is sent either (%d events)", (int)one.size());
+    // P2w: the map sweep (VERDANDI_MIDI_SPIKE=map), one cycle of 16 s
+    {
+        at.clear();
+        std::vector<Event> mp = spikeRun(mod, host, audio, "map", at, 16.0);
+        int cc1 = 0, burst = 0, cc7 = 0, cc64 = 0, cc74 = 0, on = 0, off = 0, onId = 0, bend = 0, chp = 0, poly = 0, pc = 0, other = 0;
+        bool chan[16] = {false};
+        for (size_t i = 0; i < mp.size(); i++) {
+            const Event &e = mp[i];
+            if (e.type == Event::kLegacyMIDICCOutEvent) {
+                const int n = e.midiCCOut.controlNumber;
+                if (n == 1 && at[i] >= 3 * (int64_t)kSR && at[i] < 3 * (int64_t)kSR + 512) burst++;
+                else if (n == 1) { cc1++; if (e.midiCCOut.value == e.midiCCOut.channel + 1) chan[e.midiCCOut.channel & 15] = true; }
+                else if (n == 7) cc7++;
+                else if (n == 64) cc64++;
+                else if (n == 74) cc74++;
+                else if (n == 129) bend++;
+                else if (n == 128) chp++;
+                else if (n == 130) pc++;
+                else other++;
+            } else if (e.type == Event::kNoteOnEvent) { if (e.noteOn.noteId == -1) on++; else onId++; if (e.noteOn.pitch != 36 + e.noteOn.channel) other++; }
+            else if (e.type == Event::kNoteOffEvent) off++;
+            else if (e.type == Event::kPolyPressureEvent) poly++;
+            else other++;
+        }
+        bool all = true;
+        for (int c = 0; c < 16; c++) all = all && chan[c];
+        std::printf("map: %d events in 16 s: cc1 %d burst %d cc7 %d cc64 %d cc74 %d on %d onId %d off %d bend %d chp %d poly %d pc %d other %d\n", (int)mp.size(), cc1, burst, cc7, cc64, cc74, on, onId, off, bend, chp, poly, pc, other);
+        CHECK(cc1 == 16 && all, "map: controller 1 on every one of the 16 channel indexes, value = index + 1, one each (%d)", cc1);
+        CHECK(burst == 16, "map: 16 controller 1 events in one block (%d)", burst);
+        CHECK(cc7 == 6 && cc64 == 6 && cc74 == 6, "map: controllers 7, 64 and 74 on six indexes each (%d %d %d)", cc7, cc64, cc74);
+        CHECK(on == 16 && onId == 16 && off == 32, "map: note on and off on each of the 16 indexes, once with note id -1 and once with its own id (%d %d %d)", on, onId, off);
+        CHECK(bend == 12 && chp == 6 && poly == 6 && pc == 6 && other == 0, "map: pitch bend (and its centring), channel pressure, polyphonic pressure and program change on six indexes (%d %d %d %d, other %d)", bend, chp, poly, pc, other);
+        at.clear();
+        std::vector<Event> lv = spikeRun(mod, host, audio, "map+live", at, 2.0);
+        bool flagged = !lv.empty();
+        for (const Event &e : lv) flagged = flagged && (e.flags & Event::kIsLive) != 0;
+        CHECK(flagged && logHas("map+live"), "map+live: every event carries the kIsLive flag (%d events)", (int)lv.size());
+        std::vector<Event> plain = spikeRun(mod, host, audio, "map", at, 2.0);
+        bool unflagged = !plain.empty();
+        for (const Event &e : plain) unflagged = unflagged && e.flags == 0;
+        CHECK(unflagged, "map: no flag set");
+        CHECK(logHas("SPIKE map round 0: controller, channel index 15 (= channel 16), controller 1, value 16") && logHas("SPIKE map round 0: note on, channel index 0 (= channel 1), note 36") && logHas("note id 1015"), "map: every event is in the log with round, kind, channel index, number and value");
+    }
     std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

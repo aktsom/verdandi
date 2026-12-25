@@ -221,3 +221,8 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2V-4** Channels are sent as the script uses them. A compensation for the shift Live showed is offered in `phase-p2v.md` with its risks and is NOT built; the owner decides after the probe (recommendation: not before the probe shows the pattern; if wanted, a setting per kind, off by default).
 - **D-P2V-5** The flush on script stop is one nil-guarded line in `lua/core/script.lua` (`_norns.host_midi_flush`, which exists only in the companion): macOS, Linux and the standalone do not change.
 - **D-P2V-6** Protocol version 9, with an explicit "other version" answer (exit code 78) instead of a silent time-out.
+
+## P2w: MIDI-out problems
+- **D-P2W-1** No code change for the channel drift: our path was shown (code and test) not to change the channel. The debug log `VERDANDI_MIDI_LOG=1` and the sweep probe collect the evidence. If the log shows our events carry the right index while Live shows other numbers, Live is the cause and the plug-in cannot fix it (options then: a per-kind compensation setting, off by default, as D-P2V-4).
+- **D-P2W-2** The debug log is in the normal build, off by default (one flag test per event when off). Alternative: only in the probe zip. Recommendation: keep it in the normal build, because the owner can then compare the real use with the monitor.
+- **D-P2W-3** Yellow MIDI indicator: no change to the declaration (category, sub category, buses) without evidence; risks in `phase-p2w.md`. The owner decides after the `map+live` result whether to try a different declaration in a spike zip with its own plug-in id.

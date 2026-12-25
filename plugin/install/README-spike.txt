@@ -1,18 +1,28 @@
-VERDANDI COMPANION: MIDI-OUT CC PROBE (build @COMMIT@)
+VERDANDI COMPANION: MIDI-OUT MAPPING PROBE (build @COMMIT@)
 
-This is an EXPERIMENT, not a feature. It is the normal Verdandi Companion Test zip (with the MIDI out of the plug-in, P2v) with two plug-in files replaced by a build that can also send test controllers. It tests which way of sending controller 1 gets through Ableton Live.
+This is an EXPERIMENT, not a feature. It is the normal Verdandi Companion Test zip (with the MIDI out of the plug-in) with two plug-in files replaced by a build that can also send a fixed sweep of test events. The sweep shows which MIDI events Ableton Live accepts from a plug-in's MIDI output, and on which channel it shows them. Nothing is guessed: you read the monitor, we compare it with the plug-in's log.
 
-Nothing extra is sent unless the Windows user environment variable VERDANDI_MIDI_SPIKE is cc (or cc+data):
-  switch on (PowerShell):   [Environment]::SetEnvironmentVariable("VERDANDI_MIDI_SPIKE","cc","User")
-  the same plus variant d:  [Environment]::SetEnvironmentVariable("VERDANDI_MIDI_SPIKE","cc+data","User")
-  switch off (PowerShell):  [Environment]::SetEnvironmentVariable("VERDANDI_MIDI_SPIKE",$null,"User")
+Nothing extra is sent unless the Windows user environment variable VERDANDI_MIDI_SPIKE is set:
+  map        the sweep below
+  map+live   the same sweep, every event also flagged "played live" (kIsLive): to see if Live then lights the yellow MIDI indicator
+  cc / cc+data   the older controller probe (P2v): controller 1 in the variants a (channel index 0..2, values 16..18), b (1..3, values 49..51), and with cc+data the raw bytes B0 01 50 / B1 01 51 as a data event
+switch on (PowerShell):   [Environment]::SetEnvironmentVariable("VERDANDI_MIDI_SPIKE","map","User")
+switch off (PowerShell):  [Environment]::SetEnvironmentVariable("VERDANDI_MIDI_SPIKE",$null,"User")
 Start Live again after changing it (a program reads its environment when it starts).
 
-Once a second, on the one MIDI output, the plug-in sends controller 1 in these variants (each has its own values so you can tell them apart in a MIDI monitor):
-  a   controller 1 as a legacy CC event on channel INDEX 0, 1 and 2 (= channels 1, 2, 3 as the VST3 rule counts)  values 16, 17, 18
-  b   the same on channel INDEX 1, 2 and 3 (= channels 2, 3, 4)                                                values 49, 50, 51
-  d   (only with cc+data) the three bytes B0 01 50 and B1 01 51 as a VST3 data event. That is OUTSIDE the VST3 specification (data events are for system exclusive): an experiment to see if Live passes it.
-  c   a controller through the parameter route is NOT possible for a plug-in output (the parameter route maps incoming MIDI to parameters, and output parameters are automation, not MIDI): nothing is sent for it.
-Every event sent is in the plug-in's log (logs\companion-test.log in the Verdandi folder): the variant letter, the channel index as sent, the value.
+THE SWEEP (map): one cycle of 16 seconds, repeated for as long as the plug-in plays. A "channel index" is 0..15 (= channel 1..16 in the VST3 rule, the number Live should show as 1..16).
+   at 1 s     controller 1 on channel index 0, 1, 2 ... 15, value = index + 1, one event every 100 ms
+   at 3 s     controller 1 on all 16 channel indexes in ONE block, values 33 ... 48 (tests: are several events of one controller in one block merged?)
+   at 4 s     controllers 7, 64 and 74 on the channel indexes 0, 1, 2, 3, 8, 15, values 100+i, 40+i, 20+i (i = channel index)
+   at 6.5 s   note on, note 36 + channel index, on all 16 channel indexes, one every 150 ms, 100 ms long. Velocity = 60 + the round number
+   at 9.3 s   the same notes again, each with its own note id (the first set has no note id)
+   at 12.1 s  pitch bend (up, then back to the middle) on the indexes 0, 1, 2, 3, 8, 15; at 12.7 s channel pressure; at 13.3 s polyphonic pressure on note 60; at 13.9 s program change (it can change the sound of an instrument on the receiving track: use a track whose instrument you do not mind)
+Every event is in the plug-in's log (the Verdandi folder, logs\companion-test.log), one line each: "SPIKE map round R: ..., channel index N (= channel N+1), ... value V".
 
-Install: unzip, run install.cmd (the same as the normal zip; it replaces the normal plug-in files). To go back: install the normal Verdandi-Companion-Test zip again and remove the environment variable. Then make Live rescan (Settings > Plug-ins > Rescan; hold Alt while you press it for a full rescan).
+HOW TO USE IT
+ 1. Install this zip (install.cmd), set the variable, start Live.
+ 2. Track A: the Verdandi Companion plug-in. Track B: a MIDI track, MIDI From = track A, the plug-in as the second box (not Pre FX / Post FX), Monitor = In. Put Live's "MIDI Monitor" device (Max for Live, if you have it) on track B, or any device that shows incoming notes and controllers.
+ 3. Press play / let the plug-in run for at least TWO full rounds (35 seconds). Do not use a script.
+ 4. Write down, for each kind of event, which arrive and on which channel Live shows them (in order, the oldest row first). Compare with the log lines (copy the "SPIKE map" lines into a text file).
+
+Install: unzip, run install.cmd (the same as the normal zip; it replaces the normal plug-in files). To go back: remove the environment variable, install the normal Verdandi-Companion-Test zip again, rescan in Live (Settings > Plug-ins > Rescan; Alt held = full rescan). The log of the normal build then has no "SPIKE" line and the line "MIDI-out probe build" is gone.

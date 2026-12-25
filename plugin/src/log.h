@@ -19,8 +19,9 @@ enum LogType : uint8_t {
     LT_OFFLINE,      // a: reason (0 processMode, 1 speed), v0: speed
     LT_PARAM,        // a: id low, i: value as double in v0
     LT_OVERLOAD,     // not used in P0
-    LT_SPIKE,        // P2v spike (CC probe): a: 5 a controller as a legacy CC out event (v0: variant 1 = a, 2 = b; b: channel index as sent, c: controller, d: value), 6 the same bytes as a data event (variant 3 = d), 4 the host gave no output list; i: sample position of the plug-in's clock
+    LT_SPIKE,        // P2v/P2w spike (a: 7 = one event of the mapping sweep, see the text in log.cpp)  P2v spike (CC probe): a: 5 a controller as a legacy CC out event (v0: variant 1 = a, 2 = b; b: channel index as sent, c: controller, d: value), 6 the same bytes as a data event (variant 3 = d), 4 the host gave no output list; i: sample position of the plug-in's clock
     LT_CTLTRACE,     // P2j: v[0] value (0..1), v[1] block number, c: controller, b: point number, a: points in the queue, i: sample offset
+    LT_MIDIEVT,      // P2w (only with the user environment variable VERDANDI_MIDI_LOG=1): one event written to the host's output list. a: kind (1 note on, 2 note off, 3 poly pressure, 4 controller, 5 program change, 6 channel pressure, 7 pitch bend), b: channel index as written, c: note / controller, d: value (data 2 for a bend), v[0]: sample offset in the block, v[1]: block length, i: the plug-in's count of blocks
     LT_MIDIOUT       // P2v: a: 0 the first message left through the event output bus (b: status, c: data1, d: data2), 1 hanging notes were let go by the plug-in (v0: how many, v1: why: 1 deactivated or ended, 2 companion restarted or ended), 2 the host refused events (v0: how many in this block)
 };
 

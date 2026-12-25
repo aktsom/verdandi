@@ -47,6 +47,7 @@ MIDI OUT: A SCRIPT PLAYS A LIVE TRACK (build of P2v)
   The plug-in window has a line "MIDI out: notes, bend, CC, other, dropped": the counts of what went out. If "dropped" counts up, the host or the queue refused events.
   Hanging notes: when a script stops, when "Verdandi host" is switched off, and when the plug-in is switched off in Live (Device On/Off) or removed, the notes that are on are ended with note offs and the sustain pedal is released.
   Live can only be sent these at the next block: if a note still hangs after the plug-in is removed, play the track's instrument once or press Stop. Switching "Verdandi host" off only stops what the scripts send OUT; what Live sends IN keeps working.
+  Debug log (off by default): set the Windows user environment variable VERDANDI_MIDI_LOG to 1 and start Live again: every event the plug-in writes to Live is logged in logs\companion-test.log with its channel index, data and sample offset ("MIDI event written: ..."). Use it to compare with a MIDI monitor, then remove the variable.
   Known from the earlier tests: Live 12.4.17 showed the channels one higher than the plug-in sent, and controller 1 did not arrive in the MIDI monitor; notes and pitch bend did. The plug-in sends exactly what the script sends (no correction).
 
 VIRTUAL GRID AND ARC OF EACH INSTANCE

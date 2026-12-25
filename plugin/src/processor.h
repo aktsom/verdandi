@@ -73,10 +73,15 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     uint64_t prevBlockUs_ = 0;          // the time the previous block began (the plug-in's clock: cipc_now_us)
     uint32_t outEpoch_ = 0;             // the companion's epoch the output has seen (a change = it restarted: the ring is emptied, hanging notes go)
     bool outFirstLogged_ = false;
+    bool evLog_ = false;                // P2w: the user environment variable VERDANDI_MIDI_LOG=1 (read once, when the plug-in is created): every event written to the output list is logged. Off: one test of this flag per event, nothing else
+    int64_t evBlocks_ = 0;
     cipc_midi_out obuf_[512];           // what one block takes out of the ring at most (the rest stays for the next block: nothing is dropped by this limit)
 #ifdef COMPANION_MIDI_SPIKE
     // P2v spike (separate build only, and only when the user environment variable VERDANDI_MIDI_SPIKE is "cc" or "cc+data"): once a second variants of controller 1 on the event output bus, to see in a MIDI monitor which one gets through
-    bool spike_ = false, spikeData_ = false, spikeNoListLogged_ = false;
+    bool spike_ = false, spikeData_ = false, spikeNoListLogged_ = false, spikeMap_ = false, spikeLive_ = false;
+    int32_t mapIdx_ = 0, mapRound_ = 0;
+    int64_t mapBase_ = 0;
+    void mapProcess(Steinberg::Vst::ProcessData &data);
     int64_t spikeClock_ = 0, spikeNext_ = 0;
     uint8_t spikeRaw_[2][3] = {{0xB0, 1, 80}, {0xB1, 1, 81}};
     void spikeProcess(Steinberg::Vst::ProcessData &data);

@@ -2,7 +2,9 @@
 #define _USE_MATH_DEFINES
 #endif
 #include <cstdlib>
+#include <algorithm>
 #include <cstring>
+#include <vector>
 #include <cmath>
 #include "processor.h"
 #include "snap_text.h"
@@ -29,7 +31,7 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
-#if defined(COMPANION_MIDI_SPIKE) && defined(_WIN32)
+#if defined(_WIN32)
 extern "C" __declspec(dllimport) unsigned long __stdcall GetEnvironmentVariableA(const char *name, char *buf, unsigned long size); // (no windows.h here: the SDK's headers and its macros stay as they are)
 #endif
 namespace companion {
@@ -129,6 +131,17 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
         }
     }
     addEventInput(USTRING("MIDI in"), 16);
+    {   // P2w: the event log (user environment variable VERDANDI_MIDI_LOG=1, off by default)
+#ifdef _WIN32
+        char lb[8] = {0};
+        const unsigned long ln = GetEnvironmentVariableA("VERDANDI_MIDI_LOG", lb, sizeof lb);
+        const char *lv = ln > 0 && ln < sizeof lb ? lb : nullptr;
+#else
+        const char *lv = getenv("VERDANDI_MIDI_LOG");
+#endif
+        evLog_ = lv && std::strcmp(lv, "1") == 0;
+        if (evLog_) logText(&tag_, "MIDI event log is ON (VERDANDI_MIDI_LOG=1): every event written to the host's output list is logged with its channel index, data and sample offset. Remove the variable to switch it off.");
+    }
     addEventOutput(USTRING("MIDI out"), 16); // P2v: ONE event output bus: what a script sends to the device "Verdandi host" leaves here (a Live track takes it with MIDI From = this track, the plug-in as source)
 #ifdef COMPANION_MIDI_SPIKE
     {
@@ -139,9 +152,11 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 #else
         const char *sv = getenv("VERDANDI_MIDI_SPIKE");
 #endif
+        spikeMap_ = sv && (std::strcmp(sv, "map") == 0 || std::strcmp(sv, "map+live") == 0);
+        spikeLive_ = sv && std::strcmp(sv, "map+live") == 0;
         spike_ = sv && (std::strcmp(sv, "cc") == 0 || std::strcmp(sv, "cc+data") == 0);
         spikeData_ = sv && std::strcmp(sv, "cc+data") == 0;
-        logText(&tag_, std::string("MIDI-out CC probe build (P2v): one event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). The probe is " + (spike_ ? (spikeData_ ? "ON (VERDANDI_MIDI_SPIKE=cc+data)" : "ON (VERDANDI_MIDI_SPIKE=cc)") : "OFF (VERDANDI_MIDI_SPIKE is not cc or cc+data): no probe event is sent"));
+        logText(&tag_, std::string("MIDI-out probe build (P2v/P2w): one event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). The probe is " + (spikeMap_ ? (spikeLive_ ? "ON (VERDANDI_MIDI_SPIKE=map+live: the channel and event sweep, every event flagged kIsLive)" : "ON (VERDANDI_MIDI_SPIKE=map: the channel and event sweep)") : spike_ ? (spikeData_ ? "ON (VERDANDI_MIDI_SPIKE=cc+data)" : "ON (VERDANDI_MIDI_SPIKE=cc)") : "OFF (VERDANDI_MIDI_SPIKE is not cc, cc+data, map or map+live): no probe event is sent"));
     }
 #endif
     addAudioOutput(USTRING("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
@@ -543,6 +558,7 @@ void CompanionProcessor::emitMidiOut(ProcessData &data) {
     SharedInfo &I = *info_;
     CompanionLink &lk = *link_;
     const uint64_t nowUs = cipc_now_us();
+    evBlocks_++;
     const uint64_t prevUs = prevBlockUs_;
     prevBlockUs_ = nowUs;
     cipc_t *ipc = lk.active() ? lk.ipc() : nullptr;
@@ -571,6 +587,14 @@ void CompanionProcessor::emitMidiOut(ProcessData &data) {
         default: return;
         }
         if (out->addEvent(e) != kResultOk) { refused++; return; }
+        if (evLog_) {   // P2w: what was written, as written (channel index = the low nibble of the status byte, nothing else is added to it)
+            LogRecord r;
+            r.type = LT_MIDIEVT;
+            r.a = kind == 0x90 ? 1 : kind == 0x80 ? 2 : kind == 0xa0 ? 3 : kind == 0xb0 ? 4 : kind == 0xc0 ? 5 : kind == 0xd0 ? 6 : 7;
+            r.b = (uint16_t)ch; r.c = d1; r.d = d2;
+            r.v[0] = off; r.v[1] = n; r.i = evBlocks_;
+            push(r);
+        }
         outTrack_.sent(st, d1, d2);
         if (kind == 0x90 || kind == 0x80) I.outNotes.fetch_add(1, std::memory_order_relaxed);
         else if (kind == 0xe0) I.outBend.fetch_add(1, std::memory_order_relaxed);
@@ -837,6 +861,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     emitMidiOut(data); // P2v
 #ifdef COMPANION_MIDI_SPIKE
     if (spike_) spikeProcess(data);
+    if (spikeMap_) mapProcess(data);
 #endif
 
     // 2b. what the plug-in sees of the host: block size, buses, process mode
@@ -1041,6 +1066,89 @@ void CompanionProcessor::spikeProcess(ProcessData &data) {
             }
         }
         spikeNext_ += second;
+    }
+    spikeClock_ = blockEnd;
+}
+
+// P2w spike (VERDANDI_MIDI_SPIKE=map): a sweep that shows what Live accepts and on which channel it shows it. One cycle of 16 seconds, repeated; every event is logged (round, kind, channel index, number, value).
+//   1 s    controller 1 on channel index 0..15, value = index + 1, one event every 100 ms (each in a block of its own)
+//   3 s    controller 1 on all 16 channel indexes in ONE block (values 33..48): tests whether several events of one controller in one block are merged
+//   4 s    controllers 7, 64 and 74 (values 100+i, 40+i, 20+i) on the indexes 0, 1, 2, 3, 8, 15, 100 ms apart
+//   6.5 s  note on 36+index, velocity 60 + round % 40, on all 16 indexes (150 ms apart, 100 ms long), note id -1
+//   9.3 s  the same with its own note id (1000 + round % 100 * 16 + index)
+//   12.1 s pitch bend (up, then centre 50 ms later) / 12.7 s channel pressure (30+i) / 13.3 s poly pressure on note 60 (40+i) / 13.9 s program change (5+i), on the indexes 0, 1, 2, 3, 8, 15
+// Note: the program change can change the sound of the instrument on the receiving track.
+namespace {
+struct MapEv { int32_t ms; uint8_t kind, ch, d1, d2; }; // kind: 1 controller, 2 note on, 3 note off, 4 note on with id, 5 note off with id, 6 pitch bend, 7 channel pressure, 8 poly pressure, 9 program change
+constexpr int32_t kMapCycleMs = 16000;
+const uint8_t kMapIdx[6] = {0, 1, 2, 3, 8, 15};
+void mapTable(std::vector<MapEv> &v) {
+    v.clear();
+    for (int i = 0; i < 16; i++) v.push_back({1000 + i * 100, 1, (uint8_t)i, 1, (uint8_t)(i + 1)});
+    for (int i = 0; i < 16; i++) v.push_back({3000, 1, (uint8_t)i, 1, (uint8_t)(33 + i)});
+    for (int j = 0; j < 6; j++) {
+        const uint8_t i = kMapIdx[j];
+        v.push_back({4000 + j * 100, 1, i, 7, (uint8_t)(100 + i)});
+        v.push_back({4700 + j * 100, 1, i, 64, (uint8_t)(40 + i)});
+        v.push_back({5400 + j * 100, 1, i, 74, (uint8_t)(20 + i)});
+    }
+    for (int i = 0; i < 16; i++) { v.push_back({6500 + i * 150, 2, (uint8_t)i, (uint8_t)(36 + i), 0}); v.push_back({6600 + i * 150, 3, (uint8_t)i, (uint8_t)(36 + i), 0}); }
+    for (int i = 0; i < 16; i++) { v.push_back({9300 + i * 150, 4, (uint8_t)i, (uint8_t)(36 + i), 0}); v.push_back({9400 + i * 150, 5, (uint8_t)i, (uint8_t)(36 + i), 0}); }
+    for (int j = 0; j < 6; j++) {
+        const uint8_t i = kMapIdx[j];
+        v.push_back({12100 + j * 100, 6, i, 0, (uint8_t)(80 + i)});
+        v.push_back({12150 + j * 100, 6, i, 0, 64});
+        v.push_back({12700 + j * 100, 7, i, (uint8_t)(30 + i), 0});
+        v.push_back({13300 + j * 100, 8, i, 60, (uint8_t)(40 + i)});
+        v.push_back({13900 + j * 100, 9, i, (uint8_t)(5 + i), 0});
+    }
+    std::stable_sort(v.begin(), v.end(), [](const MapEv &a, const MapEv &b) { return a.ms < b.ms; });
+}
+} // namespace
+
+void CompanionProcessor::mapProcess(ProcessData &data) {
+    static const std::vector<MapEv> tab = [] { std::vector<MapEv> v; v.reserve(256); mapTable(v); return v; }(); // (built in the first block: this is the probe build, not the normal one)
+    IEventList *out = data.outputEvents;
+    const int32 n = data.numSamples;
+    const int64_t rate = (int64_t)(sampleRate_ > 1000.0 ? sampleRate_ : 48000.0);
+    if (!out) {
+        if (!spikeNoListLogged_) { spikeNoListLogged_ = true; LogRecord r; r.type = LT_SPIKE; r.a = 4; push(r); }
+        spikeClock_ += n;
+        return;
+    }
+    const int64_t blockEnd = spikeClock_ + n;
+    for (;;) {
+        if (mapIdx_ >= (int32_t)tab.size()) {
+            if (mapBase_ + kMapCycleMs * rate / 1000 > blockEnd) break;
+            mapBase_ += kMapCycleMs * rate / 1000; mapIdx_ = 0; mapRound_++;
+        }
+        const MapEv &m = tab[(size_t)mapIdx_];
+        const int64_t due = mapBase_ + m.ms * rate / 1000;
+        if (due >= blockEnd) break;
+        const int32 off = due > spikeClock_ ? (int32)(due - spikeClock_) : 0;
+        Event e = {};
+        e.busIndex = 0; e.sampleOffset = off;
+        e.flags = spikeLive_ ? (uint16)Event::kIsLive : (uint16)0;   // map+live: the events are flagged "played live" (VST3: from a keyboard), to see whether Live then lights its MIDI indicator
+        int32 id = 0;
+        const int16 ch = (int16)m.ch;
+        switch (m.kind) {
+        case 1: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = m.d1; e.midiCCOut.value = (int8)m.d2; break;
+        case 2: case 4:
+            id = m.kind == 4 ? 1000 + (mapRound_ % 100) * 16 + m.ch : -1;
+            e.type = Event::kNoteOnEvent; e.noteOn.channel = ch; e.noteOn.pitch = m.d1; e.noteOn.velocity = (float)(60 + mapRound_ % 40) / 127.f; e.noteOn.noteId = id; break;
+        case 3: case 5:
+            id = m.kind == 5 ? 1000 + (mapRound_ % 100) * 16 + m.ch : -1;
+            e.type = Event::kNoteOffEvent; e.noteOff.channel = ch; e.noteOff.pitch = m.d1; e.noteOff.velocity = 0.f; e.noteOff.noteId = id; break;
+        case 6: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kPitchBend; e.midiCCOut.value = (int8)m.d1; e.midiCCOut.value2 = (int8)m.d2; break;
+        case 7: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kAfterTouch; e.midiCCOut.value = (int8)m.d1; break;
+        case 8: e.type = Event::kPolyPressureEvent; e.polyPressure.channel = ch; e.polyPressure.pitch = m.d1; e.polyPressure.pressure = (float)m.d2 / 127.f; e.polyPressure.noteId = -1; break;
+        default: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kCtrlProgramChange; e.midiCCOut.value = (int8)m.d1; break;
+        }
+        out->addEvent(e);
+        LogRecord r;
+        r.type = LT_SPIKE; r.a = 7; r.b = (uint16_t)(m.ch | (m.kind << 8)); r.c = m.d1; r.d = m.d2; r.i = spikeClock_ + off; r.v[0] = mapRound_; r.v[1] = id == -1 ? 0 : id;
+        push(r);
+        mapIdx_++;
     }
     spikeClock_ = blockEnd;
 }
