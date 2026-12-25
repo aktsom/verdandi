@@ -1,3 +1,7 @@
+## P2u: plan for real MIDI output ports (documentation only, nothing built)
+- `plugin/docs/design-midi-ports.md` (the plan, decisions D1 to D6 for the owner), `plugin/docs/phase-p2u.md`. The VST3-output idea for B2 is dropped (spike findings recorded in `design-midi-devices.md`).
+- Checked in code: the standalone already sends to real ports (WinMM `midiOutShortMsg`); the plug-in's companion opens no port until a mapping names it, lists input ports only, and does not list unnamed devices at all. Not verified (needs the owner on Windows): several clients on one loopMIDI output, Live holding the output, flush of hanging notes by the driver.
+
 ## P2t: findings of the MIDI-out spike and a second spike with four outputs
 - Findings and analysis: `plugin/docs/phase-p2t.md`, `plugin/docs/design-midi-devices.md` (B2 direction: several virtual devices "Verdandi host 1..N", each with its own output; fallbacks channel plus filter, loopMIDI). B2 is not built.
 - Spike 2 (`COMPANION_MIDI_SPIKE`, own zip, no -latest copy): four event output buses, one note each on channel 1 (60, 64, 67, 72), bus 1 also a controller 1 and a pitch bend on three channels as a probe. Cause of the missing CC and the channel shift: not proved, so nothing was "fixed" (see the note).

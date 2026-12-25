@@ -209,3 +209,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2S-5** The spike is a compile-time option, not a runtime switch alone: a build without it declares no output bus, so the normal zip cannot change what Live caches about the plug-in. The spike zip is the normal zip with two files replaced, under its own name, with no -latest copy.
 - **D-P2T-1** The missing CC and the channel shift of the P2s spike were not fixed by a guess: our events follow the SDK, the cause is in Live and is not proved. Spike 2 sends the controller and the bend on channels 0, 1 and 2 so that the owner's monitor settles it.
 - **D-P2T-2** B2 direction (the owner's choice): several virtual devices "Verdandi host 1..N", each tied to its own output; fallbacks channel plus filter, then real loopMIDI ports.
+
+## P2u: real MIDI output ports (plan only)
+- **D-P2U-1** The VST3 MIDI-output direction for B2 is dropped (Live merges outputs into one stream). Real ports made by the owner in loopMIDI replace it. Questions D1 to D6 for the owner are at the end of `plugin/docs/design-midi-ports.md`; nothing is built until they are answered.

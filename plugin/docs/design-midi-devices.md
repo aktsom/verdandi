@@ -112,7 +112,7 @@ Effort: about three days (declaration and ring one day, the norns send path and 
 
 ---
 
-## B2 findings from the MIDI-out spikes (P2s, P2t) and the preferred direction
+## B2 findings from the MIDI-out spikes (P2s, P2t). DIRECTION DROPPED in P2u: real MIDI ports replace it, see `design-midi-ports.md`
 
 What the owner found with the P2s spike (Live 12.4.17, Windows 11):
 - Live offers the Verdandi track as a MIDI From source for another MIDI track. The second dropdown has only Pre FX, Post FX and the plug-in itself: **no channel chooser for a track source**, so "one output bus with 16 channels, one track per channel" does not work in Live as it stands.
@@ -127,3 +127,11 @@ Fallbacks, in this order:
 What the second spike (P2t, four outputs) must answer before B2 is designed further: whether Live lists the four outputs separately, which note reaches which track, and what happens to CC and pitch bend. If Live shows only the first bus, the direction above falls back to the channel idea or to loopMIDI.
 
 Not built: B2. Nothing in the normal plug-in changed.
+
+
+### Final findings (P2u), short
+- Live 12.4.17 offers a plug-in's MIDI output as a MIDI From source on another track, with only the tap points Pre FX, Post FX and the plug-in itself, and no channel chooser.
+- Notes and pitch bend arrived. CC 1 did not arrive in either spike.
+- A single output kept the channels, shifted by one.
+- With four declared outputs Live listed only one choice, merged all four into one stream and showed the bus number in the channel number.
+- So one plug-in gives one merged MIDI stream and cannot give several selectable outputs. The "Verdandi host 1..N" idea and the channel-plus-filter idea are dropped; real MIDI output ports (loopMIDI, made by the owner) replace them. Plan: `design-midi-ports.md`.
