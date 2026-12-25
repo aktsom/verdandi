@@ -40,6 +40,7 @@ int vmidi_monitor_all_ports(char *buf, size_t n);
 void vmidi_monitor_set_devices_conf(const char *path_or_null);
 /* P2s: switch ONE PORT (port_index, 0 based) of the device with this key on or off: writes the file (atomically), takes effect within one scan (that port leaves norns' list and comes back in the same slot, the other ports of the device are not touched). returns 1 done, 0 not a port of the last scan, -1 the file could not be written */
 int vmidi_monitor_set_off(const char *key, int port_index, int off);
+int vmidi_monitor_name_set_off(const char *name, int off); /* P2v: the plug-in's own device "Verdandi host", by its exact name: 1 done, 0 no file, -1 not written */
 /* 1 if every port of the device with this key is off now (of the last scan) */
 int vmidi_monitor_key_off(const char *key);
 /* 1 if a port label ("Name", "Name 2" for port 2) or a device name belongs to a device that is off: also for one that is not connected (by the saved name) */

@@ -79,6 +79,8 @@ jobs:
           "$RUNNER_TEMP/push_active_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src plugin/tests/instance_numbers_test.cc -o "$RUNNER_TEMP/instance_numbers_test"
           "$RUNNER_TEMP/instance_numbers_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src -Iplugin/ipc plugin/tests/midi_out_test.cc -o "$RUNNER_TEMP/midi_out_test" -lrt
+          "$RUNNER_TEMP/midi_out_test"
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Iplugin/src plugin/tests/midi_push_gate_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_gate_test"
           "$RUNNER_TEMP/midi_push_gate_test"
           # P2c: the snapshot of an instance's settings: made by Lua (a real folder), restored by C++ into an empty folder, compared file by file; paths outside the settings are refused; nothing that is there is overwritten
@@ -151,7 +153,7 @@ jobs:
       - name: logs of the test host (for the record)
         if: always()
         run: head -c 6000 "$RUNNER_TEMP/l6.log" || true
-      # P2s: the MIDI-out spike is a second build of the same sources with COMPANION_MIDI_SPIKE (an event output bus, test MIDI only with VERDANDI_MIDI_SPIKE=1). It goes into its own zip; the normal build above is not it.
+      # P2s/P2v: the MIDI-out CC probe is a second build of the same sources with COMPANION_MIDI_SPIKE (the normal MIDI out, plus test controllers only with VERDANDI_MIDI_SPIKE=cc or cc+data). It goes into its own zip; the normal build above is not it.
       - name: P2s spike build (separate folder) and its test on the plug-in as built
         run: |
           SHORT="${GITHUB_SHA:0:7}"
@@ -159,8 +161,8 @@ jobs:
           cmake --build build-spike --config Release --target companion_6mono companion_3stereo companion_test_host norns-companion validator
           build-spike/bin/Release/companion_test_host.exe "build-spike/VST3/Release/companion_6mono.vst3" 6 1 "$(cygpath -w "$RUNNER_TEMP/s6.log")" "$(cygpath -w "$PWD/build-spike/stub")" spike 0
           build-spike/bin/Release/companion_test_host.exe "build-spike/VST3/Release/companion_3stereo.vst3" 3 2 "$(cygpath -w "$RUNNER_TEMP/s3.log")" "$(cygpath -w "$PWD/build-spike/stub")" spike 0
-          # the Steinberg validator on the spike build (four event output buses must not upset it)
-          VERDANDI_MIDI_SPIKE=1 build-spike/bin/Release/validator.exe "build-spike/VST3/Release/companion_6mono.vst3" > "$RUNNER_TEMP/sval.txt" 2>&1 || true
+          # the Steinberg validator on the probe build (the event output bus must not upset it)
+          VERDANDI_MIDI_SPIKE=cc build-spike/bin/Release/validator.exe "build-spike/VST3/Release/companion_6mono.vst3" > "$RUNNER_TEMP/sval.txt" 2>&1 || true
           tail -4 "$RUNNER_TEMP/sval.txt"
           grep -q ' 0 tests failed' "$RUNNER_TEMP/sval.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

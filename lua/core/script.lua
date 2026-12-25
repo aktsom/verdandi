@@ -137,6 +137,7 @@ Script.clear = function()
   try("grid", function() grid.cleanup() end)
   try("arc", function() arc.cleanup() end)
   try("midi", function() midi.cleanup() end)
+  try("host midi", function() if _norns.host_midi_flush ~= nil then _norns.host_midi_flush() end end) -- P2v (the plug-in only): notes a script left on the device "Verdandi host" are let go
   -- Linux desktop and Windows (M51): a script that wraps _norns.midi.event (cheat codes 2's bundled passthrough does) leaves its wrapper behind after a close, and it then fails on every MIDI message with the script's
   -- globals gone; opened again it wrapped the wrapper. back to what the handler was before the script ran (the Mac, as upstream norns, keeps it)
   if desktop and Script.midi_event_pre ~= nil and _norns.midi and _norns.midi.event ~= Script.midi_event_pre then

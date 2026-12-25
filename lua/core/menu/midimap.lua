@@ -132,6 +132,8 @@ function m.device_choices(for_global)
   end
   -- P2r (Windows): a device that is switched off (SYSTEM > DEVICES > MIDI) keeps its row and its text and says so: (OFF). Nothing of it is opened, so a mapping that names it hears nothing until it is on
   local function off_tag(n)
+    -- P2v: the device "Verdandi host" has a switch for what scripts SEND to it; what the host sends in is not switched, so a mapping that reads it keeps working: no (OFF) here
+    if type(n) == "string" and n:lower() == "verdandi host" then return "" end
     if _norns ~= nil and _norns.midi_port_off ~= nil and _norns.midi_port_off(n) then return " (OFF)" end
     return ""
   end

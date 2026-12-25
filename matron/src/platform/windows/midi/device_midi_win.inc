@@ -183,6 +183,7 @@ void dev_midi_deinit(void *self) {
     if (midi->win_port != NULL && strncmp(((struct dev_common *)self)->path, "host:", 5) == 0) {
         vcomp_clear_midi_callback(midi->win_port); // only if it is still this port's: a device that was opened again has set its own already
         vcomp_clear_clock_callback(midi->win_port);
+        vcomp_host_midi_flush(); // P2v: a note that is on is let go when the device goes
         fprintf(stderr, "midi: the host device is closed\n");
     }
 #endif
@@ -223,8 +224,13 @@ void *dev_midi_start(void *self) {
 int dev_midi_win_is_off(void *self) {
     struct dev_midi *midi = (struct dev_midi *)self;
     struct dev_common *base = (struct dev_common *)self;
+#ifdef VERDANDI_COMPANION
+    if (midi != NULL && base->path != NULL && strncmp(base->path, "host:", 5) == 0) {
+        return vcomp_host_out_is_off() ? 1 : 0; // P2v: "Verdandi host": its output is switched (what a script sends); what the host sends in is not
+    }
+#endif
     if (midi == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
-        return -1; // the OSC input and the host device are not switched
+        return -1; // the OSC input is not switched
     }
     return midi->win_off ? 1 : 0;
 }
@@ -232,6 +238,13 @@ int dev_midi_win_is_off(void *self) {
 // P2r/P2s (Lua: _norns.midi_set_off): switch THIS PORT (this row of the page) on or off (the file, then one scan: the port leaves and comes back in the same slot, no other port is touched). 1 done, 0 not a port, -1 not written
 int dev_midi_win_set_off(void *self, int off) {
     struct dev_common *base = (struct dev_common *)self;
+#ifdef VERDANDI_COMPANION
+    if (base != NULL && base->path != NULL && strncmp(base->path, "host:", 5) == 0) {
+        int r = vmidi_monitor_name_set_off("Verdandi host", off);
+        if (r > 0) vcomp_host_out_gate(off); // at once (the notes that hang are let go first); the file is the same for every instance, the others see it at their next scan
+        return r;
+    }
+#endif
     if (base == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
         return 0;
     }
@@ -240,6 +253,11 @@ int dev_midi_win_set_off(void *self, int off) {
 
 ssize_t dev_midi_send(void *self, uint8_t *data, size_t n) {
     struct dev_midi *midi = (struct dev_midi *)self;
+#ifdef VERDANDI_COMPANION
+    if (strncmp(((struct dev_common *)self)->path, "host:", 5) == 0) {
+        return (ssize_t)vcomp_host_midi_out(data, n); // P2v: what a script sends to "Verdandi host" leaves the plug-in as MIDI events (the pump queues it for the plug-in)
+    }
+#endif
     if (midi->win_port == NULL) {
         return -1;
     }

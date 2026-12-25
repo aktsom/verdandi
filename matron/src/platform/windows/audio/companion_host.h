@@ -79,6 +79,15 @@ void vcomp_set_midi_callback(vcomp_midi_fn fn, void *user);
  * spacing of an encoder's messages and not the burst the host's block makes of them. VERDANDI_HOST_CC_PACE_US=0 switches it off */
 double vcomp_midi_event_delay_us(void);
 
+/* P2v: MIDI out of the plug-in. vcomp_host_midi_out takes the bytes a script sent to the device "Verdandi host" (any number of channel messages, running status allowed) and queues them for the plug-in; real-time messages
+ * (clock and the like) and system exclusive are not sent. Returns the bytes taken, or -1 (no plug-in memory, or the device is switched off). vcomp_host_midi_flush lets go of every note that is on and every sustain
+ * pedal that is down (returns the number of messages made); vcomp_host_out_gate(1) does it and then ignores sends (the device is switched off), vcomp_host_out_gate(0) lets them through again. */
+int vcomp_host_midi_out(const uint8_t *data, size_t n);
+unsigned vcomp_host_midi_flush(void);
+void vcomp_host_out_gate(int off);
+int vcomp_host_out_is_off(void);
+void vcomp_host_out_counts(uint64_t *ignored_rt, uint64_t *ignored_other);
+
 /* the same, but a callback is only removed if it is still the one `user` set (a device that is opened again sets the new one first and the old one's close must not take it away) */
 void vcomp_clear_midi_callback(void *user);
 

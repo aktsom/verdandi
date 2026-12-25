@@ -6,6 +6,8 @@
 // STUB_DEV_CHOICE=<text> (P2b: the choice of real grids and arcs this instance tells the plug-in to keep in the project; the window text always says what the project handed over),
 // P2c: STUB_SNAPSHOT=<text> (the snapshot of settings this instance tells the plug-in to keep; the window text says what the project handed over), STUB_EXIT42_FILE=<file> + STUB_EXIT42_N=<n> (the first n runs
 // end with exit code 42 after a moment, as SYSTEM > RESTART does: the file counts the runs),
+// P2v (MIDI out): STUB_MIDI_OUT="<ms>:<status hex>:<d1>:<d2>[:<dt us>];..." queues the messages in the plug-in's MIDI out ring <ms> after the first host block (the message is stamped now + dt),
+// STUB_MIDI_OUT_BURST=<n> queues n note messages at once at the first block and writes "sent=<accepted> dropped=<refused>" into the file STUB_MIDI_OUT_REPORT,
 // STUB_ENGINE=up|fail|never (the sound engine: up after STUB_ENGINE_MS (default 300) / failed with STUB_ENGINE_TEXT / starting for ever; default up)
 #include <chrono>
 #include <cmath>
@@ -13,6 +15,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "companion_ipc.h"
 
@@ -119,6 +122,25 @@ int main(int argc, char **argv) {
 
     static float L[CIPC_MAX_BLOCK], R[CIPC_MAX_BLOCK];
     static cipc_midi ev[256];
+    // P2v: the scripted MIDI out
+    struct OutMsg { long ms; uint8_t st, d1, d2; long dtUs; bool done; };
+    std::vector<OutMsg> outScript;
+    if (const char *sc = std::getenv("STUB_MIDI_OUT")) {
+        std::string all = sc;
+        size_t pos = 0;
+        while (pos < all.size()) {
+            size_t e = all.find(';', pos);
+            if (e == std::string::npos) e = all.size();
+            std::string one = all.substr(pos, e - pos);
+            pos = e + 1;
+            long ms = 0, dt = 0;
+            unsigned st = 0, d1 = 0, d2 = 0;
+            if (std::sscanf(one.c_str(), "%ld:%x:%u:%u:%ld", &ms, &st, &d1, &d2, &dt) >= 4) outScript.push_back({ms, (uint8_t)st, (uint8_t)d1, (uint8_t)d2, dt, false});
+        }
+    }
+    const long burstN = std::atol(envs("STUB_MIDI_OUT_BURST", "0"));
+    bool burstDone = false;
+    auto tRun = std::chrono::steady_clock::time_point{};
     double phase = 0;
     uint64_t lastHb = cipc_load(&s->plug_heartbeat);
     auto lastHbAt = std::chrono::steady_clock::now();
@@ -170,6 +192,25 @@ int main(int argc, char **argv) {
         if (r < 0) {
             cipc_store(&s->comp_state, CIPC_ST_STOPPED);
             return 0;
+        }
+        if (r > 0 && tRun == std::chrono::steady_clock::time_point{}) tRun = now;
+        if (tRun != std::chrono::steady_clock::time_point{}) {
+            const double since = std::chrono::duration<double, std::milli>(now - tRun).count();
+            for (auto &m : outScript)
+                if (!m.done && since >= (double)m.ms) {
+                    m.done = true;
+                    cipc_comp_push_out(&c, m.st, m.d1, m.d2, cipc_now_us() + (uint64_t)m.dtUs);
+                }
+            if (burstN > 0 && !burstDone) {
+                burstDone = true;
+                for (long i = 0; i < burstN; i++) cipc_comp_push_out(&c, (uint8_t)((i & 1) ? 0x80 : 0x90), (uint8_t)(24 + ((i >> 1) % 80)), (uint8_t)((i & 1) ? 0 : 100), cipc_now_us());
+                if (const char *rf = std::getenv("STUB_MIDI_OUT_REPORT")) {
+                    if (FILE *f = std::fopen(rf, "wb")) {
+                        std::fprintf(f, "sent=%llu dropped=%llu\n", (unsigned long long)cipc_load(&s->comp_out_sent), (unsigned long long)cipc_load(&s->comp_out_dropped));
+                        std::fclose(f);
+                    }
+                }
+            }
         }
         if (r == 0) continue;
         cipc_store(&s->comp_state, CIPC_ST_RUNNING);

@@ -226,6 +226,29 @@ int main(int argc, char **argv) {
     vmidi_monitor_scan();
     CHECK(vmidi_monitor_set_off("winmm:arturia beatstep pro", 0, 1) == -1, "a file that cannot be written says so");
 
+    // 12. P2v: the plug-in's own device "Verdandi host" is switched by its exact name, through the same file (the other devices are not touched, and the page's word follows the file)
+    {
+        vmidi_monitor_set_devices_conf(path.c_str());
+        vmidi_monitor_scan();
+        CHECK(!vmidi_monitor_port_off("Verdandi host"), "the host device is on to start with");
+        const int arturia_open = open_count_of("Arturia");
+        CHECK(vmidi_monitor_name_set_off("Verdandi host", 1) == 1, "switch the host device off");
+        CHECK(vmidi_monitor_port_off("Verdandi host") == 1, "the page's word reads off");
+        vmidi_monitor_scan();
+        CHECK(open_count_of("Arturia") == arturia_open, "no other device is touched");
+        {
+            vmidi::devconf::Store st;
+            vmidi::devconf::load(path, &st);
+            bool has = false;
+            for (auto &l : st.off) has = has || l == "Verdandi host";
+            CHECK(has, "the file holds the exact name 'Verdandi host'");
+        }
+        CHECK(vmidi_monitor_name_set_off("Verdandi host", 0) == 1 && !vmidi_monitor_port_off("Verdandi host"), "switch it on again");
+        CHECK(vmidi_monitor_name_set_off("Verdandi host", 0) == 1, "on twice is fine");
+        vmidi_monitor_set_devices_conf("");
+        CHECK(vmidi_monitor_name_set_off("Verdandi host", 1) == 0, "without a file nothing can be switched (the old behaviour)");
+    }
+
     printf(fails == 0 ? "midi_onoff: all passed\n" : "midi_onoff: %d FAILED\n", fails);
     return fails == 0 ? 0 : 1;
 }

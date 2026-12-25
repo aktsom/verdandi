@@ -12,7 +12,7 @@ TAG=plugin-test-latest
 RUN_URL="${GITHUB_SERVER_URL:-https://github.com}/$REPO/actions/runs/${GITHUB_RUN_ID:-0}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 cp "$ZIP_DIR/$NAME" "$ZIP_DIR/$NAME.sha256" "$WORK/"
-printf 'MIDI-out spike (P2s): commit %s\nrun %s\nnot a release of the plug-in: an experiment, inert unless the user environment variable VERDANDI_MIDI_SPIKE=1 is set\n' "$SHA" "$RUN_URL" > "$WORK/BUILD-SPIKE.txt"
+printf 'MIDI-out CC probe (P2v): commit %s\nrun %s\nnot a release of the plug-in: an experiment, inert unless the user environment variable VERDANDI_MIDI_SPIKE is cc or cc+data\n' "$SHA" "$RUN_URL" > "$WORK/BUILD-SPIKE.txt"
 "$GH" release view "$TAG" --repo "$REPO" > /dev/null 2>&1 || { echo "ERROR: the release $TAG does not exist"; exit 1; }
 "$GH" release upload "$TAG" "$WORK/$NAME" "$WORK/$NAME.sha256" "$WORK/BUILD-SPIKE.txt" --repo "$REPO" --clobber
 "$GH" release view "$TAG" --repo "$REPO" --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[] | .name' \

@@ -212,3 +212,12 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## P2u: real MIDI output ports (plan only)
 - **D-P2U-1** The VST3 MIDI-output direction for B2 is dropped (Live merges outputs into one stream). Real ports made by the owner in loopMIDI replace it. Questions D1 to D6 for the owner are at the end of `plugin/docs/design-midi-ports.md`; nothing is built until they are answered.
+
+## P2v: MIDI out of the plug-in (B2, one output per instance)
+- **D-P2V-0** (the owner's) Real loopMIDI ports are parked; each instance has ONE output through "Verdandi host". Several outputs per instance later as real ports, if needed.
+- **D-P2V-1** The "Verdandi host" switch: off = sends do nothing (and a hanging note is let go first); what the host sends IN is not switched off (the owner wrote "sends do nothing"). The switch is kept in `midi_devices.conf` under the exact name `Verdandi host`, so it is **shared by all instances** (as for every device). Alternatives for the owner: (b) off also stops what Live sends in, like every other device; (c) a switch per instance (kept in the project, not in the shared file).
+- **D-P2V-2** Controllers, program change, channel pressure and pitch bend leave as `kLegacyMIDICCOutEvent` (the way the spikes did); notes and polyphonic pressure as their own events. Not changed until the CC probe says which variant Live passes.
+- **D-P2V-3** Hanging notes after the host deactivates or removes the plug-in can only be let go in the next block the host gives (VST3 has no other way). Stated, not worked around.
+- **D-P2V-4** Channels are sent as the script uses them. A compensation for the shift Live showed is offered in `phase-p2v.md` with its risks and is NOT built; the owner decides after the probe (recommendation: not before the probe shows the pattern; if wanted, a setting per kind, off by default).
+- **D-P2V-5** The flush on script stop is one nil-guarded line in `lua/core/script.lua` (`_norns.host_midi_flush`, which exists only in the companion): macOS, Linux and the standalone do not change.
+- **D-P2V-6** Protocol version 9, with an explicit "other version" answer (exit code 78) instead of a silent time-out.

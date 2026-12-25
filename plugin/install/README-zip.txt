@@ -35,6 +35,20 @@ MIDI, CLOCK AND THE TEST SCRIPT
   a tone on every note. It needs no grid, no mods and no other script. Use it first when a script does not react.
   Freeze or export in Live: the plug-in is real-time only and gives silence plus a warning; the running Verdandi is kept as it is during the render and plays again afterwards.
 
+MIDI OUT: A SCRIPT PLAYS A LIVE TRACK (build of P2v)
+  What a script or mod sends to the norns device "Verdandi host" leaves the plug-in as MIDI. ONE output per plug-in instance, so each instance feeds its own track. Only note on / off, polyphonic pressure, controllers,
+  program change, channel pressure and pitch bend go out, on the channel the script used. NO MIDI clock, start, stop or other real-time message, and no system exclusive, goes out.
+  SET UP (Live 12):
+    1. In Verdandi, SYSTEM > DEVICES > MIDI: put "Verdandi host" in a slot (it is in the list as soon as the plug-in runs); the word on the right says on or off (E3 switches it).
+       The script or mod then chooses that slot as its MIDI device (a script's own device list; sidvagn and the nb voices list it by name).
+    2. Add a second MIDI track in Live with an instrument. Set its "MIDI From" to the Verdandi track (the track with this plug-in) and the second box to the plug-in itself (not Pre FX / Post FX).
+       Set "Monitor" to In (or arm the track).
+    3. Play the script: the instrument on the second track plays. Two instances = two tracks, each takes its own.
+  The plug-in window has a line "MIDI out: notes, bend, CC, other, dropped": the counts of what went out. If "dropped" counts up, the host or the queue refused events.
+  Hanging notes: when a script stops, when "Verdandi host" is switched off, and when the plug-in is switched off in Live (Device On/Off) or removed, the notes that are on are ended with note offs and the sustain pedal is released.
+  Live can only be sent these at the next block: if a note still hangs after the plug-in is removed, play the track's instrument once or press Stop. Switching "Verdandi host" off only stops what the scripts send OUT; what Live sends IN keeps working.
+  Known from the earlier tests: Live 12.4.17 showed the channels one higher than the plug-in sent, and controller 1 did not arrive in the MIDI monitor; notes and pitch bend did. The plug-in sends exactly what the script sends (no correction).
+
 VIRTUAL GRID AND ARC OF EACH INSTANCE
   In an instance's norns window the GRID and ARC buttons open that instance's own virtual grid (64, 128 or 256 keys, rotation, brightness as in the standalone) and arc. Their windows are titled with the instance
   ("Verdandi plug-in 2 - grid") and open where you left them (per instance). They are real devices for that instance's norns: they show up in SYSTEM > DEVICES > GRID / ARC, the grid takes port 1 by itself (choose

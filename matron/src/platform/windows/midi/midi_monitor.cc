@@ -17,6 +17,9 @@
 static const vmidi_backend *BE;
 static vmidi_sink SINK;
 static std::string IGNORE_LIST;
+#ifdef VERDANDI_COMPANION
+extern "C" void vcomp_host_out_gate(int off);
+#endif
 static bool IGNORE_ON;
 static pthread_mutex_t LK = PTHREAD_MUTEX_INITIALIZER;
 static std::vector<vmidi::Device> SCAN;                 // the last scan, without the ignored ones
@@ -188,6 +191,14 @@ int vmidi_monitor_scan(void) {
         OFFLABELS = offl;
         KNOWNLABELS = known;
         pthread_mutex_unlock(&LK);
+#ifdef VERDANDI_COMPANION
+        if (have) {   // P2v: the plug-in's own device "Verdandi host" is switched by the same file (its exact name): a switch made in another instance is seen here; going off lets go of the notes that hang
+            vmidi::devconf::Seen hs;
+            hs.name = hs.base = "Verdandi host";
+            hs.ids.push_back(hs.name);
+            vcomp_host_out_gate(vmidi::devconf::is_off(st, hs) ? 1 : 0);
+        }
+#endif
     }
     pthread_mutex_lock(&LK);
     bool track = ALLOW_ON;                 // the plug-in's companion: the ports that are open for a device are watched
@@ -450,6 +461,32 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
     }
     fprintf(stderr, "midi: port '%s' switched %s by the page\n", me.name.c_str(), off ? "off" : "on");
     vmidi_monitor_poke_now();
+    return 1;
+}
+
+// P2v: the device "Verdandi host" (the plug-in's own, it has no port of the system) is switched by name: the exact name is what the file holds
+int vmidi_monitor_name_set_off(const char *name, int off) {
+    pthread_mutex_lock(&LK);
+    if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); return 0; }
+    vmidi::devconf::Seen me;
+    me.name = me.base = name;
+    me.ids.push_back(me.name);
+    vmidi::devconf::Store st;
+    vmidi::devconf::load(DEVCONF_PATH, &st);   // what another program wrote a moment ago is kept
+    std::vector<vmidi::devconf::Seen> seen;
+    seen.push_back(me);
+    vmidi::devconf::set_off(&st, me, off != 0, seen);
+    bool ok = vmidi::devconf::save(DEVCONF_PATH, st);
+    if (ok) {
+        DEVCONF = st;
+        DEVCONF_STAMP = vmidi::devconf::stamp(DEVCONF_PATH);
+    }
+    pthread_mutex_unlock(&LK);
+    if (!ok) {
+        fprintf(stderr, "midi: could not write %s: the switch is not kept\n", DEVCONF_PATH.c_str());
+        return -1;
+    }
+    fprintf(stderr, "midi: device '%s' switched %s by the page\n", name, off ? "off" : "on");
     return 1;
 }
 

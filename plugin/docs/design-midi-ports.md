@@ -1,6 +1,6 @@
 # Plan (nothing built): scripts and mods send MIDI to real Windows output ports (loopMIDI)
 
-Status: **plan only, written in P2u. No code was changed.** Branch `plugin`. The owner decides first (section "Decisions"); then the steps in section 9 are built one by one.
+Status: **PARKED (P2v).** The owner decided to build ONE MIDI output per plug-in instance through the device "Verdandi host" first (`phase-p2v.md`, built). Real MIDI output ports for several outputs per instance come later, if needed; this plan stays as the record and is still valid for that later step (the ring, the note tracking and the flush of P2v are parts it would reuse). Original status: plan only, written in P2u, no code was changed. The owner decides first (section "Decisions"); then the steps in section 9 are built one by one.
 
 Tags used on every statement: **[code]** read in the code (file named), **[test]** covered by a test that exists now, **[assumption]** not verified here (needs the owner on Windows, or the system's documentation).
 

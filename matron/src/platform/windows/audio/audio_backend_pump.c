@@ -22,6 +22,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <sched.h>
 #endif
 
 #define CHUNK_MAX 4096
@@ -31,6 +32,8 @@ static int is_companion, mapped;
 static char shm_name[200];
 static unsigned c_rate = 48000, c_max_block = 1024, c_instance, c_port_base;
 static uint32_t c_id;
+
+static void mismatch_exit(void);
 
 /* ---- the command line ---- */
 int vcomp_parse_args(int argc, char **argv) {
@@ -145,7 +148,10 @@ int vcomp_dev_wanted(char *buf, size_t n) {
 const char *vcomp_snap_wanted(void) {
     if (!is_companion) return NULL;
     if (!mapped) {
-        if (cipc_guest_open(&C, shm_name, 5000) != 0) return NULL;
+        if (cipc_guest_open(&C, shm_name, 5000) != 0) {
+            if (C.why == CIPC_WHY_VERSION || C.why == CIPC_WHY_SIZE) mismatch_exit();
+            return NULL;
+        }
         mapped = 1;
     }
     return cipc_load(&C.sh->want_snap_set) ? C.sh->want_snap : NULL;
@@ -188,6 +194,17 @@ static void *cb_user;
 static unsigned period;
 static volatile int running, stop_pump;
 static int (*exit_fn)(int);
+
+/* P2v: the plug-in's shared memory is from another version of the protocol (a plug-in and a norns-companion.exe from different zips): say so in plain words and end with the exit code the plug-in knows (CIPC_EXIT_VERSION),
+ * so that its window tells the owner what to do instead of the program being started again and again. Nothing is read from a memory whose layout is not this program's */
+static void mismatch_exit(void) {
+    char buf[400];
+    fprintf(stderr, "companion: %s\n", cipc_why_text(&C, buf, sizeof buf));
+    fflush(stderr);
+    if (exit_fn) exit_fn(CIPC_EXIT_VERSION);
+    exit(CIPC_EXIT_VERSION);
+}
+
 #ifdef _WIN32
 static HANDLE thread;
 #else
@@ -305,6 +322,119 @@ static void pm_report(uint64_t now) {
             PM.cc_total ? PM.sum_delay_us / PM.cc_total : 0.0, PM.max_delay_us);
     fflush(stderr);
     memset(&PM, 0, sizeof PM);
+}
+
+/* ---- P2v: MIDI out. What a script or mod sends to the device "Verdandi host" is turned into channel messages (note on / off, pitch bend, channel and polyphonic pressure, program change, controllers) and queued in the
+ * shared memory for the plug-in, which puts them into the host's blocks. No clock, start, stop, continue, active sensing, reset or system exclusive goes out: they are counted as ignored. The notes that are on and the
+ * channels whose sustain pedal is down are tracked here, so that a script that stops, or a device that is switched off, lets them go (vcomp_host_midi_flush). The plug-in tracks what it really sent too (it ends hanging
+ * notes when the host deactivates it). Callers: norns' Lua thread (_norns.midi_send), the device layer (switch off, close), the monitor thread (a switch made in another program); a tiny spin lock keeps them apart */
+static volatile int out_lock;
+static volatile int out_off;                 /* 1: the device is switched off: sends do nothing */
+static uint32_t out_held[16][4];             /* per channel: bit n = note n is on */
+static uint16_t out_sustain;                 /* bit c = the sustain pedal of channel c is down */
+static uint64_t out_ignored_rt, out_ignored_other;
+static void out_acquire(void) {
+    while (__atomic_exchange_n(&out_lock, 1, __ATOMIC_ACQUIRE)) {
+#ifdef _WIN32
+        Sleep(0);
+#else
+        sched_yield();
+#endif
+    }
+}
+static void out_release(void) { __atomic_store_n(&out_lock, 0, __ATOMIC_RELEASE); }
+
+/* (lock held) one channel message into the ring and into the tracking. returns 1 queued, 0 not */
+static int out_emit(uint8_t status, uint8_t d1, uint8_t d2) {
+    const unsigned ch = status & 0x0f;
+    const uint8_t kind = status & 0xf0;
+    if (kind == 0x90 && d2 == 0) { status = (uint8_t)(0x80 | ch); } /* a note on with velocity 0 is a note off */
+    if (cipc_comp_push_out(&C, status, d1, d2, cipc_now_us()) != 0) return 0; /* the ring is full: counted by cipc; the note is not tracked, because it did not go */
+    if ((status & 0xf0) == 0x90) out_held[ch][d1 >> 5] |= 1u << (d1 & 31);
+    else if ((status & 0xf0) == 0x80) out_held[ch][d1 >> 5] &= ~(1u << (d1 & 31));
+    else if (kind == 0xb0) {
+        if (d1 == 64) { if (d2 >= 64) out_sustain |= (uint16_t)(1u << ch); else out_sustain &= (uint16_t)~(1u << ch); }
+        else if (d1 == 123 || d1 == 120) memset(out_held[ch], 0, sizeof out_held[ch]); /* all notes off / all sound off: the receiver lets everything go */
+    }
+    return 1;
+}
+
+/* (lock held) lets go of every note that is on and every sustain pedal that is down. returns the number of messages made */
+static unsigned out_flush_locked(void) {
+    unsigned made = 0;
+    for (unsigned ch = 0; ch < 16; ch++) {
+        for (unsigned n = 0; n < 128; n++) {
+            if (!(out_held[ch][n >> 5] & (1u << (n & 31)))) continue;
+            if (cipc_comp_push_out(&C, (uint8_t)(0x80 | ch), (uint8_t)n, 0, cipc_now_us()) == 0) made++;
+            out_held[ch][n >> 5] &= ~(1u << (n & 31)); /* (a note off that did not fit is lost: counted as dropped; the plug-in's own tracking lets the note go when the host deactivates it) */
+        }
+        if (out_sustain & (1u << ch)) {
+            if (cipc_comp_push_out(&C, (uint8_t)(0xb0 | ch), 64, 0, cipc_now_us()) == 0) made++;
+            out_sustain &= (uint16_t)~(1u << ch);
+        }
+    }
+    return made;
+}
+
+int vcomp_host_midi_out(const uint8_t *data, size_t n) {
+    if (!mapped || !data || n == 0) return -1;
+    if (__atomic_load_n(&out_off, __ATOMIC_ACQUIRE)) {
+        cipc_add(&C.sh->comp_out_off, 1);
+        return -1;
+    }
+    size_t i = 0;
+    uint8_t run = 0;
+    out_acquire();
+    while (i < n) {
+        const uint8_t b = data[i];
+        if (b >= 0xf8) { out_ignored_rt++; i++; continue; }            /* clock, start, continue, stop, active sensing, reset: not sent */
+        if (b == 0xf0) {                                                /* system exclusive: not sent */
+            while (i < n && data[i] != 0xf7) i++;
+            i++;
+            run = 0;
+            out_ignored_other++;
+            continue;
+        }
+        if (b >= 0xf1) {                                                /* the other system messages: not sent */
+            i += (b == 0xf1 || b == 0xf3) ? 2 : (b == 0xf2 ? 3 : 1);
+            run = 0;
+            out_ignored_other++;
+            continue;
+        }
+        uint8_t st;
+        if (b & 0x80) { st = b; run = b; i++; }
+        else if (run) st = run;                                         /* running status */
+        else { i++; continue; }
+        const size_t len = ((st & 0xf0) == 0xc0 || (st & 0xf0) == 0xd0) ? 1 : 2;
+        if (i + len > n) break;                                          /* cut short: dropped */
+        const uint8_t d1 = data[i] & 0x7f, d2 = len == 2 ? (data[i + 1] & 0x7f) : 0;
+        i += len;
+        out_emit(st, d1, d2);
+    }
+    out_release();
+    return (int)n;
+}
+
+unsigned vcomp_host_midi_flush(void) {
+    if (!mapped) return 0;
+    out_acquire();
+    unsigned made = out_flush_locked();
+    out_release();
+    if (made) cipc_add(&C.sh->comp_out_flushes, made);
+    return made;
+}
+
+/* the switch of the device "Verdandi host" (SYSTEM > DEVICES > MIDI): off = sends do nothing, and what is hanging is let go first. Called again with the same value: nothing happens */
+void vcomp_host_out_gate(int off) {
+    off = off ? 1 : 0;
+    if (__atomic_load_n(&out_off, __ATOMIC_ACQUIRE) == off) return;
+    __atomic_store_n(&out_off, off, __ATOMIC_RELEASE); /* first: a send that comes now is refused; one that is being made holds the lock and is finished before the flush takes it */
+    if (off) vcomp_host_midi_flush();
+}
+int vcomp_host_out_is_off(void) { return __atomic_load_n(&out_off, __ATOMIC_ACQUIRE); }
+void vcomp_host_out_counts(uint64_t *ignored_rt, uint64_t *ignored_other) {
+    if (ignored_rt) *ignored_rt = out_ignored_rt;
+    if (ignored_other) *ignored_other = out_ignored_other;
 }
 
 static void run_block(const cipc_desc *d, const cipc_midi *ev) {
@@ -496,6 +626,7 @@ static int be_list(vaud_device *out, int max) {
 static vaud_error be_open(const vaud_open_req *req, vaud_callback c, void *user, vaud_opened *res, char *err, size_t errn) {
     if (!mapped) {
         if (cipc_guest_open(&C, shm_name, 5000) != 0) {
+            if (C.why == CIPC_WHY_VERSION || C.why == CIPC_WHY_SIZE) mismatch_exit();
             snprintf(err, errn, "cannot open the plug-in's shared memory %s", shm_name);
             return VAUD_NOT_FOUND;
         }

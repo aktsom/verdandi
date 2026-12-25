@@ -209,6 +209,15 @@ do
     check(off_l:find("MIO (OFF)", 1, true) and not off_l:find("-MIO", 1, true), "P2r: an open one too")
     check(not off_l:find("PUSH 2 2 (OFF)", 1, true) and not off_l:find("ANY (OFF)", 1, true), "P2r: a device that is on is not tagged")
     eq(off_v, plain_v, "P2r: the values (what is saved) are the same, only the label says it")
+    -- P2v: "Verdandi host" has a switch for what scripts SEND; what the host sends in is not switched, so the row is never tagged (OFF)
+    do
+      add(40, "Verdandi host")
+      _norns.midi_port_off = function(n) return n == "Verdandi host" or n == "Minilab" end
+      local hl = labs_now()
+      check(hl:find("VERDANDI HOST", 1, true) and not hl:find("VERDANDI HOST (OFF)", 1, true) and hl:find("-MINILAB (OFF)", 1, true), "P2v: the host device is not tagged (OFF) while another switched-off port is: " .. hl)
+      _norns.midi.remove(40)
+      _norns.midi_port_off = function(n) return n == "Minilab" or n == "mio" end
+    end
     S.in_plugin = function() return false end
     local solo = labs_now()
     check(solo:find("MIO (ALL PORTS) (OFF)", 1, true) or solo:find("MIO (OFF)", 1, true), "P2r: the standalone's row says it too: " .. solo)

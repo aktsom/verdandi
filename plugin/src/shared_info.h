@@ -89,6 +89,12 @@ struct SharedInfo {
     std::atomic<int64_t> pushLastAtMs{0}, pushLastLatencyUs{0};
     std::atomic<uint64_t> midiDropStarting{0}, midiDropOffline{0}; // P2a: what "MIDI dropped" is made of
     std::atomic<uint64_t> compDelivered{0}, compNoDev{0}, compTicks{0}, compStarts{0}, compStops{0}, compSpps{0}, compClockNoDev{0};
+    // P2v: MIDI out of the plug-in (the device "Verdandi host" of norns): what left through the event output bus, by kind, and what did not. The companion's side (sent, dropped in its ring, ignored because the device is off) is copied from the shared memory
+    std::atomic<uint64_t> outNotes{0}, outBend{0}, outCC{0}, outOther{0}; // notes (on and off), pitch bend, controllers, the rest (pressure, program change)
+    std::atomic<uint64_t> outHostRefused{0}, outNoList{0}, outOffline{0};  // the host's event list refused an event / the host gave no output list / events that came during an offline pass
+    std::atomic<uint64_t> outReleased{0};                                  // note offs and sustain releases the plug-in made itself (the host deactivated it, the companion restarted)
+    std::atomic<uint64_t> outCompSent{0}, outCompDropped{0}, outCompOff{0}, outCompFlushes{0}; // from the companion
+    std::atomic<bool> outFlush{false};                                     // set by the main thread when the host deactivates or ends the plug-in: the next block lets hanging notes go (the host gives a plug-in no way to send events outside process())
     std::atomic<bool> offlineSilence{false};  // the host renders offline: the plug-in outputs silence and says so
     std::atomic<bool> tonesWanted{false};     // the fallback switch
     SharedInfo() {

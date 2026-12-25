@@ -7,6 +7,7 @@
 #include "companion_config.h"
 #include "link.h"
 #include "log.h"
+#include "midi_out.h"
 #include "shared_info.h"
 
 namespace companion {
@@ -39,6 +40,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     void renderTones(Steinberg::Vst::ProcessData &data);
     void renderMain(Steinberg::Vst::ProcessData &data, const cipc_desc &desc, bool offline);
     void queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset);
+    void emitMidiOut(Steinberg::Vst::ProcessData &data); // P2v: what norns sent to the device "Verdandi host" goes into this block as VST3 events
 
     std::shared_ptr<SharedInfo> info_;
     InstanceTag tag_;
@@ -66,12 +68,17 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
     std::chrono::steady_clock::time_point winStart_;
     bool speedWarned_ = false;
+    // P2v: MIDI out (one event output bus). All of it is fixed size: the audio thread allocates nothing
+    MidiOutTracker outTrack_;           // what the host was really given: the notes that are on, the sustain pedals that are down
+    uint64_t prevBlockUs_ = 0;          // the time the previous block began (the plug-in's clock: cipc_now_us)
+    uint32_t outEpoch_ = 0;             // the companion's epoch the output has seen (a change = it restarted: the ring is emptied, hanging notes go)
+    bool outFirstLogged_ = false;
+    cipc_midi_out obuf_[512];           // what one block takes out of the ring at most (the rest stays for the next block: nothing is dropped by this limit)
 #ifdef COMPANION_MIDI_SPIKE
-    // P2s spike (separate build only, and only when the user environment variable VERDANDI_MIDI_SPIKE=1 is set): test MIDI out of the plug-in, to see what Live does with it
-    bool spike_ = false, spikeNoListLogged_ = false;
-    int64_t spikeClock_ = 0, spikeNext_ = 0, spikeOff_[4] = {-1, -1, -1, -1};
-    int spikeSecond_ = 0;
-    uint8_t spikeNotes_[4] = {60, 64, 67, 72};   // bus 1..4
+    // P2v spike (separate build only, and only when the user environment variable VERDANDI_MIDI_SPIKE is "cc" or "cc+data"): once a second variants of controller 1 on the event output bus, to see in a MIDI monitor which one gets through
+    bool spike_ = false, spikeData_ = false, spikeNoListLogged_ = false;
+    int64_t spikeClock_ = 0, spikeNext_ = 0;
+    uint8_t spikeRaw_[2][3] = {{0xB0, 1, 80}, {0xB1, 1, 81}};
     void spikeProcess(Steinberg::Vst::ProcessData &data);
 #endif
 

@@ -313,6 +313,10 @@ void CompanionLink::publishStats() {
     info_->compLastMidi.store(cipc_load(&s->obs_last_midi), std::memory_order_relaxed);
     info_->compJumps.store(cipc_load(&s->obs_jumps), std::memory_order_relaxed);
     info_->linkCompPid.store(cipc_load(&s->comp_pid), std::memory_order_relaxed);
+    info_->outCompSent.store(cipc_load(&s->comp_out_sent), std::memory_order_relaxed);
+    info_->outCompDropped.store(cipc_load(&s->comp_out_dropped), std::memory_order_relaxed);
+    info_->outCompOff.store(cipc_load(&s->comp_out_off), std::memory_order_relaxed);
+    info_->outCompFlushes.store(cipc_load(&s->comp_out_flushes), std::memory_order_relaxed);
     info_->compDelivered.store(cipc_load(&s->comp_midi_delivered), std::memory_order_relaxed);
     info_->compNoDev.store(cipc_load(&s->comp_midi_nodev), std::memory_order_relaxed);
     info_->compTicks.store(cipc_load(&s->comp_clock_ticks), std::memory_order_relaxed);
@@ -539,6 +543,10 @@ void CompanionLink::loop() {
             }
             // P2c: exit code 42 is norns' own "restart me" (SYSTEM > RESTART; the standalone's launcher starts it again every time). It is not a crash and is never counted as one.
             // A run that stayed up a minute clears the count of crashes. A loop of restarts (more than 10 in 30 s) is stopped.
+            if (code == CIPC_EXIT_VERSION) { // P2v: norns-companion.exe found another version of the protocol in the shared memory: starting it again would not help
+                setState(kLinkFailed, "Verdandi cannot run: the plug-in and norns-companion.exe come from different builds (the protocol versions differ). Install the plug-in and the program from the same zip, and restart the host. Output is silent.");
+                return;
+            }
             const bool asked = (code == 42);
             int64_t tnow = nowMs();
             if (!asked && spawnedAtMs_ && tnow - spawnedAtMs_ > 60000) restarts_ = 0;

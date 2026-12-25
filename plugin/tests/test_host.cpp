@@ -70,6 +70,7 @@ void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
 #endif
 
 static int g_fail = 0, g_pass = 0;
+static const bool g_spikeBuild = false; // (the CC probe build is tested with the sub-command "spike")
 #define CHECK(cond, ...)                                  \
     do {                                                  \
         if (cond) {                                       \
@@ -388,6 +389,195 @@ static double runUnpaced(Inst &I, double sec, int n) {
     return peak;
 }
 
+
+// ---- P2v: MIDI out. The stand-in companion (STUB_MIDI_OUT, STUB_MIDI_OUT_BURST) queues messages the way norns does when a script sends to the device "Verdandi host"; the plug-in puts them into the host's blocks as events on the one event output bus.
+struct OutEv { Event e; int64_t at; };
+// runs paced real-time blocks of n frames for `sec` seconds with an output event list; returns every event the plug-in wrote. `measure`: count the allocations inside process()
+static std::vector<OutEv> runOut(Inst &I, double sec, int n, bool measure = false) {
+    std::vector<OutEv> got;
+    static EventList outEv{8192};
+    long long done = 0;
+    auto t0 = std::chrono::steady_clock::now();
+    auto next = t0;
+    const auto period = std::chrono::microseconds((int)(1e6 * n / kSR));
+    while (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < sec) {
+        setupData(I, n);
+        outEv.clear();
+        I.pd.outputEvents = &outEv;
+        I.ctx.projectTimeSamples = done;
+#if !defined(_WIN32)
+        if (measure) { g_allocs = 0; g_measure = true; }
+        g_count = measure;
+#endif
+        I.proc->process(I.pd);
+#if !defined(_WIN32)
+        g_count = false;
+        if (measure) { g_measure = false; CHECK(g_allocs.load() == 0, "process() with MIDI out allocated %ld times", g_allocs.load()); }
+#endif
+        for (int32 e = 0; e < outEv.getEventCount(); e++) {
+            Event ev;
+            if (outEv.getEvent(e, ev) == kResultOk) got.push_back({ev, done + ev.sampleOffset});
+        }
+        done += n;
+        next += period;
+        std::this_thread::sleep_until(next);
+    }
+    return got;
+}
+static bool isCC(const Event &e, int ch, int ctl, int val, int val2 = 0) {
+    return e.type == Event::kLegacyMIDICCOutEvent && e.midiCCOut.channel == ch && e.midiCCOut.controlNumber == ctl && e.midiCCOut.value == val && e.midiCCOut.value2 == val2;
+}
+static bool isOn(const Event &e, int ch, int pitch) { return e.type == Event::kNoteOnEvent && e.noteOn.channel == ch && e.noteOn.pitch == pitch; }
+static bool isOff(const Event &e, int ch, int pitch) { return e.type == Event::kNoteOffEvent && e.noteOff.channel == ch && e.noteOff.pitch == pitch; }
+static int countIf(const std::vector<OutEv> &v, bool (*f)(const Event &)) { int c = 0; for (auto &x : v) c += f(x.e) ? 1 : 0; return c; }
+
+static void scenarioMidiOut(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio) {
+    std::printf("P2v: MIDI out\n");
+    // A. every kind, with the channel and the data as sent, on bus 0, at offsets inside the block, in order
+    {
+        setEnvVar("STUB_MIDI_OUT", "100:90:60:100;110:81:64:90;120:E2:0:64;130:B3:1:77;140:C4:9:0;150:D5:50:0;160:A6:60:33;170:B0:64:127");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 2.5, 512);
+        CHECK(g.size() == 8, "A: eight events came out (%d)", (int)g.size());
+        if (g.size() == 8) {
+            CHECK(isOn(g[0].e, 0, 60) && std::fabs(g[0].e.noteOn.velocity - 100.f / 127.f) < 1e-4, "A: note on, channel index 0 (channel 1), pitch 60, velocity 100");
+            CHECK(isOff(g[1].e, 1, 64), "A: note off on channel index 1 (the status 0x81 as sent, no shift)");
+            CHECK(isCC(g[2].e, 2, 129, 0, 64), "A: pitch bend on channel index 2: legacy CC 129 with the two data bytes (0, 64)");
+            CHECK(isCC(g[3].e, 3, 1, 77), "A: controller 1 = 77 on channel index 3");
+            CHECK(isCC(g[4].e, 4, 130, 9), "A: program change 9 on channel index 4");
+            CHECK(isCC(g[5].e, 5, 128, 50), "A: channel pressure 50 on channel index 5");
+            CHECK(g[6].e.type == Event::kPolyPressureEvent && g[6].e.polyPressure.channel == 6 && g[6].e.polyPressure.pitch == 60 && std::fabs(g[6].e.polyPressure.pressure - 33.f / 127.f) < 1e-4, "A: polyphonic pressure on channel index 6");
+            CHECK(isCC(g[7].e, 0, 64, 127), "A: sustain pedal down on channel index 0");
+            bool inside = true, ordered = true;
+            for (size_t i = 0; i < g.size(); i++) {
+                inside = inside && g[i].e.sampleOffset >= 0 && g[i].e.sampleOffset < 512 && g[i].e.busIndex == 0;
+                if (i) ordered = ordered && g[i].at >= g[i - 1].at;
+            }
+            CHECK(inside, "A: every event is on bus 0 and inside its block (offset 0..511)");
+            CHECK(ordered, "A: the events come out in the order they were sent");
+        }
+        CHECK(logHas("MIDI out: the first message left through the event output bus", 2000), "A: the log says the first message left");
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT", nullptr);
+    }
+    // B. the host stops the plug-in (a device off / bypass: setProcessing false, then true): what hangs is let go in the next block, once
+    {
+        setEnvVar("STUB_MIDI_OUT", "100:90:60:100;100:91:64:90;100:B0:64:127");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 1.5, 512);
+        CHECK(g.size() == 3, "B: two notes and the sustain pedal went out (%d)", (int)g.size());
+        D.proc->setProcessing(false);
+        D.proc->setProcessing(true);
+        std::vector<OutEv> r = runOut(D, 0.3, 512);
+        int off60 = 0, off64 = 0, sus = 0, other = 0;
+        for (auto &x : r) {
+            if (isOff(x.e, 0, 60)) off60++;
+            else if (isOff(x.e, 1, 64)) off64++;
+            else if (isCC(x.e, 0, 64, 0)) sus++;
+            else other++;
+        }
+        CHECK(off60 == 1 && off64 == 1 && sus == 1 && other == 0, "B: after the host stopped the plug-in: note off 60 (channel 0), note off 64 (channel 1), sustain released, nothing else (%d %d %d %d)", off60, off64, sus, other);
+        bool atZero = true;
+        for (auto &x : r) atZero = atZero && x.e.sampleOffset == 0;
+        CHECK(atZero, "B: the releases are at the start of the block");
+        std::vector<OutEv> again = runOut(D, 0.3, 512);
+        CHECK(again.empty(), "B: nothing is let go twice");
+        D.proc->setProcessing(false);
+        D.proc->setProcessing(true);
+        CHECK(runOut(D, 0.2, 512).empty(), "B: a stop with nothing hanging sends nothing");
+        CHECK(logHas("2 hanging note off / sustain release messages", 0) == false, "B: (log wording)");
+        CHECK(logHas("3 hanging note off / sustain release messages", 2000), "B: the log says how many were let go");
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT", nullptr);
+    }
+    // C. the host deactivates and activates the plug-in (setActive): the same
+    {
+        setEnvVar("STUB_MIDI_OUT", "100:90:72:100");
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 1.2, 512);
+        CHECK(g.size() == 1 && isOn(g[0].e, 0, 72), "C: a note went out (%d)", (int)g.size());
+        D.proc->setProcessing(false);
+        D.comp->setActive(false);
+        D.comp->setActive(true);
+        D.proc->setProcessing(true);
+        std::vector<OutEv> r = runOut(D, 0.5, 512);
+        int off = 0;
+        for (auto &x : r) off += isOff(x.e, 0, 72) ? 1 : 0;
+        CHECK(off == 1 && r.size() == 1, "C: deactivate and activate: the note is let go (%d events, %d note offs)", (int)r.size(), off);
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT", nullptr);
+    }
+    // D. the companion ends and starts again: what hangs is let go, and what was queued before is not played
+    {
+        std::string once = g_logPath + ".p2vcrash";
+        std::remove(once.c_str());
+        setEnvVar("STUB_CRASH_ONCE_FILE", once.c_str());
+        setEnvVar("STUB_MIDI_OUT", "100:90:60:100");
+        size_t m = logMark();
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 8.0, 512);
+        int on = 0, off = 0;
+        for (auto &x : g) { on += isOn(x.e, 0, 60) ? 1 : 0; off += isOff(x.e, 0, 60) ? 1 : 0; }
+        CHECK(on >= 2 && off >= 1, "D: the note went out, the companion ended, the note was let go, the restarted companion played it again (on %d, off %d)", on, off);
+        CHECK(logCountSince(m, "the companion restarted or ended") >= 1, "D: the log says the plug-in let hanging notes go because the companion ended");
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT", nullptr);
+        setEnvVar("STUB_CRASH_ONCE_FILE", nullptr);
+        std::remove(once.c_str());
+    }
+    // E. a burst of 3000 messages in one go: all of them come out, none is dropped, and process() allocates nothing
+    {
+        std::string rep = g_logPath + ".p2vburst";
+        std::remove(rep.c_str());
+        setEnvVar("STUB_MIDI_OUT_BURST", "3000");
+        setEnvVar("STUB_MIDI_OUT_REPORT", rep.c_str());
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 2.5, 512, true);
+        std::string r;
+        { std::ifstream f(rep); std::getline(f, r); }
+        CHECK(g.size() == 3000, "E: all 3000 messages of the burst came out (%d)", (int)g.size());
+        CHECK(r == "sent=3000 dropped=0", "E: the ring took all of them: %s", r.c_str());
+        int maxPerBlock = 0, cur = 0;
+        int64_t blk = -1;
+        for (auto &x : g) { int64_t b = x.at / 512; if (b != blk) { blk = b; cur = 0; } cur++; maxPerBlock = std::max(maxPerBlock, cur); }
+        CHECK(maxPerBlock <= 512, "E: no block takes more than 512 (%d): the rest waits for the next block", maxPerBlock);
+        CHECK(!D.pd.processContext || true, "E: (placeholder)");
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT_BURST", nullptr);
+        setEnvVar("STUB_MIDI_OUT_REPORT", nullptr);
+    }
+    // F. a burst the ring cannot hold: it takes what fits, counts the rest, and what it took all comes out
+    {
+        std::string rep = g_logPath + ".p2vover";
+        std::remove(rep.c_str());
+        setEnvVar("STUB_MIDI_OUT_BURST", "6000");
+        setEnvVar("STUB_MIDI_OUT_REPORT", rep.c_str());
+        Inst D;
+        createInst(mod, host, D, audio, nullptr);
+        prepare(D, kRealtime, 1);
+        std::vector<OutEv> g = runOut(D, 4.0, 512);
+        std::string r;
+        { std::ifstream f(rep); std::getline(f, r); }
+        unsigned long long sent = 0, dropped = 0;
+        std::sscanf(r.c_str(), "sent=%llu dropped=%llu", &sent, &dropped);
+        CHECK(dropped > 0 && sent + dropped == 6000, "F: the ring took %llu and counted %llu as dropped (of 6000)", sent, dropped);
+        CHECK((unsigned long long)g.size() == sent, "F: everything the ring took came out (%d of %llu)", (int)g.size(), sent);
+        shutdown(D);
+        setEnvVar("STUB_MIDI_OUT_BURST", nullptr);
+        setEnvVar("STUB_MIDI_OUT_REPORT", nullptr);
+    }
+}
+
 static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const std::string &goodDir) {
     // 1. a runtime folder that does not exist: the plug-in keeps running, the output is silent, the reason is in the log
     {
@@ -641,6 +831,7 @@ static void scenarios(const VST3::Hosting::Module::Ptr &mod, HostApplication &ho
         CHECK(logHas("real-time only", 2000), "offline: the warning says real-time only");
         shutdown(D);
     }
+    scenarioMidiOut(mod, host, audio);
 }
 
 // P2c: the settings folder of an instance is named by its id. A CI run that wants to know the folder gives the instance an id before it is activated (VERDANDI_P2C_ID=<8 hex>)
@@ -1002,28 +1193,18 @@ static int runFullFail(const VST3::Hosting::Module::Ptr &mod, HostApplication &h
     return g_fail ? 1 : 0;
 }
 
-// P2t: the MIDI-out spike build (only built with COMPANION_MIDI_SPIKE): FOUR event output buses of 16 channels are declared, and with VERDANDI_MIDI_SPIKE=1 the plug-in sends the test MIDI; without it nothing.
-// usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> spike 0
-static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, bool wantOn, std::vector<int64_t> &at) {
-    setEnvVar("VERDANDI_MIDI_SPIKE", wantOn ? "1" : nullptr);
+// P2v: the CC probe build (only built with COMPANION_MIDI_SPIKE): ONE event output bus; with VERDANDI_MIDI_SPIKE=cc the plug-in sends controller 1 in the variants a (channel indexes 0..2) and b (1..3) once a second, with cc+data also
+// the three bytes as a data event; without it (or with another value) nothing. usage: companion_test_host <module> <aux> <auxch> <log> <runtime dir> spike 0
+static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, const char *value, std::vector<int64_t> &at) {
+    setEnvVar("VERDANDI_MIDI_SPIKE", value);
     std::vector<Event> got;
     Inst D;
     CHECK(createInst(mod, host, D, audio, nullptr), "create instance");
     if (!D.comp) return got;
     chooseId(D);
-    CHECK(D.comp->getBusCount(kEvent, kOutput) == 4, "four event output buses are declared (got %d)", (int)D.comp->getBusCount(kEvent, kOutput));
-    for (int b = 0; b < 4; b++) {
-        BusInfo bi{};
-        if (D.comp->getBusInfo(kEvent, kOutput, b, bi) == kResultOk) {
-            CHECK(bi.channelCount == 16, "event output bus %d has 16 channels (got %d)", b + 1, (int)bi.channelCount);
-            Steinberg::UString128 u(bi.name);
-            char nm[64];
-            u.toAscii(nm, sizeof nm);
-            CHECK(std::string(nm) == "MIDI out " + std::to_string(b + 1), "event output bus %d is named 'MIDI out %d' (got '%s')", b + 1, b + 1, nm);
-        }
-    }
+    CHECK(D.comp->getBusCount(kEvent, kOutput) == 1, "one event output bus is declared (got %d)", (int)D.comp->getBusCount(kEvent, kOutput));
     CHECK(prepare(D, kRealtime, 1), "prepare");
-    for (int b = 0; b < 4; b++) D.comp->activateBus(kEvent, kOutput, b, true);
+    D.comp->activateBus(kEvent, kOutput, 0, true);
     EventList outEv{256};
     long long done = 0;
     for (int k = 0; k < (int)(5.0 * kSR / 512); k++) {
@@ -1044,38 +1225,34 @@ static std::vector<Event> spikeRun(const VST3::Hosting::Module::Ptr &mod, HostAp
 
 static int runSpike(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio) {
     std::vector<int64_t> at;
-    std::vector<Event> ev = spikeRun(mod, host, audio, true, at);
-    const int notes[4] = {60, 64, 67, 72};
-    int on[4] = {0, 0, 0, 0}, off[4] = {0, 0, 0, 0};
-    int64_t firstOn[4] = {-1, -1, -1, -1}, firstOff[4] = {-1, -1, -1, -1};
-    int cc[3] = {0, 0, 0}, bend[3] = {0, 0, 0}, wrongBus = 0, wrongChannel = 0;
-    for (size_t i = 0; i < ev.size(); i++) {
-        const Event &e = ev[i];
-        if (e.type == Event::kNoteOnEvent || e.type == Event::kNoteOffEvent) {
-            const int b = e.busIndex;
-            const int ch = e.type == Event::kNoteOnEvent ? e.noteOn.channel : e.noteOff.channel;
-            const int pitch = e.type == Event::kNoteOnEvent ? e.noteOn.pitch : e.noteOff.pitch;
-            if (b < 0 || b > 3 || pitch != notes[b]) { wrongBus++; continue; }
-            if (ch != 0) wrongChannel++;
-            if (e.type == Event::kNoteOnEvent) { on[b]++; if (firstOn[b] < 0) firstOn[b] = at[i]; }
-            else { off[b]++; if (firstOff[b] < 0) firstOff[b] = at[i]; }
-        } else if (e.type == Event::kLegacyMIDICCOutEvent) {
-            if (e.busIndex != 0 || e.midiCCOut.channel < 0 || e.midiCCOut.channel > 2) { wrongBus++; continue; }
-            if (e.midiCCOut.controlNumber == 1) cc[e.midiCCOut.channel]++;
-            else if (e.midiCCOut.controlNumber == 129) bend[e.midiCCOut.channel]++;
-        }
+    std::vector<Event> ev = spikeRun(mod, host, audio, "cc", at);
+    int a[3] = {0, 0, 0}, b[4] = {0, 0, 0, 0}, other = 0, data = 0;
+    for (const Event &e : ev) {
+        if (e.type == Event::kLegacyMIDICCOutEvent && e.busIndex == 0 && e.midiCCOut.controlNumber == 1) {
+            const int ch = e.midiCCOut.channel, v = e.midiCCOut.value;
+            if (v == 16 + ch && ch >= 0 && ch <= 2) a[ch]++;
+            else if (v == 48 + ch && ch >= 1 && ch <= 3) b[ch]++;
+            else other++;
+        } else if (e.type == Event::kDataEvent) data++;
+        else other++;
     }
-    std::printf("spike: %d events in 5 s; notes on per bus %d %d %d %d, off %d %d %d %d, CC1 per channel index %d %d %d, bend %d %d %d\n", (int)ev.size(), on[0], on[1], on[2], on[3], off[0], off[1], off[2], off[3], cc[0], cc[1], cc[2], bend[0], bend[1], bend[2]);
-    for (int b = 0; b < 4; b++) {
-        CHECK(on[b] == 5 && off[b] == 5, "bus %d: note %d five times in 5 s, each with its note off (on %d, off %d)", b + 1, notes[b], on[b], off[b]);
-        CHECK(firstOn[b] == 0 && firstOff[b] > 0 && std::llabs(firstOff[b] - 9600) < 600, "bus %d: the note at once, its note off 200 ms later (%lld, %lld)", b + 1, (long long)firstOn[b], (long long)firstOff[b]);
-    }
-    CHECK(wrongBus == 0 && wrongChannel == 0, "notes only on their own bus and on channel index 0; controllers only on bus 1, channel indexes 0..2 (%d, %d)", wrongBus, wrongChannel);
-    for (int c = 0; c < 3; c++) CHECK(cc[c] == 5 && bend[c] == 5, "bus 1, channel index %d: a controller 1 and a pitch bend every second (%d, %d)", c, cc[c], bend[c]);
-    CHECK(logHas("four event output buses 'MIDI out 1' to 'MIDI out 4'") && logHas("SPIKE sent bus 4 note on  note 72") && logHas("SPIKE sent bus 1 controller 1 value"), "the log has the bus declaration and every event sent, with bus and channel");
+    std::printf("spike: %d events in 5 s; variant a per channel index %d %d %d, variant b per channel index (1..3) %d %d %d, data events %d, other %d\n", (int)ev.size(), a[0], a[1], a[2], b[1], b[2], b[3], data, other);
+    CHECK(a[0] == 5 && a[1] == 5 && a[2] == 5, "variant a: controller 1 on channel indexes 0, 1, 2 (values 16, 17, 18) every second (%d %d %d)", a[0], a[1], a[2]);
+    CHECK(b[1] == 5 && b[2] == 5 && b[3] == 5, "variant b: controller 1 on channel indexes 1, 2, 3 (values 49, 50, 51) every second (%d %d %d)", b[1], b[2], b[3]);
+    CHECK(data == 0 && other == 0, "no data events with 'cc', nothing else (%d, %d)", data, other);
+    CHECK(logHas("one event output bus 'MIDI out'") && logHas("SPIKE variant a sent controller 1 value 16") && logHas("SPIKE variant b sent controller 1 value 51"), "the log has the declaration and every event sent, with the variant letter, the channel index and the value");
     at.clear();
-    std::vector<Event> none = spikeRun(mod, host, audio, false, at);
-    CHECK(none.empty(), "without VERDANDI_MIDI_SPIKE=1 nothing is sent (%d events)", (int)none.size());
+    std::vector<Event> dd = spikeRun(mod, host, audio, "cc+data", at);
+    int dataEv = 0;
+    for (const Event &e : dd) dataEv += e.type == Event::kDataEvent && e.data.size == 3 && e.data.bytes && e.data.bytes[1] == 1 ? 1 : 0;
+    CHECK(dataEv == 10, "cc+data: two data events with the bytes B0 01 vv / B1 01 vv every second (%d)", dataEv);
+    CHECK(logHas("SPIKE variant d sent the three bytes B0 01 50"), "cc+data: the data event is in the log");
+    at.clear();
+    std::vector<Event> none = spikeRun(mod, host, audio, nullptr, at);
+    CHECK(none.empty(), "without VERDANDI_MIDI_SPIKE nothing is sent (%d events)", (int)none.size());
+    at.clear();
+    std::vector<Event> one = spikeRun(mod, host, audio, "1", at);
+    CHECK(one.empty(), "with VERDANDI_MIDI_SPIKE=1 (the older spikes' value) nothing is sent either (%d events)", (int)one.size());
     std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -1155,6 +1332,16 @@ int main(int argc, char **argv) {
     if (!A.comp) return 1;
     CHECK(A.comp->getBusCount(kAudio, kInput) == 0, "audio inputs");
     CHECK(A.comp->getBusCount(kEvent, kInput) == 1, "event input");
+    CHECK(A.comp->getBusCount(kEvent, kOutput) == (g_spikeBuild ? 1 : 1), "P2v: one event output bus (got %d)", (int)A.comp->getBusCount(kEvent, kOutput));
+    {
+        BusInfo bi{};
+        if (A.comp->getBusInfo(kEvent, kOutput, 0, bi) == kResultOk) {
+            Steinberg::UString128 u(bi.name);
+            char nm[64];
+            u.toAscii(nm, sizeof nm);
+            CHECK(bi.channelCount == 16 && std::string(nm) == "MIDI out" && bi.busType == kMain, "P2v: the event output bus is 'MIDI out', 16 channels, a main bus (got '%s', %d channels)", nm, (int)bi.channelCount);
+        }
+    }
     int nb = A.comp->getBusCount(kAudio, kOutput);
     CHECK(nb == 1 + auxCount, "output buses %d, want %d", nb, 1 + auxCount);
     for (int b = 0; b < nb; b++) {

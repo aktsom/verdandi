@@ -1,6 +1,6 @@
-# Plan (nothing built): MIDI devices on/off, and "Verdandi host" as a MIDI output to Live
+# MIDI devices on/off (built, P2r/P2s), and "Verdandi host" as a MIDI output to Live (B2: built in P2v, ONE output per instance)
 
-Status: **B1 is built (P2r, see `phase-p2r.md`); B2 is still a plan and nothing of it was built.** Written in P2q as a plan for the owner's decision.
+Status: **B1 is built (P2r, see `phase-p2r.md`). B2 is built in P2v as ONE MIDI output per plug-in instance (the owner's decision after the spikes; see `phase-p2v.md` and the section "B2 as built (P2v)" at the end of this file).** The sections below are the plan as written in P2q and are kept as the record; where they say several outputs, that part is not built: real MIDI ports for several outputs per instance are parked (`design-midi-ports.md`). Written in P2q as a plan for the owner's decision.
 Mock-up: the image reached me after the first version of this plan (P2q, second round) and the plan below follows it. Section "Comparison with the mock-up" says what matches and what still differs.
 
 What I read to write this: `matron/src/platform/windows/midi/midi_core.h` (grouping of ports), `midi_win.cc` (`midi_ignore`, the companion's "nothing opened until a mapping names it"), `device_midi_win.inc` (the host device), `lua/core/menu/devices.lua`, `midiwin.lua`, `lua/core/midimap_settings.lua` (the DEVICE rows, ANY), `plugin/ipc/companion_ipc.h`, `plugin/src/processor.cpp`.
@@ -135,3 +135,10 @@ Not built: B2. Nothing in the normal plug-in changed.
 - A single output kept the channels, shifted by one.
 - With four declared outputs Live listed only one choice, merged all four into one stream and showed the bus number in the channel number.
 - So one plug-in gives one merged MIDI stream and cannot give several selectable outputs. The "Verdandi host 1..N" idea and the channel-plus-filter idea are dropped; real MIDI output ports (loopMIDI, made by the owner) replace them. Plan: `design-midi-ports.md`.
+
+
+## B2 as built (P2v): one output per instance
+The owner decided: real loopMIDI ports (`design-midi-ports.md`) are parked; each plug-in instance gets ONE MIDI output. What a script or mod sends to the device "Verdandi host" leaves the plug-in as the VST3 event output of that instance ("MIDI out", one bus, 16 channels), and a Live track takes it with MIDI From = the Verdandi track and the plug-in as source. Several outputs per instance would be real ports later, if needed.
+- Built: the companion-to-plug-in ring (protocol version 9), the event output bus with sample offsets, note tracking and flushes, the on/off word and switch on the "Verdandi host" row (off = sends do nothing; what Live sends in keeps working), a line in the plug-in window. Only channel messages go out: **no MIDI clock, start, stop or other real-time message, no system exclusive.** Details, tests and what could not be verified: `phase-p2v.md`.
+- Not built, as in the plan above: several devices "Verdandi host 1..N", channel-plus-filter, a channel selector. The spike findings above stay true: Live merges several declared outputs into one stream, so one output per instance is what the interface gives.
+- Known from the spikes and not explained: in Live 12.4.17 the channels showed one higher than sent (notes) and CC 1 did not arrive. The plug-in sends exactly what the script sends (no compensation); the option and its risks are in `phase-p2v.md`, and the CC probe zip tests the variants.

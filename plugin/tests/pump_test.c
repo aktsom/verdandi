@@ -147,6 +147,68 @@ done:
     vcomp_get_midi_stats(&ms);
     CHECK(ms.midi_cb == 0, "cleared by its owner");
 
+    /* P2v: MIDI out of the plug-in: what a script sends to the device "Verdandi host" (the companion's side: parsing, the ring, the notes that are on, the flush, the switch) */
+    {
+        cipc_midi_out o[64];
+        uint8_t m1[] = {0x90, 60, 100, 0x91, 64, 0, 0xE0, 0x00, 0x40, 0xC2, 5, 0xD3, 77, 0xA4, 60, 33, 0xB0, 64, 127, 0xF8, 0xFA, 0xFC};
+        CHECK(vcomp_host_midi_out(m1, sizeof m1) == (int)sizeof m1, "midi out: the bytes are taken");
+        uint32_t k = cipc_plugin_pop_out(&host, o, 64);
+        CHECK(k == 7, "midi out: seven channel messages (clock, start, stop are not sent): %u", k);
+        if (k == 7) {
+            CHECK(o[0].status == 0x90 && o[0].d1 == 60 && o[0].d2 == 100, "note on");
+            CHECK(o[1].status == 0x81 && o[1].d1 == 64 && o[1].d2 == 0, "a note on with velocity 0 becomes a note off on its channel");
+            CHECK(o[2].status == 0xE0 && o[2].d1 == 0x00 && o[2].d2 == 0x40, "pitch bend (centre) keeps its two bytes");
+            CHECK(o[3].status == 0xC2 && o[3].d1 == 5 && o[3].d2 == 0, "program change has one data byte");
+            CHECK(o[4].status == 0xD3 && o[4].d1 == 77 && o[4].d2 == 0, "channel pressure has one data byte");
+            CHECK(o[5].status == 0xA4 && o[5].d1 == 60 && o[5].d2 == 33, "polyphonic pressure");
+            CHECK(o[6].status == 0xB0 && o[6].d1 == 64 && o[6].d2 == 127, "controller");
+            CHECK(o[0].time_us > 0 && o[6].time_us >= o[0].time_us, "every message has the time it was sent, in order");
+        }
+        uint64_t rt = 0, other = 0;
+        vcomp_host_out_counts(&rt, &other);
+        CHECK(rt == 3, "three real-time messages were ignored (%llu)", (unsigned long long)rt);
+        uint8_t m2[] = {0x90, 62, 100, 66, 100};                         /* running status */
+        CHECK(vcomp_host_midi_out(m2, sizeof m2) == (int)sizeof m2 && cipc_plugin_pop_out(&host, o, 64) == 2 && o[1].status == 0x90 && o[1].d1 == 66, "running status");
+        uint8_t m3[] = {0xF0, 1, 2, 0xF7, 0x90, 65, 100};                /* system exclusive is not sent, the note after it is */
+        CHECK(vcomp_host_midi_out(m3, sizeof m3) == (int)sizeof m3 && cipc_plugin_pop_out(&host, o, 64) == 1 && o[0].d1 == 65, "system exclusive is skipped");
+        uint8_t m4[] = {0x90, 67};                                       /* cut short */
+        vcomp_host_midi_out(m4, sizeof m4);
+        CHECK(cipc_plugin_pop_out(&host, o, 64) == 0, "a message cut short is not sent");
+        /* what is on: 60 (channel 1), 62, 66 and 65 (channel 1), the sustain pedal of channel 1 is down. The device is left, the script stopped: everything is let go once */
+        unsigned made = vcomp_host_midi_flush();
+        CHECK(made == 5, "flush: four note offs and one sustain release (%u)", made);
+        k = cipc_plugin_pop_out(&host, o, 64);
+        CHECK(k == 5, "flush: five messages in the ring (%u)", k);
+        unsigned offs = 0, sus = 0;
+        for (uint32_t i = 0; i < k; i++) { if (o[i].status == 0x80 && o[i].d2 == 0) offs++; if (o[i].status == 0xB0 && o[i].d1 == 64 && o[i].d2 == 0) sus++; }
+        CHECK(offs == 4 && sus == 1, "flush: note offs %u, sustain releases %u", offs, sus);
+        CHECK(vcomp_host_midi_flush() == 0, "flush twice: nothing the second time");
+        CHECK(cipc_load(&host.sh->comp_out_flushes) == 5, "flush counted");
+        /* the switch of the device */
+        uint8_t m5[] = {0x92, 70, 90};
+        vcomp_host_midi_out(m5, sizeof m5);
+        cipc_plugin_pop_out(&host, o, 64);
+        vcomp_host_out_gate(1);                                          /* switched off: what hangs is let go, then sends do nothing */
+        k = cipc_plugin_pop_out(&host, o, 64);
+        CHECK(k == 1 && o[0].status == 0x82 && o[0].d1 == 70, "switching off lets the note go (%u messages)", k);
+        CHECK(vcomp_host_out_is_off() == 1 && vcomp_host_midi_out(m5, sizeof m5) == -1 && cipc_plugin_pop_out(&host, o, 64) == 0, "off: a send does nothing");
+        CHECK(cipc_load(&host.sh->comp_out_off) == 1, "off: the ignored send is counted");
+        vcomp_host_out_gate(1);                                          /* again: nothing happens */
+        CHECK(cipc_plugin_pop_out(&host, o, 64) == 0, "off twice: nothing");
+        vcomp_host_out_gate(0);
+        CHECK(vcomp_host_out_is_off() == 0 && vcomp_host_midi_out(m5, sizeof m5) == 3 && cipc_plugin_pop_out(&host, o, 64) == 1, "on again: sends go");
+        vcomp_host_midi_flush();
+        while (cipc_plugin_pop_out(&host, o, 64)) {}
+        /* a burst */
+        uint8_t m6[] = {0x90, 60, 100};
+        for (int i = 0; i < 3000; i++) { m6[1] = (uint8_t)(24 + i % 80); vcomp_host_midi_out(m6, sizeof m6); }
+        unsigned total = 0;
+        while ((k = cipc_plugin_pop_out(&host, o, 64)) > 0) total += k;
+        CHECK(total == 3000 && cipc_load(&host.sh->comp_out_dropped) == 0, "burst: 3000 notes in the ring, none dropped (%u)", total);
+        vcomp_host_midi_flush();
+        while (cipc_plugin_pop_out(&host, o, 64)) {}
+    }
+
     /* stop: the pump ends, calls the exit function, says stopped */
     cipc_store(&host.sh->plug_stop, 1);
     for (int i = 0; i < 200 && exited < 0; i++) usleep(10000);

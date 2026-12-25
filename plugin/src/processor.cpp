@@ -2,6 +2,7 @@
 #define _USE_MATH_DEFINES
 #endif
 #include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include "processor.h"
 #include "snap_text.h"
@@ -16,6 +17,7 @@
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/base/ustring.h"
 #include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 #include "pluginterfaces/vst/ivsthostapplication.h"
 #include "pluginterfaces/vst/ivstmessage.h"
 #include "pluginterfaces/vst/ivstparameterchanges.h"
@@ -127,22 +129,19 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
         }
     }
     addEventInput(USTRING("MIDI in"), 16);
+    addEventOutput(USTRING("MIDI out"), 16); // P2v: ONE event output bus: what a script sends to the device "Verdandi host" leaves here (a Live track takes it with MIDI From = this track, the plug-in as source)
 #ifdef COMPANION_MIDI_SPIKE
-    // P2t spike: FOUR event output buses of 16 channels each (P2s had one): whether Live lists them one by one in the second MIDI From dropdown of another track
-    addEventOutput(USTRING("MIDI out 1"), 16);
-    addEventOutput(USTRING("MIDI out 2"), 16);
-    addEventOutput(USTRING("MIDI out 3"), 16);
-    addEventOutput(USTRING("MIDI out 4"), 16);
     {
 #ifdef _WIN32
-        char vb[8] = {0};   // the process's own environment block (a plug-in with a static C runtime has its own copy of the C runtime's environment, which a host's _putenv does not reach)
+        char vb[16] = {0};   // the process's own environment block (a plug-in with a static C runtime has its own copy of the C runtime's environment, which a host's _putenv does not reach)
         unsigned long vn = GetEnvironmentVariableA("VERDANDI_MIDI_SPIKE", vb, sizeof vb);
-        spike_ = vn == 1 && vb[0] == '1';
+        const char *sv = vn > 0 && vn < sizeof vb ? vb : nullptr;
 #else
-        const char *v = getenv("VERDANDI_MIDI_SPIKE");
-        spike_ = v != nullptr && v[0] == '1' && v[1] == 0;
+        const char *sv = getenv("VERDANDI_MIDI_SPIKE");
 #endif
-        logText(&tag_, std::string("MIDI-out spike build (P2t): four event output buses 'MIDI out 1' to 'MIDI out 4' (16 channels each) are declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). Test MIDI is " + (spike_ ? "ON (VERDANDI_MIDI_SPIKE=1)" : "OFF (VERDANDI_MIDI_SPIKE is not 1): nothing is sent"));
+        spike_ = sv && (std::strcmp(sv, "cc") == 0 || std::strcmp(sv, "cc+data") == 0);
+        spikeData_ = sv && std::strcmp(sv, "cc+data") == 0;
+        logText(&tag_, std::string("MIDI-out CC probe build (P2v): one event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). The probe is " + (spike_ ? (spikeData_ ? "ON (VERDANDI_MIDI_SPIKE=cc+data)" : "ON (VERDANDI_MIDI_SPIKE=cc)") : "OFF (VERDANDI_MIDI_SPIKE is not cc or cc+data): no probe event is sent"));
     }
 #endif
     addAudioOutput(USTRING("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
@@ -160,6 +159,7 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 tresult PLUGIN_API CompanionProcessor::terminate() {
     if (terminated_) return kResultOk;
     terminated_ = true;
+    info_->outFlush.store(true, std::memory_order_release); // P2v
     { std::lock_guard<std::mutex> g(info_->hookMx); info_->dirtyHook = nullptr; } // P2m
     if (link_) link_->stop();
     pushActive().remove(info_->instanceNo.load()); // P2o: this instance is no candidate for the Push any more (if it was the active one, every other instance reads the Push again)
@@ -205,6 +205,8 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         sendToken();
         // the companion starts here, when audio is activated: never while the host scans
         seenEpoch_ = 0;
+        outEpoch_ = 0;
+        prevBlockUs_ = 0;
         priming_ = true;
         wasOffline_ = false;
         offlineSaid_ = false;
@@ -233,6 +235,7 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
         r.a = 0;
         push(r);
         info_->active.store(false);
+        info_->outFlush.store(true, std::memory_order_release); // P2v: what hangs is let go in the next block the host gives (it can only be done inside process())
         link_->release(); // kept for a while (the host may activate again at once); terminate() ends it for good
         if (acquired_) {
             // the record above is written by the log thread before it stops (it drains once more when it ends)
@@ -244,6 +247,7 @@ tresult PLUGIN_API CompanionProcessor::setActive(TBool state) {
 }
 
 tresult PLUGIN_API CompanionProcessor::setProcessing(TBool state) {
+    if (!state) info_->outFlush.store(true, std::memory_order_release); // P2v: the host stops the plug-in (a device switch off, a bypass): hanging notes go in the next block
     if (state && info_->active.load()) link_->revive(); // P2c: Live's device switch (off, on) comes here, not to setActive
     return AudioEffect::setProcessing(state);
 }
@@ -532,6 +536,97 @@ void CompanionProcessor::queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32
     m.block_no = blockNo_;
 }
 
+// P2v: MIDI out. What a script or mod sent to the device "Verdandi host" (the companion queued it with the time it was sent) is put into this block as VST3 events on the one event output bus, channel and data as sent
+// (no change of channel). Kinds: note on / off, polyphonic pressure, controller, program change, channel pressure, pitch bend; controllers, bend, pressure and program change use the legacy CC out event (the same way the
+// P2s and P2t spikes did). Hanging notes: what really went out is tracked, and let go when the host deactivates the plug-in (the next block), when the companion restarted or ended, and never twice.
+void CompanionProcessor::emitMidiOut(ProcessData &data) {
+    SharedInfo &I = *info_;
+    CompanionLink &lk = *link_;
+    const uint64_t nowUs = cipc_now_us();
+    const uint64_t prevUs = prevBlockUs_;
+    prevBlockUs_ = nowUs;
+    cipc_t *ipc = lk.active() ? lk.ipc() : nullptr;
+    IEventList *out = data.outputEvents;
+    const int32 n = data.numSamples;
+    const bool offline = data.processMode == kOffline;
+    uint32_t refused = 0;
+    auto put = [&](uint8_t st, uint8_t d1, uint8_t d2, int32 off) {
+        if (!out) return;
+        uint8_t kind = st & 0xf0;
+        if (kind == 0x90 && d2 == 0) { st = (uint8_t)(0x80 | (st & 0x0f)); kind = 0x80; }
+        const int16 ch = (int16)(st & 0x0f);
+        Event e = {};
+        e.busIndex = 0;
+        e.sampleOffset = off;
+        e.ppqPosition = 0;
+        e.flags = 0;
+        switch (kind) {
+        case 0x90: e.type = Event::kNoteOnEvent; e.noteOn.channel = ch; e.noteOn.pitch = (int16)d1; e.noteOn.velocity = (float)d2 / 127.f; e.noteOn.length = 0; e.noteOn.tuning = 0.f; e.noteOn.noteId = -1; break;
+        case 0x80: e.type = Event::kNoteOffEvent; e.noteOff.channel = ch; e.noteOff.pitch = (int16)d1; e.noteOff.velocity = (float)d2 / 127.f; e.noteOff.noteId = -1; e.noteOff.tuning = 0.f; break;
+        case 0xa0: e.type = Event::kPolyPressureEvent; e.polyPressure.channel = ch; e.polyPressure.pitch = (int16)d1; e.polyPressure.pressure = (float)d2 / 127.f; e.polyPressure.noteId = -1; break;
+        case 0xb0: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)d1; e.midiCCOut.value = (int8)d2; e.midiCCOut.value2 = 0; break;
+        case 0xc0: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kCtrlProgramChange; e.midiCCOut.value = (int8)d1; e.midiCCOut.value2 = 0; break;
+        case 0xd0: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kAfterTouch; e.midiCCOut.value = (int8)d1; e.midiCCOut.value2 = 0; break;
+        case 0xe0: e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)kPitchBend; e.midiCCOut.value = (int8)d1; e.midiCCOut.value2 = (int8)d2; break;
+        default: return;
+        }
+        if (out->addEvent(e) != kResultOk) { refused++; return; }
+        outTrack_.sent(st, d1, d2);
+        if (kind == 0x90 || kind == 0x80) I.outNotes.fetch_add(1, std::memory_order_relaxed);
+        else if (kind == 0xe0) I.outBend.fetch_add(1, std::memory_order_relaxed);
+        else if (kind == 0xb0) I.outCC.fetch_add(1, std::memory_order_relaxed);
+        else I.outOther.fetch_add(1, std::memory_order_relaxed);
+        if (!outFirstLogged_) {
+            outFirstLogged_ = true;
+            LogRecord r;
+            r.type = LT_MIDIOUT; r.a = 0; r.b = st; r.c = d1; r.d = d2;
+            push(r);
+        }
+    };
+    // 1. the companion restarted (a new epoch): what was queued is old, and what hangs is let go. Also when it is not running at all (it ended): nothing will ever end the notes it started
+    bool why2 = false;
+    if (ipc) {
+        const uint32_t ep = lk.epoch();
+        if (ep != outEpoch_) {
+            outEpoch_ = ep;
+            cipc_store(&ipc->sh->out_r, cipc_load(&ipc->sh->out_w));
+            why2 = true;
+        }
+    }
+    const bool whyOff = I.outFlush.exchange(false, std::memory_order_acq_rel);
+    if (!lk.running() && outTrack_.any()) why2 = true;
+    if ((whyOff || why2) && outTrack_.any()) {
+        if (out && !offline) {
+            const unsigned made = outTrack_.release([&](uint8_t st, uint8_t d1, uint8_t d2) { put(st, d1, d2, 0); });
+            I.outReleased.fetch_add(made, std::memory_order_relaxed);
+            LogRecord r;
+            r.type = LT_MIDIOUT; r.a = 1; r.v[0] = made; r.v[1] = whyOff ? 1 : 2;
+            push(r);
+        } else if (whyOff) {
+            I.outFlush.store(true, std::memory_order_release); // no list to write to now: try again in the next block
+        }
+    } else if (whyOff && !outTrack_.any()) {
+        // nothing hangs: nothing to do
+    }
+    // 2. what norns queued
+    if (ipc && lk.running()) {
+        const uint32_t got = cipc_plugin_pop_out(ipc, obuf_, 512);
+        const uint32_t rate = (uint32_t)(sampleRate_ > 1000.0 ? sampleRate_ : 48000.0);
+        for (uint32_t i = 0; i < got; i++) {
+            const cipc_midi_out &m = obuf_[i];
+            if (offline) { I.outOffline.fetch_add(1, std::memory_order_relaxed); continue; }   // a freeze or an export: nothing is played (Verdandi is real-time only)
+            if (!out) { I.outNoList.fetch_add(1, std::memory_order_relaxed); continue; }
+            put(m.status, m.d1, m.d2, midiOutOffset(m.time_us, prevUs, rate, n));
+        }
+    }
+    if (refused) {
+        I.outHostRefused.fetch_add(refused, std::memory_order_relaxed);
+        LogRecord r;
+        r.type = LT_MIDIOUT; r.a = 2; r.v[0] = refused;
+        push(r);
+    }
+}
+
 // Verdandi's stereo sound on the main output. The audio thread never waits: it hands the block to the companion and takes what is ready (see companion_ipc.h)
 void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bool offline) {
     if (data.numOutputs < 1) return;
@@ -739,6 +834,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
 
     const int32 n = data.numSamples;
     if (n <= 0) return kResultOk; // a block that only carries parameters
+    emitMidiOut(data); // P2v
 #ifdef COMPANION_MIDI_SPIKE
     if (spike_) spikeProcess(data);
 #endif
@@ -905,10 +1001,12 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
 
 
 #ifdef COMPANION_MIDI_SPIKE
-// P2t spike. Once a second each of the four event output buses sends ONE note on channel index 0 (bus 1 note 60, bus 2 note 64, bus 3 note 67, bus 4 note 72), the note off 200 ms later.
-// Bus 1 only: controller 1 (a new value each second) and a pitch bend (a new value each second), each sent as a legacy CC out event on THREE channel indexes (0, 1, 2) in the same second.
-// Why three: the owner's P2s test showed the controller missing and the bend on another channel than sent; with the rows of three channels the monitor shows which channel numbers Live accepts and how it
-// numbers them (0 based as the SDK says, or 1 based), without anything being guessed. Everything is placed at the sample where the second starts; every event is logged with bus and channel as sent.
+// P2v spike (the CC probe). Once a second, at the sample where the second starts, on the one event output bus:
+//   (a) controller 1 as a legacy CC out event with channel index 0, 1, 2 (values 16, 17, 18)  = what the normal build and the P2s / P2t spikes did
+//   (b) the same with channel index + 1: 1, 2, 3 (values 49, 50, 51)
+//   (d) only with VERDANDI_MIDI_SPIKE=cc+data: the three bytes B0 01 vv as a VST3 data event on channel indexes 0 and 1 (values 80, 81). That is OUTSIDE the VST3 specification (a data event is for system exclusive); it is an experiment.
+// (c) A controller through the parameter route is not possible for an output: IMidiMapping maps incoming MIDI to parameters (host to plug-in), and output parameter changes are automation the host records, not MIDI. See plugin/docs/phase-p2v.md.
+// Every event is logged with the variant letter, the channel index as sent and the value.
 void CompanionProcessor::spikeProcess(ProcessData &data) {
     IEventList *out = data.outputEvents;
     const int32 n = data.numSamples;
@@ -918,45 +1016,31 @@ void CompanionProcessor::spikeProcess(ProcessData &data) {
         return;
     }
     const int64_t second = (int64_t)(sampleRate_ > 1000.0 ? sampleRate_ : 48000.0);
-    const int64_t offAfter = second / 5; // 200 ms
     const int64_t blockEnd = spikeClock_ + n;
-    auto log = [&](uint8_t kind, int bus, uint8_t ch, uint16_t d1, uint16_t d2, int64_t at) { LogRecord r; r.type = LT_SPIKE; r.a = kind; r.b = ch; r.c = d1; r.d = d2; r.i = at; r.v[0] = bus + 1; push(r); };
-    auto sendNote = [&](bool on, int bus, int32 off) {
-        Event e = {};
-        e.busIndex = bus; e.sampleOffset = off; e.ppqPosition = 0; e.flags = 0;
-        if (on) { e.type = Event::kNoteOnEvent; e.noteOn.channel = 0; e.noteOn.pitch = (int16)spikeNotes_[bus]; e.noteOn.velocity = 100.f / 127.f; e.noteOn.length = 0; e.noteOn.tuning = 0.f; e.noteOn.noteId = -1; }
-        else { e.type = Event::kNoteOffEvent; e.noteOff.channel = 0; e.noteOff.pitch = (int16)spikeNotes_[bus]; e.noteOff.velocity = 0.f; e.noteOff.noteId = -1; e.noteOff.tuning = 0.f; }
-        out->addEvent(e);
-        log(on ? 0 : 1, bus, 0, spikeNotes_[bus], 0, spikeClock_ + off);
-    };
-    for (int b = 0; b < 4; b++) {   // note offs that fall in this block
-        if (spikeOff_[b] >= spikeClock_ && spikeOff_[b] < blockEnd) { sendNote(false, b, (int32)(spikeOff_[b] - spikeClock_)); spikeOff_[b] = -1; }
-    }
-    while (spikeNext_ >= spikeClock_ && spikeNext_ < blockEnd) {   // a second starts in this block
+    auto log = [&](uint8_t kind, int variant, uint8_t ch, uint16_t cc, uint16_t val, int64_t at) { LogRecord r; r.type = LT_SPIKE; r.a = kind; r.b = ch; r.c = cc; r.d = val; r.i = at; r.v[0] = variant; push(r); };
+    while (spikeNext_ >= spikeClock_ && spikeNext_ < blockEnd) {
         const int32 off = (int32)(spikeNext_ - spikeClock_);
-        for (int b = 0; b < 4; b++) {
-            sendNote(true, b, off);
-            spikeOff_[b] = spikeNext_ + offAfter;
+        for (int variant = 1; variant <= 2; variant++) {       // a: indexes 0..2, b: indexes 1..3
+            for (int k = 0; k < 3; k++) {
+                const int idx = (variant == 1 ? 0 : 1) + k;
+                const uint8_t val = (uint8_t)((variant == 1 ? 16 : 48) + idx);
+                Event c = {};
+                c.busIndex = 0; c.sampleOffset = off; c.type = Event::kLegacyMIDICCOutEvent;
+                c.midiCCOut.channel = (int8)idx; c.midiCCOut.controlNumber = 1; c.midiCCOut.value = (int8)val; c.midiCCOut.value2 = 0;
+                out->addEvent(c);
+                log(5, variant, (uint8_t)idx, 1, val, spikeClock_ + off);
+            }
         }
-        for (int ch = 0; ch < 3; ch++) {   // bus 1 only
-            const uint8_t ccv = (uint8_t)((spikeSecond_ * 9 + 1 + ch * 40) % 128);
-            Event c = {};
-            c.busIndex = 0; c.sampleOffset = off; c.type = Event::kLegacyMIDICCOutEvent;
-            c.midiCCOut.channel = (int8)ch; c.midiCCOut.controlNumber = 1; c.midiCCOut.value = (int8)ccv; c.midiCCOut.value2 = 0;
-            out->addEvent(c);
-            log(2, 0, (uint8_t)ch, 1, ccv, spikeClock_ + off);
-            const uint16_t bend = (uint16_t)(8192 + ((spikeSecond_ % 4) - 2) * 800 + (ch - 1) * 2400);   // differs per channel and per second
-            Event pb = {};
-            pb.busIndex = 0; pb.sampleOffset = off; pb.type = Event::kLegacyMIDICCOutEvent;
-            pb.midiCCOut.channel = (int8)ch; pb.midiCCOut.controlNumber = 129; pb.midiCCOut.value = (int8)(bend & 0x7f); pb.midiCCOut.value2 = (int8)(bend >> 7);
-            out->addEvent(pb);
-            log(3, 0, (uint8_t)ch, 0, bend, spikeClock_ + off);
+        if (spikeData_) {
+            for (int k = 0; k < 2; k++) {
+                Event d = {};
+                d.busIndex = 0; d.sampleOffset = off; d.type = Event::kDataEvent;
+                d.data.size = 3; d.data.type = DataEvent::kMidiSysEx; d.data.bytes = spikeRaw_[k];
+                out->addEvent(d);
+                log(6, 3, (uint8_t)k, 1, spikeRaw_[k][2], spikeClock_ + off);
+            }
         }
-        spikeSecond_++;
         spikeNext_ += second;
-    }
-    for (int b = 0; b < 4; b++) {   // a late note off (a skipped block) goes out now
-        if (spikeOff_[b] >= 0 && spikeOff_[b] < spikeClock_) { sendNote(false, b, 0); spikeOff_[b] = -1; }
     }
     spikeClock_ = blockEnd;
 }

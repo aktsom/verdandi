@@ -172,6 +172,11 @@ class CompanionView : public CPluginView {
             }
             n += std::snprintf(buf + n, sizeof buf - n, "Host MIDI: note on %llu, note off %llu, pressure %llu (merged %llu), controllers %llu%s\r\n", (unsigned long long)si->midiNoteOn.load(), (unsigned long long)si->midiNoteOff.load(),
                                (unsigned long long)si->midiPressure.load(), (unsigned long long)si->midiPressureMerged.load(), (unsigned long long)si->midiCtrlSeen.load(), si->midiBad.load() ? "   (some keys above 127 were skipped)" : "");
+            {   // P2v: MIDI out (the device "Verdandi host" of norns): what left through the event output bus, by kind, and what did not
+                n += std::snprintf(buf + n, sizeof buf - n, "MIDI out: notes %llu, bend %llu, CC %llu, other %llu   dropped %llu%s\r\n", (unsigned long long)si->outNotes.load(), (unsigned long long)si->outBend.load(), (unsigned long long)si->outCC.load(), (unsigned long long)si->outOther.load(),
+                                   (unsigned long long)(si->outCompDropped.load() + si->outHostRefused.load() + si->outNoList.load() + si->outOffline.load()),
+                                   si->outReleased.load() || si->outCompFlushes.load() ? "   hanging notes let go: yes" : "");
+            }
             {   // P2o: the Push and the active instance, one short line
                 uint32_t me = si->instanceNo.load(), act = pushActive().active();
                 if (!si->pushReader.load()) n += std::snprintf(buf + n, sizeof buf - n, "Push: this instance reads no Push port (DEVICE is not a Push port)\r\n");

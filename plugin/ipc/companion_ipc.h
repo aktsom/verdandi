@@ -33,9 +33,10 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 8u
+#define CIPC_VERSION 9u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
+#define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
 #define CIPC_MAX_BLOCK 8192u
 #define CIPC_TEXT 160
@@ -71,6 +72,14 @@ typedef struct {
     uint16_t pad2;
     uint64_t block_no;
 } cipc_midi;
+
+/* P2v: what a script or mod sends to the device "Verdandi host" (companion -> plug-in). Channel messages only: no clock, start, stop or other real-time message, no system exclusive. status = 0x80..0xEF with the channel,
+   d1 / d2 = the data bytes (a program change and a channel pressure have d2 = 0). time_us = cipc_now_us() when norns sent it: the plug-in puts the event into a host block at the same distance from the others */
+typedef struct {
+    uint8_t status, d1, d2, pad;
+    uint32_t pad2;
+    uint64_t time_us;
+} cipc_midi_out;
 
 typedef struct {
     uint32_t magic, version, size, reserved;
@@ -126,6 +135,12 @@ typedef struct {
     volatile uint64_t plug_push_pass;    /* P2o (version 8): 1 = this instance may read the Push's own MIDI port (it is the active instance, or no instance is yet); 0 = it is not the active instance: what the Push sends is held a moment, then dropped. Written by the plug-in (1 at creation) */
     volatile uint64_t comp_push_reader;  /* P2o: how many Push ports this instance has open for reading (0 = it never takes part in the choice of the active instance) */
     volatile uint64_t comp_push_dropped, comp_push_replayed; /* P2o: messages of the Push's port dropped because this instance was not the active one / held a moment and then given to norns when it became the active one */
+    /* P2v (version 9): MIDI out of the plug-in ("Verdandi host" as a device norns can send to) */
+    volatile uint64_t out_w, out_r;      /* MIDI events, counted: written by the companion, read by the plug-in (audio thread) */
+    volatile uint64_t comp_out_sent;     /* events queued for the plug-in */
+    volatile uint64_t comp_out_dropped;  /* events that did not fit (the ring was full) */
+    volatile uint64_t comp_out_off;      /* sends that were ignored because the device is switched off */
+    volatile uint64_t comp_out_flushes;  /* hanging notes let go by the companion (a script stopped, the device was switched off): number of note offs made */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
@@ -134,12 +149,20 @@ typedef struct {
     volatile uint64_t fifo_w, fifo_r;    /* frames, counted */
     cipc_desc desc[CIPC_DESC];
     cipc_midi midi[CIPC_MIDI];
+    cipc_midi_out out[CIPC_MIDI_OUT];
     float fifo[2][CIPC_FIFO];
 } cipc_shared;
+
+/* why cipc_guest_open failed (cipc_t.why) */
+enum { CIPC_WHY_NONE = 0, CIPC_WHY_NO_MEMORY = 1, CIPC_WHY_VERSION = 2, CIPC_WHY_SIZE = 3 };
+/* the exit code of norns-companion when the plug-in's shared memory is from another version of the protocol: the plug-in tells it in the window instead of starting the program again and again */
+#define CIPC_EXIT_VERSION 78
 
 typedef struct {
     cipc_shared *sh;
     int host; /* the plug-in creates, the companion opens */
+    int why;            /* CIPC_WHY_*: what the last cipc_guest_open found */
+    uint32_t found_version; /* the version the memory had (CIPC_WHY_VERSION) */
 #ifdef _WIN32
     HANDLE map, event;
 #else
@@ -186,7 +209,7 @@ static inline int cipc_os_open(cipc_t *b, const char *name, int create) {
         b->event = OpenEventA(SYNCHRONIZE | EVENT_MODIFY_STATE, FALSE, ev);
     }
     if (!b->map || !b->event) return -1;
-    b->sh = (cipc_shared *)MapViewOfFile(b->map, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(cipc_shared));
+    b->sh = (cipc_shared *)MapViewOfFile(b->map, FILE_MAP_ALL_ACCESS, 0, 0, create ? sizeof(cipc_shared) : 0); /* (the whole mapping, whatever its size: a memory of another version is then seen and told apart from no memory) */
     return b->sh ? 0 : -1;
 }
 static inline void cipc_os_close(cipc_t *b) {
@@ -293,13 +316,32 @@ static inline uint32_t cipc_plugin_fifo_level(cipc_t *b) { return (uint32_t)(cip
 static inline int cipc_guest_open(cipc_t *b, const char *name, unsigned timeout_ms) {
     memset(b, 0, sizeof *b);
     unsigned waited = 0;
+    int why = CIPC_WHY_NO_MEMORY;
+    uint32_t found = 0;
     for (;;) {
-        if (cipc_os_open(b, name, 0) == 0 && b->sh->magic == CIPC_MAGIC && b->sh->version == CIPC_VERSION && b->sh->size == sizeof(cipc_shared)) return 0;
+        if (cipc_os_open(b, name, 0) == 0 && b->sh->magic == CIPC_MAGIC) {
+            /* the first words (magic, version, size) are the same in every version: a memory of another version is told apart from no memory (it is not used: its layout is another one) */
+            if (b->sh->version == CIPC_VERSION && b->sh->size == sizeof(cipc_shared)) return 0;
+            why = b->sh->version != CIPC_VERSION ? CIPC_WHY_VERSION : CIPC_WHY_SIZE;
+            found = b->sh->version;
+        }
         cipc_os_close(b);
-        if (waited >= timeout_ms) return -1;
+        if (waited >= timeout_ms) {
+            b->why = why;
+            b->found_version = found;
+            return -1;
+        }
         cipc_sleep_ms(50);
         waited += 50;
     }
+}
+
+/* a sentence for the log or the window about a failed cipc_guest_open */
+static inline const char *cipc_why_text(const cipc_t *b, char *buf, size_t n) {
+    if (b->why == CIPC_WHY_VERSION) snprintf(buf, n, "the plug-in and norns-companion.exe come from different builds (protocol version %u in the plug-in's memory, %u in this program): install the plug-in and the program from the same zip", (unsigned)b->found_version, (unsigned)CIPC_VERSION);
+    else if (b->why == CIPC_WHY_SIZE) snprintf(buf, n, "the plug-in's shared memory has another size than this program expects: install the plug-in and the program from the same zip");
+    else snprintf(buf, n, "the plug-in's shared memory is not there");
+    return buf;
 }
 
 /* waits for the next descriptor (up to timeout_ms). 1 = got it (copied to *d; the MIDI events of it are in ev[0..d->midi_count), at most max_ev), 0 = nothing, -1 = the plug-in asked to stop */
@@ -320,6 +362,37 @@ static inline int cipc_comp_next(cipc_t *b, unsigned timeout_ms, cipc_desc *d, c
         if (pass == 0 && timeout_ms) cipc_wait(b, timeout_ms);
     }
     return 0;
+}
+
+/* P2v, companion side: queue one channel message for the plug-in. one writer at a time (the caller holds a lock). 0 = queued, -1 = the ring is full (counted) */
+static inline int cipc_comp_push_out(cipc_t *b, uint8_t status, uint8_t d1, uint8_t d2, uint64_t time_us) {
+    cipc_shared *s = b->sh;
+    uint64_t w = cipc_load(&s->out_w), r = cipc_load(&s->out_r);
+    if (w - r >= CIPC_MIDI_OUT) {
+        cipc_add(&s->comp_out_dropped, 1);
+        return -1;
+    }
+    cipc_midi_out *e = &s->out[w % CIPC_MIDI_OUT];
+    e->status = status;
+    e->d1 = d1 & 0x7f;
+    e->d2 = d2 & 0x7f;
+    e->pad = 0;
+    e->pad2 = 0;
+    e->time_us = time_us;
+    cipc_store(&s->out_w, w + 1);
+    cipc_add(&s->comp_out_sent, 1);
+    return 0;
+}
+
+/* P2v, plug-in side (audio thread, never waits): takes up to max queued events out of the ring. returns how many */
+static inline uint32_t cipc_plugin_pop_out(cipc_t *b, cipc_midi_out *dst, uint32_t max) {
+    cipc_shared *s = b->sh;
+    uint64_t r = cipc_load(&s->out_r), w = cipc_load(&s->out_w);
+    uint64_t have = w - r;
+    uint32_t n = have < max ? (uint32_t)have : max;
+    for (uint32_t i = 0; i < n; i++) dst[i] = s->out[(r + i) % CIPC_MIDI_OUT];
+    cipc_store(&s->out_r, r + n);
+    return n;
 }
 
 /* writes frames to the FIFO. false when it is full (counted as an overrun) */

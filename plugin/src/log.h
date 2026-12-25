@@ -19,8 +19,9 @@ enum LogType : uint8_t {
     LT_OFFLINE,      // a: reason (0 processMode, 1 speed), v0: speed
     LT_PARAM,        // a: id low, i: value as double in v0
     LT_OVERLOAD,     // not used in P0
-    LT_SPIKE,        // P2s spike: a: 0 note on, 1 note off, 2 controller, 3 pitch bend, 4 no output event list from the host; b: channel (0 based), c: data1, d: data2, i: sample position of the plug-in's clock
-    LT_CTLTRACE      // P2j: v[0] value (0..1), v[1] block number, c: controller, b: point number, a: points in the queue, i: sample offset
+    LT_SPIKE,        // P2v spike (CC probe): a: 5 a controller as a legacy CC out event (v0: variant 1 = a, 2 = b; b: channel index as sent, c: controller, d: value), 6 the same bytes as a data event (variant 3 = d), 4 the host gave no output list; i: sample position of the plug-in's clock
+    LT_CTLTRACE,     // P2j: v[0] value (0..1), v[1] block number, c: controller, b: point number, a: points in the queue, i: sample offset
+    LT_MIDIOUT       // P2v: a: 0 the first message left through the event output bus (b: status, c: data1, d: data2), 1 hanging notes were let go by the plug-in (v0: how many, v1: why: 1 deactivated or ended, 2 companion restarted or ended), 2 the host refused events (v0: how many in this block)
 };
 
 struct LogRecord {
