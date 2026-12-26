@@ -169,6 +169,42 @@ with tempfile.TemporaryDirectory() as d:
     check(rc == 2, "cc: unknown track is an error")
 
 
+# ---- cc, the real file's habit (owner's set): every cluster starts with a held point of the previous case's last value and a repeat of its own first value. all values sent are there: every case must be recognised and complete
+def cc_set_holds(path, bpm=70.0):
+    sec = lambda s: s * bpm / 60.0
+    seq = [(1, 1, [11], 1.0), (1, 2, [22], 1.0), (1, 3, [33], 1.0), (1, 74, [44], 1.0), (2, 1, list(range(1, 17)), 3.0), (3, 1, [51, 52, 53, 54, 55], 5.0), (4, 1, [61, 62, 63, 64, 65], 7.0), (5, 1, [71], 9.0)]
+    envs = {}
+    last = {}
+    for rnd in range(2):
+        for case, cc, vs, s in seq:
+            b = sec(s + rnd * 12.0)
+            pts = []
+            if cc == 1 and last.get(1) is not None:
+                pts.append((b, last[1]))                  # the held point of the case before
+            for i, v in enumerate(vs):
+                pts.append((b + (i * 128.0 / 48000.0 * bpm / 60.0 if case == 4 else i * 1e-6), v))
+                if i == 0 and cc == 1:
+                    pts.append((b + 1e-7, v))             # the repeat of the first value
+            if cc == 1:
+                last[1] = vs[-1]
+            envs.setdefault(cc, []).extend(pts)
+    ct = "".join('<ControllerTargets.%d Id="%d"/>' % (cc + 2, 1000 + cc + 2) for cc in sorted(envs))
+    ce = "".join('<ClipEnvelope Id="0"><EnvelopeTarget><PointeeId Value="%d"/></EnvelopeTarget><Automation><Events><FloatEvent Id="0" Time="-63072000" Value="0"/>%s</Events></Automation></ClipEnvelope>'
+                 % (1000 + cc + 2, "".join('<FloatEvent Id="%d" Time="%.9f" Value="%g"/>' % (i + 1, b - 16.0, v) for i, (b, v) in enumerate(sorted(ev, key=lambda e: e[0])))) for cc, ev in sorted(envs.items()))
+    xml = ('<?xml version="1.0"?><Ableton><LiveSet><MainTrack><DeviceChain><Mixer><Tempo><Manual Value="%g"/></Tempo></Mixer></DeviceChain></MainTrack><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="Rec"/></Name>'
+           '<DeviceChain><MainSequencer><MidiControllers>%s</MidiControllers><ClipTimeable><ArrangerAutomation><Events><MidiClip Id="0" Time="16"><CurrentStart Value="16"/><CurrentEnd Value="60"/><Loop><LoopStart Value="0"/><StartRelative Value="0"/></Loop>'
+           '<Envelopes><Envelopes>%s</Envelopes></Envelopes></MidiClip></Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain></MidiTrack></Tracks></LiveSet></Ableton>' % (bpm, ct, ce))
+    with gzip.open(path, "wb") as f:
+        f.write(xml.encode())
+
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "h.als"); cc_set_holds(f)
+    rc, out = run("cc", "--als", f, "--probe")
+    for k in range(1, 6):
+        check("case %d (" % k in out.split("PROBE SUMMARY")[1] and "no cluster found" not in out, "holds: case %d recognised" % k)
+    check("no cluster found" not in out, "holds: no case is 'no cluster found': " + out[-1200:])
+    check(out.split("PROBE SUMMARY")[1].count("NO") == 0, "holds: every case complete: " + out.split("PROBE SUMMARY")[1])
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")

@@ -448,20 +448,17 @@ def probe_report(allev, bpm):
     print("\nPROBE: %d cluster(s) of events (events less than 0.5 s apart are one cluster; a case of the probe is one cluster). Controller number = N - 2 (assumption)" % len(clusters))
     found = {k: [] for k in PROBE}
     for cl in clusters:
-        ccs = set(c for _, c, _ in cl)
-        v1 = [v for _, c, v in cl if c == 1]
-        if ccs & {2, 3, 74}:
-            k = 1
-        elif v1 and all(51 <= v <= 55 for v in v1):
-            k = 3
-        elif v1 and all(61 <= v <= 65 for v in v1):
-            k = 4
-        elif 71 in v1:
-            k = 5
-        elif v1 and all(1 <= v <= 16 for v in v1):
-            k = 2
-        else:
-            k = None
+        # Live's recording puts a held point of the PREVIOUS case's last value, and repeats of the first value, at the start of a cluster (seen in the owner's set: 16,51,51,... and 55,61,61,...).
+        # So a cluster is not judged by ALL its values: every case scores the sent (controller, value) pairs that are in the cluster; most pairs wins, the share of the case's pairs breaks a tie
+        have = set((c, v) for _, c, v in cl)
+        best = None
+        for kk, want in PROBE.items():
+            pairs = [(c, v) for c, vs in want.items() for v in vs]
+            hit = sum(1 for pv in pairs if pv in have)
+            key = (hit, hit / float(len(pairs)))
+            if hit and (best is None or key > best[0]):
+                best = (key, kk)
+        k = best[1] if best else None
         t0 = cl[0][0] * 60.0 / bpm
         got = {}
         for _, c, v in cl:
