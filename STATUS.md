@@ -1,3 +1,8 @@
+## P2z Test 1 settled; Test 2 (clock path) starts
+- Test 1 results (owner): main clip 128: avg -9.16 ms (-10.41..-7.92); 512: avg -15.62 ms (-21.04..-10.50). Predictions held. MIDI-out path explained: up to one block late, then Live moves the recording earlier by the declared latency. Does not explain awake's 25 ms.
+- Code/test findings on norns' tempo (`phase-p2z.md`): tempo is measured from ticks, 120 before the first tick, the first run after load has a tempo dip (18.5 BPM at tick 24; right from tick 48); test `plugin/tests/p2z_clock_tempo_test.cc`. Tool: `audio --first N --list`.
+- Next: Test 2 at buffer 128 (a), first play, (b) second play; then awake test; 512/1024 later.
+
 ## P2z Test 1 at buffer 512 (owner's set test1_512)
 - Second tool fault fixed: the Recording track holds three take lanes plus the main clip; the tool mixed them. Now every clip on its own, default = the main clip (the one in the Arrangement), `--clip N`, test with three take lanes (fails with the old tool).
 - Finding (no fix): the declared latency is computed only when the plug-in starts (`link.cpp:91-94`); a buffer change while Live runs keeps the old value until Live is restarted (`link.cpp:70-79`).

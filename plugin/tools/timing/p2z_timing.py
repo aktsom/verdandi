@@ -7,7 +7,7 @@ Nothing here changes the plug-in; it only READS what Live saved.
   python p2z_timing.py midi  --als SET.als [--src TRACK] [--rec TRACK] [--bpm N] [--csv OUT.csv] [--echo-log echo.csv] [--dump]
         TEST 1: reads the saved Live set (.als = gzipped XML), pairs every recorded note with the note of the source clip it answers and
         prints the offset in milliseconds (min / max / average / spread). --dump lists the tracks and clips found (use it first)
-  python p2z_timing.py audio --wav FILE.wav [--ref-channel 0] [--test-channel 1] [--csv OUT.csv]
+  python p2z_timing.py audio --wav FILE.wav [--ref-channel 0] [--test-channel 1] [--first N] [--list] [--csv OUT.csv]
         TEST 2: reads a short WAV (stereo: Live's click on one side, norns' click on the other) and prints how late the norns click is
         against the Live click, in milliseconds (min / max / average / spread)
 
@@ -396,7 +396,7 @@ def cmd_audio(a):
         print("too few clicks found (check the levels and the panning, or --threshold)"); return 2
     gaps = sorted(b - a_ for a_, b in zip(r_on, r_on[1:]))
     period = gaps[len(gaps) // 2]
-    offs = []
+    pairs = []
     used = set()
     for r in r_on:
         best = None
@@ -407,9 +407,18 @@ def cmd_audio(a):
             if abs(d) <= 0.45 * period and (best is None or abs(d) < abs(best[1])):
                 best = (j, d)
         if best:
-            used.add(best[0]); offs.append(best[1])
+            used.add(best[0]); pairs.append((r, best[1]))
+    offs = [d for _, d in pairs]
     print("click spacing of the reference: %.1f ms. paired %d clicks (reference clicks without a partner: %d)" % (period, len(offs), len(r_on) - len(offs)))
-    print_stats("OFFSET of the norns click after the Live click (positive = late)", offs)
+    print_stats("OFFSET of the norns click after the Live click (positive = late), ALL clicks", offs)
+    n1 = a.first
+    if n1 and 0 < n1 < len(offs):
+        print_stats("  the FIRST %d clicks after the start" % n1, offs[:n1])
+        print_stats("  the clicks AFTER the first %d" % n1, offs[n1:])
+        print("  (the first beats of a run can differ from the later ones: see phase-p2z.md, how norns' tempo is set)")
+    if a.list:
+        for (r, d) in pairs:
+            print("   Live click at %9.1f ms: norns click %+8.2f ms" % (r, d))
     print("  note: both clicks are found by the same rule (the first sample above %.0f%% of the file's peak), so a different attack of the two sounds can move the result by about a millisecond" % (a.threshold * 100))
     if a.csv:
         with open(a.csv, "w", newline="") as f:
@@ -589,7 +598,7 @@ def main(argv=None):
     g = sub.add_parser("grid"); g.add_argument("out"); g.add_argument("--mode", choices=["sixteenths", "beats"], default="sixteenths"); g.add_argument("--bars", type=int, default=4); g.add_argument("--bpm", type=float, default=70.0)
     m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true"); m.add_argument("--list", action="store_true"); m.add_argument("--clip", type=int, help="analyse this clip number of the recording track (numbers as in --dump) instead of the main clip"); m.add_argument("--window", type=float, help="pairing window in beats (default: half a grid step)")
     c = sub.add_parser("cc"); c.add_argument("--als", required=True); c.add_argument("--track"); c.add_argument("--bpm", type=float); c.add_argument("--probe", action="store_true"); c.add_argument("--raw", action="store_true"); c.add_argument("--csv")
-    w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv")
+    w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv"); w.add_argument("--first", type=int, default=4, help="also print the first N clicks on their own (default 4; 0 = off)"); w.add_argument("--list", action="store_true")
     a = p.parse_args(argv)
     if a.cmd == "grid":
         make_grid_midi(a.out, a.mode, a.bars, a.bpm); return 0

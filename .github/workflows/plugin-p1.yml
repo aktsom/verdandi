@@ -51,6 +51,8 @@ jobs:
           # P2z: the clock phase simulation (the real clock code, a fake clock) and the timing tool's own test (synthetic Live set and WAV files)
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/p2z_clock_phase_sim.cc matron/src/clocks/clock_midi.cc matron/src/clocks/clock_host.cc matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -o "$RUNNER_TEMP/p2z_clock_phase_sim"
           "$RUNNER_TEMP/p2z_clock_phase_sim" > /dev/null
+          g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/p2z_clock_tempo_test.cc matron/src/clocks/clock_midi.cc matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -o "$RUNNER_TEMP/p2z_clock_tempo_test"
+          "$RUNNER_TEMP/p2z_clock_tempo_test" > /dev/null
           python3 plugin/tests/p2z_timing_test.py
           # fix round P2a-fix: the CLOCK page's question "do ticks come in?" for the port of the device "Verdandi host" (a port without a backend clock)
           g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"

@@ -282,6 +282,25 @@ with tempfile.TemporaryDirectory() as d:
     rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--clip", "9")
     check(rc == 2, "takes: an unknown clip number is an error")
 
+# ---- audio: the first clicks of a run differ from the later ones (norns' tempo is wrong in the first beats of the first run): --first N reports them on their own, --list every click
+with tempfile.TemporaryDirectory() as d:
+    rate = 48000; n = rate * 6
+    L = [0.0] * n; R = [0.0] * n
+    def click(x, at_ms, amp):
+        i0 = int(round(at_ms * rate / 1000.0))
+        for k in range(120):
+            if i0 + k < len(x):
+                x[i0 + k] = amp * math.exp(-k / 25.0) * (1 if k % 2 == 0 else -0.6)
+    for k in range(10):
+        click(L, 300 + 500 * k, 0.8)
+        click(R, 300 + 500 * k + (60.0 if k < 3 else 30.0), 0.5)     # the first three clicks are 60 ms late, the others 30 ms
+    w = os.path.join(d, "f.wav")
+    with wave.open(w, "wb") as g:
+        g.setnchannels(2); g.setsampwidth(2); g.setframerate(rate)
+        g.writeframes(b"".join(struct.pack("<hh", int(a * 32767), int(b * 32767)) for a, b in zip(L, R)))
+    rc, out = run("audio", "--wav", w, "--first", "3", "--list")
+    check("the FIRST 3 clicks" in out and "min 60.00" in out and "the clicks AFTER the first 3" in out and "average 30.00" in out and "norns click   +60" in out, "audio first: first and later clicks apart: " + out)
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")
