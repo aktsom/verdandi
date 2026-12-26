@@ -139,29 +139,27 @@ def clip_notes(clip):
 
 
 def tracks_of(root):
-    """MIDI tracks with their clips. A clip that appears twice with the same start and the same notes (Live keeps a recorded clip in more than one place, for example for take lanes: assumption)
-    is counted ONCE; how many were left out, and where each kept clip sits in the file, is kept for --dump"""
+    """MIDI tracks with each clip ON ITS OWN. Live keeps a recording in more than one place: the clip that is visible in the Arrangement (under MainSequencer/.../ArrangerAutomation: 'main') and, after
+    recording over it again, older takes in TakeLanes. They are never mixed: every clip has its number (the order of the file), its place in the file, its notes and whether it is the main one"""
     parent = {c: p for p in root.iter() for c in p}
     res = []
     for tr in root.iter("MidiTrack"):
-        notes, clips, seen, dups = [], [], set(), 0
+        clips = []
         for clip in tr.iter("MidiClip"):
             n, start = clip_notes(clip)
-            sig = (round(start, 6), tuple((round(x[0], 6), x[1]) for x in n))
-            path, el = [], clip
-            while el is not None and el is not tr and len(path) < 6:
-                path.append(el.tag)
+            tags, el = [], clip
+            while el is not None and el is not tr:
+                tags.append(el.tag)
                 el = parent.get(el)
-            path = "/".join(reversed(path[1:5]))
-            if sig in seen:
-                dups += 1
-                clips.append((start, len(n), clip.get("Time"), val(clip, "CurrentEnd"), path + "  (the same clip again: left out)"))
-                continue
-            seen.add(sig)
-            clips.append((start, len(n), clip.get("Time"), val(clip, "CurrentEnd"), path))
-            notes.extend(n)
-        notes.sort()
-        res.append({"name": track_name(tr), "notes": notes, "clips": clips, "dups": dups, "starts": sorted(set(round(c[0], 6) for c in clips))})
+            tags.reverse()
+            end = fnum(val(clip, "CurrentEnd"), start)
+            clips.append({"num": len(clips) + 1, "start": start, "end": end, "notes": n, "path": "/".join(tags[:-1][-5:]), "main": "TakeLanes" not in tags, "time": clip.get("Time")})
+        for c in clips:   # the same clip once more (same start, same notes): said in the dump
+            c["same_as"] = next((o["num"] for o in clips if o["num"] < c["num"] and abs(o["start"] - c["start"]) < 1e-6 and len(o["notes"]) == len(c["notes"])
+                                 and all(abs(x[0] - y[0]) < 1e-6 and x[1] == y[1] for x, y in zip(o["notes"], c["notes"]))), None)
+        main = [c for c in clips if c["main"]]
+        notes = sorted(x for c in (main or clips) for x in c["notes"])
+        res.append({"name": track_name(tr), "notes": notes, "clips": clips, "main": main, "allnotes": sum(len(c["notes"]) for c in clips)})
     return res
 
 
@@ -211,6 +209,17 @@ def pair_notes(src, rec, window=None):
     return pairs, len(rec) - len(ur), len(src) - len(us), window
 
 
+def clip_label(c):
+    return "clip %d (%s%s)" % (c["num"], "MAIN: visible in the Arrangement" if c["main"] else "take lane", ", the same as clip %d" % c["same_as"] if c["same_as"] else "")
+
+
+def clip_stats(src_notes, c, window, ms):
+    pairs, lost, unused, w = pair_notes(src_notes, c["notes"], window)
+    clamped = [p for p in pairs if abs(p[1] - c["start"]) < 1e-6]
+    kept = [p for p in pairs if p not in clamped]
+    return pairs, clamped, kept, lost, unused, w
+
+
 def cmd_midi(a):
     root = load_set(a.als)
     tracks = tracks_of(root)
@@ -218,11 +227,10 @@ def cmd_midi(a):
     if a.dump or not (a.src and a.rec):
         print("tempo of the set: %s BPM" % ("%.3f" % bpm if bpm else "not found (give --bpm)"))
         for i, t in enumerate(tracks):
-            print("track %d  %-30s  %4d notes in %d clip(s)" % (i, t["name"], len(t["notes"]), len(t["clips"])))
+            print("track %d  %-30s  %4d notes in %d clip(s)" % (i, t["name"], t["allnotes"], len(t["clips"])))
             for c in t["clips"]:
-                print("          clip starts at beat %.3f, %d notes (Time=%s, end %s) in %s" % (c[0], c[1], c[2], c[3], c[4]))
-            if t["dups"]:
-                print("          %d clip(s) of this track are the same clip again (same start, same notes): they are counted once" % t["dups"])
+                print("          %s: %d notes, starts at beat %.3f, ends at beat %.3f (length %.3f beats = %.2f s), in %s" %
+                      (clip_label(c), len(c["notes"]), c["start"], c["end"], c["end"] - c["start"], (c["end"] - c["start"]) * 60.0 / bpm if bpm else float("nan"), c["path"]))
         if not (a.src and a.rec):
             print("\nname the two tracks with --src (the clip that plays on the grid) and --rec (the recording).")
         return 0
@@ -237,12 +245,32 @@ def cmd_midi(a):
     src, rec = pick(a.src) if a.src else None, pick(a.rec) if a.rec else None
     if not src or not rec:
         print("track not found (--src %r, --rec %r); the tracks are: %s" % (a.src, a.rec, ", ".join(t["name"] for t in tracks))); return 2
-    pairs, lost, unused, window = pair_notes(src["notes"], rec["notes"], a.window)
     ms = 60000.0 / bpm
-    clamped = [p for p in pairs if any(abs(p[1] - s) < 1e-6 for s in rec["starts"])]
-    kept = [p for p in pairs if p not in clamped]
-    print("source track '%s': %d notes (%d repeated clip(s) left out). recording track '%s': %d notes (%d repeated clip(s) left out). tempo %.3f BPM (1 beat = %.2f ms)" %
-          (src["name"], len(src["notes"]), src["dups"], rec["name"], len(rec["notes"]), rec["dups"], bpm, ms))
+    if a.clip is not None:
+        used = [c for c in rec["clips"] if c["num"] == a.clip]
+        if not used:
+            print("the track '%s' has no clip number %d (clips: %s)" % (rec["name"], a.clip, ", ".join(str(c["num"]) for c in rec["clips"]))); return 2
+        used = used[0]
+        why = "chosen with --clip %d" % a.clip
+    else:
+        used = (rec["main"] or rec["clips"])[-1] if (rec["main"] or rec["clips"]) else None
+        if used is None:
+            print("the recording track has no clip"); return 2
+        why = "the clip that is visible in the Arrangement (MainSequencer)" if used["main"] else "no main clip found: the last clip of the file"
+    src_clips = [c for c in (src["main"] or src["clips"]) if c["same_as"] is None]
+    src_notes = sorted(x for c in src_clips for x in c["notes"])
+    print("source track '%s': %d notes (%s). recording track '%s': %d clip(s), each analysed on its own. tempo %.3f BPM (1 beat = %.2f ms)" %
+          (src["name"], len(src_notes), ", ".join("clip %d" % c["num"] for c in src_clips), rec["name"], len(rec["clips"]), bpm, ms))
+    print("EVERY RECORDING CLIP ON ITS OWN (offset of the recorded note after the grid note, positive = late; a note at the clip start is censored and left out):")
+    for c in rec["clips"]:
+        pairs, clamped, kept, lost, unused, w = clip_stats(src_notes, c, a.window, ms)
+        offs = [p[2] * ms for p in kept]
+        s = stats(offs)
+        print("  %s%s: %d notes, length %.3f beats (%.2f s), end beat %.3f: %s" %
+              ("-> " if c is used else "   ", clip_label(c), len(c["notes"]), c["end"] - c["start"], (c["end"] - c["start"]) * 60.0 / bpm, c["end"],
+               ("n=%d  min %.2f  max %.2f  average %.2f ms  (no partner: %d recorded, %d grid; censored: %d)" % (s["n"], s["min"], s["max"], s["mean"], lost, unused, len(clamped))) if s else "nothing paired"))
+    pairs, clamped, kept, lost, unused, window = clip_stats(src_notes, used, a.window, ms)
+    print("\nUSED: %s, %s" % (clip_label(used), why))
     print("paired %d notes, nearest first, within %.4f beat (= %.1f ms, half a grid step); %d recorded notes found no source note; %d source notes were not answered" % (len(pairs), window, window * ms, lost, unused))
     if clamped:
         print("%d note(s) sit exactly at the start of the recording clip (%s): Live cannot place a note before the clip start, so such a note's true offset is the value shown or EARLIER. Left out of the statistics below; shown with --list" %
@@ -254,15 +282,15 @@ def cmd_midi(a):
         print("  the %d earliest: %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[:k])))
         print("  the %d latest:   %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[-k:])))
     if a.list:
-        for s, r, d, pch in pairs:
-            print("   grid beat %9.5f  recorded %9.5f  offset %+8.2f ms  pitch %d%s" % (s, r, d * ms, pch, "   (at the clip start: censored)" if (s, r, d, pch) in clamped else ""))
+        for s_, r, d, pch in pairs:
+            print("   grid beat %9.5f  recorded %9.5f  offset %+8.2f ms  pitch %d%s" % (s_, r, d * ms, pch, "   (at the clip start: censored)" if (s_, r, d, pch) in clamped else ""))
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["source_beat", "recorded_beat", "offset_ms", "pitch"])
-            for s, r, d, p in pairs:
-                w.writerow(["%.6f" % s, "%.6f" % r, "%.3f" % (d * ms), p])
-        print("every pair is in %s" % a.csv)
+            for s_, r, d, p in pairs:
+                w.writerow(["%.6f" % s_, "%.6f" % r, "%.3f" % (d * ms), p])
+        print("every pair of the used clip is in %s" % a.csv)
     if a.echo_log:
         echo_log(a.echo_log)
     return 0
@@ -559,7 +587,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="measurement tool of phase P2z (read-only)")
     sub = p.add_subparsers(dest="cmd")
     g = sub.add_parser("grid"); g.add_argument("out"); g.add_argument("--mode", choices=["sixteenths", "beats"], default="sixteenths"); g.add_argument("--bars", type=int, default=4); g.add_argument("--bpm", type=float, default=70.0)
-    m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true"); m.add_argument("--list", action="store_true"); m.add_argument("--window", type=float, help="pairing window in beats (default: half a grid step)")
+    m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true"); m.add_argument("--list", action="store_true"); m.add_argument("--clip", type=int, help="analyse this clip number of the recording track (numbers as in --dump) instead of the main clip"); m.add_argument("--window", type=float, help="pairing window in beats (default: half a grid step)")
     c = sub.add_parser("cc"); c.add_argument("--als", required=True); c.add_argument("--track"); c.add_argument("--bpm", type=float); c.add_argument("--probe", action="store_true"); c.add_argument("--raw", action="store_true"); c.add_argument("--csv")
     w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv")
     a = p.parse_args(argv)

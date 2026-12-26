@@ -222,11 +222,11 @@ with tempfile.TemporaryDirectory() as d:
     with gzip.open(f, "wb") as g:
         g.write(xml.encode())
     rc, out = run("midi", "--als", f, "--dump")
-    check("Recording" in out and "same clip again" in out and "counted once" in out, "dup: the dump says the clip is there twice: " + out)
+    check("Recording" in out and "take lane, the same as clip 1" in out and "TakeLanes" in out, "dup: the dump says the second clip is a take lane and the same: " + out)
     rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--list")
-    check("paired 64 notes" in out and "0 recorded notes found no source note; 0 source notes were not answered" in out, "dup: 64 notes paired, none lost, no cascade: " + out[:700])
+    check("USED: clip 1 (MAIN" in out and "paired 64 notes" in out and "0 recorded notes found no source note; 0 source notes were not answered" in out, "dup: the main clip is used, 64 notes paired, none lost, no cascade: " + out[:900])
     check("1 note(s) sit exactly at the start of the recording clip" in out, "dup: the first note is said to be censored")
-    check("n=63" in out, "dup: statistics over the 63 notes that are not at the clip start")
+    check("n=63" in out.split("USED:")[1], "dup: statistics over the 63 notes that are not at the clip start")
     mn, mx = min(early[1:]), max(early[1:])
     check("min %.2f ms" % mn in out and "max %.2f ms" % mx in out, "dup: min %.2f / max %.2f ms are the real early offsets: %s" % (mn, mx, out[:900]))
     check("(at the clip start: censored)" in out, "dup: --list marks the censored note")
@@ -240,6 +240,47 @@ with tempfile.TemporaryDirectory() as d:
     f3 = os.path.join(d, "far.als"); als(f3, bpm, src, rec3, src_start=0.0, rec_start=0.0)
     rc, out = run("midi", "--als", f3, "--src", "Source", "--rec", "Recording")
     check("1 recorded notes found no source note" in out, "far: a note beyond half a step finds no partner: " + out[:500])
+
+# ---- three TAKE LANES at different offsets plus the main clip (the owner's 512 set): every clip on its own, the main clip is the default, --clip chooses
+with tempfile.TemporaryDirectory() as d:
+    bpm = 70.0
+    ms = 60000.0 / bpm
+    src = [(i * 0.25, 60) for i in range(64)]
+    def take(off_ms, spread, lenbeats):
+        return [(max(0.0, t_ + (off_ms + (i * 37 % 11) / 10.0 * spread) / ms), p_) for i, (t_, p_) in enumerate(src)]
+    t1, t2, t3 = take(-9.0, 1.0, 16), take(-16.0, 1.0, 16), take(-30.0, 1.0, 16)
+    main = list(t3)                                              # the visible clip is the last take (as in the owner's set: clip 4 = clip 3)
+    f = os.path.join(d, "takes.als")
+    als(f, bpm, src, main, src_start=0.0, rec_start=0.0)
+    xml = gzip.open(f, "rb").read().decode()
+    i = xml.rindex("<MidiClip"); j = xml.rindex("</MidiClip>") + len("</MidiClip>")
+    blk = xml[i:j]
+    def clip_with(notes):
+        # the same clip XML, with other notes: build it through the helper by writing a one-track set and cutting the clip out
+        g = os.path.join(d, "tmp.als"); als(g, bpm, src, notes, src_start=0.0, rec_start=0.0)
+        x = gzip.open(g, "rb").read().decode()
+        return x[x.rindex("<MidiClip"):x.rindex("</MidiClip>") + len("</MidiClip>")]
+    lanes = "<TakeLanes>" + clip_with(t1) + clip_with(t2) + clip_with(t3) + "</TakeLanes>"
+    xml = xml[:i] + lanes + blk + xml[j:]
+    with gzip.open(f, "wb") as g:
+        g.write(xml.encode())
+    rc, out = run("midi", "--als", f, "--dump")
+    check("clip 1 (take lane)" in out and "clip 3 (take lane" in out and "clip 4 (MAIN" in out and "the same as clip 3" in out, "takes: the dump numbers all four clips and marks the main one: " + out)
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording")
+    used = out.split("USED:")[1]
+    lines = [l for l in out.split("USED:")[0].splitlines() if l.strip().startswith(("clip", "->"))]
+    check(len(lines) == 4, "takes: four clips on their own: " + out)
+    check("clip 4 (MAIN" in used.splitlines()[0], "takes: the main clip (4) is the one used")
+    def avg_of(prefix):
+        l = [x for x in lines if prefix in x][0]
+        return float(l.split("average")[1].split("ms")[0])
+    check(abs(avg_of("clip 1 ") - sum(x for x in [(-9.0 + (i * 37 % 11) / 10.0) for i in range(1, 64)]) / 63) < 0.02, "takes: clip 1 averages near -8.5 ms")
+    check(avg_of("clip 2 ") < -15 and avg_of("clip 2 ") > -17, "takes: clip 2 averages about -15.5 ms: " + lines[1])
+    check(avg_of("clip 3 ") < -29 and avg_of("clip 4 ") < -29, "takes: clips 3 and 4 average about -29.5 ms (not mixed with the others)")
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--clip", "2")
+    check("USED: clip 2" in out and "chosen with --clip 2" in out and "min -16.00" in out.split("USED:")[1] and "max -15.00" in out.split("USED:")[1], "takes: --clip 2 gives the second take: " + out.split("USED:")[1][:500])
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--clip", "9")
+    check(rc == 2, "takes: an unknown clip number is an error")
 
 if fails:
     print("%d failed" % fails); sys.exit(1)

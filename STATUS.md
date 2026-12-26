@@ -1,3 +1,8 @@
+## P2z Test 1 at buffer 512 (owner's set test1_512)
+- Second tool fault fixed: the Recording track holds three take lanes plus the main clip; the tool mixed them. Now every clip on its own, default = the main clip (the one in the Arrangement), `--clip N`, test with three take lanes (fails with the old tool).
+- Finding (no fix): the declared latency is computed only when the plug-in starts (`link.cpp:91-94`); a buffer change while Live runs keeps the old value until Live is restarted (`link.cpp:70-79`).
+- Prediction to read: main clip (512, latency 1024): -21.3 to -10.7 ms, average -16; a take recorded at 512 with latency still 512: average -5.3.
+
 ## P2z Test 1 at buffer 128 (owner's set test1_128)
 - Tool fault found and fixed: the Recording clip is in the set twice and the old pairing shifted all notes one step (-220 ms, not credible). Now: identical clips counted once, nearest-first one-to-one pairing within half a grid step, a note at the clip start is censored. Tests fail with the old tool, pass with the new.
 - Result: recorded notes are 8 to 10 ms EARLIER than their grid notes. A model "one block - declared latency (512 frames)" fits eight notes to 0.1 ms (`phase-p2z.md`): the plug-in cannot send early (code), so Live seems to move the recorded MIDI by the declared latency (assumption until the buffer-512 run: predicted average -16 ms; and delay compensation off at 128: predicted +0 to +2.7 ms).
