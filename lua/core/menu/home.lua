@@ -3,6 +3,9 @@ local m = {
   list = {"SELECT", "SYSTEM", "SLEEP"}
 }
 
+-- the plug-in (P2y, S1): no SLEEP. A plug-in lives and ends with the host's project; SLEEP would set the output level to 0 and ask for a shutdown. RESTART stays under SYSTEM
+if _norns.companion_dev_slots ~= nil then m.list = {"SELECT", "SYSTEM"} end
+
 m.init = function()
   _menu.timer.time = 1
   _menu.timer.count = -1
@@ -115,7 +118,7 @@ m.redraw = function()
     return
   end
   _menu.draw_panel()
-  for i=1,3 do
+  for i=1,#m.list do
     screen.move(0,25+10*i)
     if(i==m.pos) then
       screen.level(15)

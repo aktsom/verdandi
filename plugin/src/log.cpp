@@ -150,6 +150,12 @@ std::string describe(const LogRecord &r) {
             const std::string idtxt = r.v[1] != 0 ? ", note id " + std::to_string((long long)r.v[1]) : std::string();
             return fmt("SPIKE map round %.0f: %s, channel index %u (= channel %u), %s %u, value %u%s (at sample %lld of the spike clock)", r.v[0], kn[kind < 10 ? kind : 0], ch, ch + 1u, noun, (unsigned)r.c, (unsigned)r.d, idtxt.c_str(), (long long)r.i);
         }
+        case 8: {
+            // P2y part C ccblock: b = channel index | 0x10 (a note) | 0x20 (a note off) | case << 8, c: controller / pitch, d: value, v[0]: round, v[1]: step (case 4: block 1..5; case 5: 1 = on, 2 = off)
+            const unsigned cs = (r.b >> 8) & 15u, ch = r.b & 15u;
+            if (r.b & 0x10u) return fmt("SPIKE ccblock round %.0f case %u step %.0f: note %s, channel index %u (= channel %u), pitch %u (at sample %lld of the spike clock)", r.v[0], cs, r.v[1], (r.b & 0x20u) ? "off" : "on", ch, ch + 1u, (unsigned)r.c, (long long)r.i);
+            return fmt("SPIKE ccblock round %.0f case %u step %.0f: controller %u value %u, channel index %u (= channel %u) (at sample %lld of the spike clock)", r.v[0], cs, r.v[1], (unsigned)r.c, (unsigned)r.d, ch, ch + 1u, (long long)r.i);
+        }
         case 6: return fmt("SPIKE variant %c sent the three bytes %02X %02X %02X of controller %u value %u as a data event (outside the VST3 specification), channel index %u (= channel %u) (at sample %lld of the spike clock)", var, 0xB0u | (unsigned)r.b, (unsigned)r.c, (unsigned)r.d, (unsigned)r.c, (unsigned)r.d, (unsigned)r.b, r.b + 1u, (long long)r.i);
         default: return fmt("SPIKE the host gave no output event list in this block: nothing could be sent");
         }

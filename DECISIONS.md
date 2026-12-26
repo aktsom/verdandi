@@ -233,3 +233,12 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2W-4 (decided):** channels through Live are not usable to separate sources; one instance = one MIDI stream; separate sources need separate instances or real ports (parked).
 - **D-P2X-5 (open):** option C, spreading same-controller events over following blocks (`phase-p2w.md`): build / probe first / leave. Recommendation: probe first.
 - **D-P2X-1 to D-P2X-4, D-P2X-6 (open):** the audio routing and menu plan, see `plugin/docs/design-plugin-audio.md` (section "Decisions for the owner").
+
+## P2y: the owner's decisions on the audio plan (S1, S2 and the controller probe)
+- **D-P2X-1 (decided):** audio into norns from Live through a sidechain (auxiliary input) bus on the existing plug-in. Not a separate effect plug-in.
+- **D-P2X-2 (decided):** the AUDIO page in the plug-in is a read-only info page in the same place (rate, block, latency, sidechain state).
+- **D-P2X-3 (decided, changed from the options):** NO MIC/SYS/OFF button in the plug-in window. The input is automatic: audio goes into norns when a track is chosen in Live's Sidechain chooser, silence when it says "No Input". To mute: set the chooser to "No Input" or lower the input level in norns' own menu. The standalone keeps its button. (The automatic part is S3, not built in P2y.)
+- **D-P2X-4 (decided):** HOME > SLEEP hidden in the plug-in; RESTART (under SYSTEM) stays.
+- **D-P2X-5 (decided):** controller spreading (option C) is NOT built; the Live probe (`VERDANDI_MIDI_SPIKE=ccblock`) comes first.
+- **D-P2X-6 (decided):** order S1, then S2. S3 (audio into norns) is not part of P2y.
+

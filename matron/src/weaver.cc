@@ -229,6 +229,7 @@ static int _companion_snapshot_put(lua_State *l);
 static int _host_midi_ports(lua_State *l);
 static int _host_midi_allow(lua_State *l);
 static int _host_midi_flush(lua_State *l);
+static int _companion_audio_host(lua_State *l);
 static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
@@ -821,6 +822,7 @@ void w_init(void) {
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
     lua_register_norns("host_midi_ports", &_host_midi_ports);   // P2k: the MIDI input ports of the system (the plug-in's companion opens only the ones a mapping names)
     lua_register_norns("host_midi_allow", &_host_midi_allow);
+    lua_register_norns("companion_audio_host", &_companion_audio_host); // P2y: the host's block size (frames), for the read-only AUDIO page; only in the companion
     lua_register_norns("host_midi_flush", &_host_midi_flush);   // P2v: lets go of the notes that hang on the device "Verdandi host" (a script stopped); only in the companion
     lua_register_norns("companion_snapshot_put", &_companion_snapshot_put); // P2c: the snapshot of the settings, for the plug-in to keep in the project
     lua_register_norns("window_pin_get", &_window_pin_get);                 // P2d: the window's PIN, for the same snapshot
@@ -1987,6 +1989,7 @@ int _companion_status(lua_State *l) {
 extern "C" {
 int vcomp_dev_wanted(char *buf, size_t n);
 unsigned vcomp_host_midi_flush(void);
+unsigned vcomp_host_block_frames(void);
 void vcomp_dev_set_choice(const char *text);
 void vcomp_snap_put(const char *text);
 void ccg_set_wanted(const char *kind, const char *names);
@@ -2033,6 +2036,14 @@ int _host_midi_allow(lua_State *l) {
 }
 /*** P2v: the notes that are on and the sustain pedals that are down on the device "Verdandi host" are let go (called when a script stops). Returns how many messages were made
  * @function host_midi_flush */
+/***
+ * the size of the host's last block in frames (0 = none yet); the plug-in's read-only AUDIO page shows it
+ * @function companion_audio_host */
+int _companion_audio_host(lua_State *l) {
+    lua_pushinteger(l, (lua_Integer)vcomp_host_block_frames());
+    return 1;
+}
+
 int _host_midi_flush(lua_State *l) {
     lua_pushinteger(l, (lua_Integer)vcomp_host_midi_flush());
     return 1;

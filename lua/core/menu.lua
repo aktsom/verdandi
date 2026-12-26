@@ -685,7 +685,8 @@ _norns.window_button = function(n)
       _norns.open_url(manual)
     end
   elseif n == 6 then
-    _menu.next_input()
+    -- the plug-in (P2y, S1): no MIC / SYS / OFF button (the window does not draw it); nothing here either, so that a mapped UI button or a key does not reach it
+    if _norns.companion_dev_slots == nil then _menu.next_input() end
   elseif n == 7 then
     -- Linux: the MAIDEN button found nothing listening on maiden's port (linux/norns.sh starts maiden when it is built)
     _menu.maiden_note = "maiden is not running, see log"
@@ -902,6 +903,8 @@ m["SETTINGS"] = require 'core/menu/settings'
 m["RESTART"] = require 'core/menu/restart'
 m["RESET"] = require 'core/menu/reset'
 m["AUDIO"] = require 'core/menu/audio'
+-- the plug-in (P2y, S1): Live owns the sound card, so the page is read-only (core/menu/audio_plugin.lua); it writes no file and changes no setting
+if _norns.companion_dev_slots ~= nil then m["AUDIO"] = require 'core/menu/audio_plugin' end
 -- the look of the screen (brightness, colour, greys): computers only (docs/port/ui-settings-plan.md)
 if os.getenv("NORNS_PLATFORM") ~= nil then
   m["UI"] = require 'core/menu/ui' -- shown as SCREEN (docs/port/colour-picker-plan.md: the visible names are SCREEN and THEME, the ids and the files keep their names)

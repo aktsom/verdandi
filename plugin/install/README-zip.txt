@@ -56,6 +56,12 @@ MIDI OUT: A SCRIPT PLAYS A LIVE TRACK (build of P2v)
     - The yellow MIDI light of Live does not show for this MIDI, with or without the "live" flag. Probably a Live limitation (the light belongs to MIDI ports). [assumption]
     - Not sent at all: clock, start, stop, system exclusive.
 
+WHAT CHANGED IN THE MENUS AND THE WINDOW (P2y; plug-in only, the standalone is unchanged)
+  - HOME shows SELECT and SYSTEM. SLEEP is gone (it is for a device; the plug-in ends with the Live project). RESTART is still under SYSTEM.
+  - SYSTEM > AUDIO is now an information page (rate, block, delay, sidechain). It changes nothing. It says "audio into norns: not wired yet".
+  - The MIC/SYS/OFF button is gone from the plug-in window. The input will be automatic: audio goes into norns when a track is chosen in Live's Sidechain chooser, and silence when it says "No Input". [This build has the chooser but does not send any audio yet.]
+  - Live now shows a "Sidechain" chooser on the device (it says "No Input" by default). Nothing is done with it in this build. Output, MIDI in and MIDI out are as before.
+
 VIRTUAL GRID AND ARC OF EACH INSTANCE
   In an instance's norns window the GRID and ARC buttons open that instance's own virtual grid (64, 128 or 256 keys, rotation, brightness as in the standalone) and arc. Their windows are titled with the instance
   ("Verdandi plug-in 2 - grid") and open where you left them (per instance). They are real devices for that instance's norns: they show up in SYSTEM > DEVICES > GRID / ARC, the grid takes port 1 by itself (choose

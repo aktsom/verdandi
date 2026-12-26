@@ -153,7 +153,7 @@ static int v_hit(const skin_geom_t *g, double x, double y, int buttons_shown, in
     for (int i = 0; i < NBUTTONS; i++) {
         int id = SKIN_PAGE1 + i;
         double x0, y0, x1, y1;
-        if ((!buttons_shown && !(id == SKIN_MUTE && muted)) || !v_control_rect(id, &x0, &y0, &x1, &y1)) {
+        if ((!buttons_shown && !(id == SKIN_MUTE && muted)) || skin_control_hidden(id) || !v_control_rect(id, &x0, &y0, &x1, &y1)) {
             continue;
         }
         if (px >= x0 - vslop() && px <= x1 + vslop() && py >= y0 - vslop() && py <= y1 + vslop()) {
@@ -488,6 +488,9 @@ static void render_controls_retro(uint32_t *px, const skin_state_t *st, int butt
     memset(px, 0, sizeof(uint32_t) * (size_t)img_w * img_h);
     for (int i = 0; i < NBUTTONS; i++) {
         int id = SKIN_PAGE1 + i;
+        if (skin_control_hidden(id)) {
+            continue; // (the plug-in: no MIC button)
+        }
         if (buttons_shown || (id == SKIN_MUTE && st->out_muted)) {
             v_button(px, i, st);
         }

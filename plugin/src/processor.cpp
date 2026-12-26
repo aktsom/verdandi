@@ -154,11 +154,15 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
 #endif
         spikeMap_ = sv && (std::strcmp(sv, "map") == 0 || std::strcmp(sv, "map+live") == 0);
         spikeLive_ = sv && std::strcmp(sv, "map+live") == 0;
+        spikeCcBlock_ = sv && std::strcmp(sv, "ccblock") == 0; // P2y part C: the controller-per-block probe
         spike_ = sv && (std::strcmp(sv, "cc") == 0 || std::strcmp(sv, "cc+data") == 0);
         spikeData_ = sv && std::strcmp(sv, "cc+data") == 0;
-        logText(&tag_, std::string("MIDI-out probe build (P2v/P2w): one event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). The probe is " + (spikeMap_ ? (spikeLive_ ? "ON (VERDANDI_MIDI_SPIKE=map+live: the channel and event sweep, every event flagged kIsLive)" : "ON (VERDANDI_MIDI_SPIKE=map: the channel and event sweep)") : spike_ ? (spikeData_ ? "ON (VERDANDI_MIDI_SPIKE=cc+data)" : "ON (VERDANDI_MIDI_SPIKE=cc)") : "OFF (VERDANDI_MIDI_SPIKE is not cc, cc+data, map or map+live): no probe event is sent"));
+        logText(&tag_, std::string("MIDI-out probe build (P2v/P2w): one event output bus 'MIDI out' (16 channels) is declared (one event input 'MIDI in', ") + std::to_string(1 + kAuxCount) + " audio outputs). The probe is " + (spikeMap_ ? (spikeLive_ ? "ON (VERDANDI_MIDI_SPIKE=map+live: the channel and event sweep, every event flagged kIsLive)" : "ON (VERDANDI_MIDI_SPIKE=map: the channel and event sweep)") : spike_ ? (spikeData_ ? "ON (VERDANDI_MIDI_SPIKE=cc+data)" : "ON (VERDANDI_MIDI_SPIKE=cc)") : "OFF (VERDANDI_MIDI_SPIKE is not cc, cc+data, map, map+live or ccblock): no probe event is sent"));
     }
 #endif
+    // P2y (S2): ONE stereo auxiliary audio INPUT "Sidechain", not active by default. Declared first among the buses of its kind (inputs and outputs are numbered apart, so the output
+    // bus order and the plug-in's ids do not change). Nothing is read from it in this phase: norns' input stays digital silence (S3 of plugin/docs/design-plugin-audio.md)
+    addAudioInput(USTRING("Sidechain"), SpeakerArr::kStereo, kAux, 0);
     addAudioOutput(USTRING("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
     for (int a = 0; a < kAuxCount; a++) {
         UString128 name(busName(a).c_str());
@@ -268,6 +272,10 @@ tresult PLUGIN_API CompanionProcessor::setProcessing(TBool state) {
 }
 
 tresult PLUGIN_API CompanionProcessor::activateBus(MediaType type, BusDirection dir, int32 index, TBool state) {
+    if (type == kAudio && dir == kInput && index == 0) {
+        sidechainOn_.store(state != 0, std::memory_order_relaxed);
+        logText(&tag_, state ? "input bus 0 (Sidechain) switched ON by the host (not used yet: audio into norns is not wired in this build)" : "input bus 0 (Sidechain) switched off by the host");
+    }
     if (type == kAudio && dir == kOutput && index >= 0 && index < kBusCount) {
         uint32_t bit = 1u << index;
         if (state) info_->busActiveMask.fetch_or(bit); else info_->busActiveMask.fetch_and(~bit);
@@ -303,8 +311,9 @@ tresult PLUGIN_API CompanionProcessor::canProcessSampleSize(int32 symbolicSample
 }
 
 tresult PLUGIN_API CompanionProcessor::setBusArrangements(SpeakerArrangement *inputs, int32 numIns, SpeakerArrangement *outputs, int32 numOuts) {
-    (void)inputs;
-    if (numIns != 0 || numOuts != kBusCount) return kResultFalse;
+    // P2y: no input (as before) or the one Sidechain input, stereo. Anything else is refused (the host then asks again with the bus's own arrangement)
+    if (numIns < 0 || numIns > 1 || numOuts != kBusCount) return kResultFalse;
+    if (numIns == 1 && inputs[0] != SpeakerArr::kStereo) return kResultFalse;
     if (outputs[0] != SpeakerArr::kStereo) return kResultFalse;
     for (int a = 0; a < kAuxCount; a++) {
         if (outputs[1 + a] != (kAuxChannels == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo)) return kResultFalse;
@@ -862,6 +871,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
 #ifdef COMPANION_MIDI_SPIKE
     if (spike_) spikeProcess(data);
     if (spikeMap_) mapProcess(data);
+    if (spikeCcBlock_) ccBlockProcess(data);
 #endif
 
     // 2b. what the plug-in sees of the host: block size, buses, process mode
@@ -1150,6 +1160,54 @@ void CompanionProcessor::mapProcess(ProcessData &data) {
         push(r);
         mapIdx_++;
     }
+    spikeClock_ = blockEnd;
+}
+// P2y part C: VERDANDI_MIDI_SPIKE=ccblock. What reaches Live when controllers share a block? One round of 12 s, five cases, each a second or two apart (so the MIDI Monitor can be frozen on each). Every send
+// is logged (round, case, step, channel index, controller, value). The cases (all on bus 0):
+//  1 (t=1 s)  four different controllers 1, 2, 3, 74 on channel index 0 in the SAME block, values 11, 22, 33, 44
+//  2 (t=3 s)  controller 1 on every channel index 0..15 in the SAME block, value = channel index + 1
+//  3 (t=5 s)  controller 1 on channel index 0, five values 51..55 in the SAME block (sample offsets 0..4)
+//  4 (t=7 s)  controller 1 on channel index 0, ONE value per block for five blocks (61..65)
+//  5 (t=9 s)  controller 1 value 71 and a note on (pitch 60) on channel index 0 in the SAME block; the note off follows in the next block
+void CompanionProcessor::ccBlockProcess(ProcessData &data) {
+    IEventList *out = data.outputEvents;
+    const int32 n = data.numSamples;
+    const int64_t rate = (int64_t)(sampleRate_ > 1000.0 ? sampleRate_ : 48000.0);
+    if (!out) {
+        if (!spikeNoListLogged_) { spikeNoListLogged_ = true; LogRecord r; r.type = LT_SPIKE; r.a = 4; push(r); }
+        spikeClock_ += n;
+        return;
+    }
+    const int64_t blockEnd = spikeClock_ + n;
+    auto send = [&](int cs, int step, int ch, int cc, int val, int32 off) {
+        Event e = {};
+        e.busIndex = 0; e.sampleOffset = off < n ? off : n - 1;
+        e.type = Event::kLegacyMIDICCOutEvent; e.midiCCOut.channel = (int8)ch; e.midiCCOut.controlNumber = (uint8)cc; e.midiCCOut.value = (int8)val;
+        out->addEvent(e);
+        LogRecord r; r.type = LT_SPIKE; r.a = 8; r.b = (uint16_t)(ch | (cs << 8)); r.c = (uint16_t)cc; r.d = (uint16_t)val; r.i = spikeClock_ + e.sampleOffset; r.v[0] = ccRound_; r.v[1] = step; push(r);
+    };
+    auto note = [&](int cs, int step, bool on) {
+        Event e = {};
+        e.busIndex = 0; e.sampleOffset = 0; e.flags = 0;
+        if (on) { e.type = Event::kNoteOnEvent; e.noteOn.channel = 0; e.noteOn.pitch = 60; e.noteOn.velocity = 0.8f; e.noteOn.noteId = -1; }
+        else { e.type = Event::kNoteOffEvent; e.noteOff.channel = 0; e.noteOff.pitch = 60; e.noteOff.velocity = 0.f; e.noteOff.noteId = -1; }
+        out->addEvent(e);
+        LogRecord r; r.type = LT_SPIKE; r.a = 8; r.b = (uint16_t)(0x10 | (on ? 0 : 0x20) | (cs << 8)); r.c = 60; r.d = on ? 100 : 0; r.i = spikeClock_; r.v[0] = ccRound_; r.v[1] = step; push(r);
+    };
+    if (ccCase_ == 0) { ccCase_ = 1; ccBase_ = spikeClock_; } // the round starts with the first block
+    const int64_t start = ccBase_ + (int64_t)(1 + 2 * (ccCase_ - 1)) * rate;
+    if (ccCase_ <= 5 && blockEnd > start) {
+        switch (ccCase_) {
+        case 1: { static const int cc[4] = {1, 2, 3, 74}; static const int val[4] = {11, 22, 33, 44}; for (int k = 0; k < 4; k++) send(1, 0, 0, cc[k], val[k], k); ccCase_++; break; }
+        case 2: for (int ch = 0; ch < 16; ch++) send(2, 0, ch, 1, ch + 1, ch); ccCase_++; break;
+        case 3: for (int k = 0; k < 5; k++) send(3, 0, 0, 1, 51 + k, k); ccCase_++; break;
+        case 4: send(4, ccStep_ + 1, 0, 1, 61 + ccStep_, 0); if (++ccStep_ >= 5) { ccStep_ = 0; ccCase_++; } break;
+        default:
+            if (ccStep_ == 0) { send(5, 1, 0, 1, 71, 0); note(5, 1, true); ccStep_ = 1; }
+            else { note(5, 2, false); ccStep_ = 0; ccCase_++; }
+            break;
+        }
+    } else if (ccCase_ > 5 && blockEnd >= ccBase_ + 12 * rate) { ccBase_ += 12 * rate; ccCase_ = 1; ccRound_++; }
     spikeClock_ = blockEnd;
 }
 #endif

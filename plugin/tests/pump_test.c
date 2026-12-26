@@ -115,6 +115,7 @@ int main(void) {
         if (lv < n) break;
         uint32_t k = cipc_plugin_pop_audio(&host, L, R, n);
         CHECK(k == n, "popped %u of %u", k, n);
+        CHECK(vcomp_host_block_frames() == n, "P2y: the host block size shown on the AUDIO page is %u (want %u)", vcomp_host_block_frames(), n);
         for (unsigned i = 0; i < n; i++, next_expect++, got++) {
             /* the FIFO starts with the plug-in's prime (512 frames of silence): the latency */
             float want = next_expect < 512 ? 0.f : (float)((next_expect - 512) % 100000);

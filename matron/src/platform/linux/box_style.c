@@ -481,6 +481,9 @@ static void render_controls_pixel(uint32_t *px, const skin_state_t *st, int butt
     memset(px, 0, sizeof(uint32_t) * BS_W * BS_H);
     for (int i = 0; i < NBUTTONS; i++) {
         int id = SKIN_PAGE1 + i;
+        if (skin_control_hidden(id)) {
+            continue; // (the plug-in: no MIC button)
+        }
         if (buttons_shown || (id == SKIN_MUTE && st->out_muted)) {
             draw_button(px, i, st);
         }
@@ -705,7 +708,7 @@ int box_style_hit(const skin_geom_t *g, double x, double y, int buttons_shown, i
     double px = (x - g->ox) / g->s, py = (y - g->oy) / g->s;
     for (int i = 0; i < NBUTTONS; i++) {
         int id = SKIN_PAGE1 + i;
-        if (!buttons_shown && !(id == SKIN_MUTE && muted)) {
+        if ((!buttons_shown && !(id == SKIN_MUTE && muted)) || skin_control_hidden(id)) {
             continue;
         }
         if (px >= buttons[i].x - BTN_SLOP && px <= buttons[i].x + BTN_W + BTN_SLOP && py >= BTN_Y - BTN_SLOP && py <= BTN_Y + BTN_H + BTN_SLOP) {

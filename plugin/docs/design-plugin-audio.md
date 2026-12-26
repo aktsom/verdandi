@@ -128,3 +128,9 @@ Total about 4 to 5 days of work, plus the owner's test rounds. Option B would ad
 - **D-P2X-4 HOME > SLEEP:** (a) hide it in the plug-in [recommended], (b) keep it.
 - **D-P2X-6 order:** (a) S1 first (menus, low risk), then S2, S3 [recommended], (b) S2 first to learn what Live does, then S1.
 (D-P2X-5 is the controller spreading in `phase-p2w.md`.)
+
+
+## Status after P2y (S1 and S2 built)
+- S1 and S2 are built (`phase-p2y.md`); D-P2X-1..4 and D-P2X-6 are decided as recommended, D-P2X-3 in a changed form: no button in the window at all, the input is automatic from the Sidechain chooser ("No Input" = silence). The finding about what the button did in the plug-in is in `phase-p2y.md`.
+- The mock-up of section 5 is built for HOME, the AUDIO page and the window buttons (see the mock-up in `phase-p2y.md`).
+- Next: S3 (audio from the Sidechain into norns' input; the "input on" state follows the bus: active bus = input on, inactive = off), then S4/S5 as before. S3 must keep the hard rule of section 4 (norns-internal routing untouched).

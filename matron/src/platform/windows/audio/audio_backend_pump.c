@@ -437,10 +437,14 @@ void vcomp_host_out_counts(uint64_t *ignored_rt, uint64_t *ignored_other) {
     if (ignored_other) *ignored_other = out_ignored_other;
 }
 
+static unsigned last_host_frames; /* P2y: the size of the host's last block, for the read-only AUDIO page (Lua: _norns.companion_audio_host) */
+unsigned vcomp_host_block_frames(void) { return __atomic_load_n(&last_host_frames, __ATOMIC_RELAXED); }
+
 static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     static float outL[CIPC_MAX_BLOCK], outR[CIPC_MAX_BLOCK], tmp[2 * CHUNK_MAX];
     unsigned n = d->frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d->frames;
     vcomp_midi_fn mf = __atomic_load_n(&midi_fn, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&last_host_frames, d->frames, __ATOMIC_RELAXED);
     pm_block(d, ev); /* (P2h, the measurement above: it only counts) */
     const double pace_us = pace_setting();
     pace_block(&PACE, d->host_time_us, d->frames, c_rate);

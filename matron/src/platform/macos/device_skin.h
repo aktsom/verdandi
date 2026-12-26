@@ -62,6 +62,11 @@ enum {
 #endif
 };
 
+// P2y: the plug-in's window has no MIC / SYS / OFF button (the host owns the sound card; the input comes from the host's sidechain). skin_hide_input(1) makes the skins leave that button out of the drawing and out of the hit-testing; the
+// default is 0 (the standalone, the Mac and Linux are not changed). Only matron/src/platform/macos/sdl_bridge.cc calls it, and only when built as the companion (VERDANDI_COMPANION).
+extern void skin_hide_input(int hidden);
+extern int skin_control_hidden(int id);
+
 // the MIC button: what reaches norns' input. lit unless OFF
 enum {
     SKIN_INPUT_OFF = 0,

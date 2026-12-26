@@ -126,6 +126,10 @@ struct Inst {
     ProcessContext ctx{};
     int mode = kRealtime;
     bool started = false;
+    int sc = 0;                        // P2y (S2): 0 = the host passes no input bus, 1 = the Sidechain is declared in the arrangement but not active, 2 = active, with noise in it
+    std::vector<float> scBuf[2];
+    float *scPtr[2] = {};
+    AudioBusBuffers inB{};
     int paramCount() { return ctrl ? ctrl->getParameterCount() : 0; }
 };
 
@@ -149,8 +153,9 @@ static bool createInst(const VST3::Hosting::Module::Ptr &mod, HostApplication &h
     return true;
 }
 
-static bool prepare(Inst &I, int mode, int firstActiveAux) {
+static bool prepare(Inst &I, int mode, int firstActiveAux, int sc = 0) {
     I.mode = mode;
+    I.sc = sc;
     I.nBus = I.comp->getBusCount(kAudio, kOutput);
     std::vector<SpeakerArrangement> arrs;
     I.busCh.clear();
@@ -162,8 +167,18 @@ static bool prepare(Inst &I, int mode, int firstActiveAux) {
         arrs.push_back(bi.channelCount == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo);
         I.busOn.push_back(false);
     }
-    if (I.proc->setBusArrangements(nullptr, 0, arrs.data(), (int32)arrs.size()) != kResultTrue) { std::printf("setBusArrangements refused\n"); return false; }
+    SpeakerArrangement scArr = SpeakerArr::kStereo;
+    if (I.proc->setBusArrangements(sc >= 1 ? &scArr : nullptr, sc >= 1 ? 1 : 0, arrs.data(), (int32)arrs.size()) != kResultTrue) { std::printf("setBusArrangements refused\n"); return false; }
     I.comp->activateBus(kEvent, kInput, 0, true);
+    if (sc == 2) {
+        I.comp->activateBus(kAudio, kInput, 0, true);
+        for (int c = 0; c < 2; c++) {
+            I.scBuf[c].assign(kMaxBlock, 0.f);
+            unsigned s = 12345u + (unsigned)c;
+            for (int i = 0; i < kMaxBlock; i++) { s = s * 1664525u + 1013904223u; I.scBuf[c][i] = ((int)(s >> 8) % 20001 - 10000) / 10000.0f; } // loud noise, +-1
+            I.scPtr[c] = I.scBuf[c].data();
+        }
+    }
     for (int b = 0; b < I.nBus; b++) {
         bool on = b == 0 || b >= firstActiveAux;
         I.comp->activateBus(kAudio, kOutput, b, on);
@@ -200,6 +215,13 @@ static void setupData(Inst &I, int n) {
     I.pd.numSamples = n;
     I.pd.numOutputs = nb;
     I.pd.outputs = I.out;
+    if (I.sc == 2) { // P2y: the Sidechain is on and carries noise
+        I.inB = AudioBusBuffers{};
+        I.inB.numChannels = 2;
+        I.inB.channelBuffers32 = I.scPtr;
+        I.pd.numInputs = 1;
+        I.pd.inputs = &I.inB;
+    }
     I.pd.inputEvents = &I.events;
     I.pd.inputParameterChanges = &I.params;
     I.pd.processContext = &I.ctx;
@@ -1333,6 +1355,40 @@ static int runSpike(const VST3::Hosting::Module::Ptr &mod, HostApplication &host
         CHECK(unflagged, "map: no flag set");
         CHECK(logHas("SPIKE map round 0: controller, channel index 15 (= channel 16), controller 1, value 16") && logHas("SPIKE map round 0: note on, channel index 0 (= channel 1), note 36") && logHas("note id 1015"), "map: every event is in the log with round, kind, channel index, number and value");
     }
+    // P2y part C: the controller-per-block probe (VERDANDI_MIDI_SPIKE=ccblock), one round of 12 s
+    {
+        at.clear();
+        std::vector<Event> cb = spikeRun(mod, host, audio, "ccblock", at, 12.0);
+        const int64_t S = (int64_t)kSR;
+        auto inWin = [&](size_t i, int sec) { return at[i] >= sec * S - 1024 && at[i] < sec * S + 1024; }; // (a case starts in the block that contains the full second: that block begins up to 511 samples before it)
+        int c1 = 0, c1ok = 0, c2 = 0, c2ok = 0, c3 = 0, c3ok = 0, c5cc = 0, c5on = 0, c5off = 0;
+        std::vector<int64_t> c4at; std::vector<int> c4val;
+        bool chan[16] = {false};
+        for (size_t i = 0; i < cb.size(); i++) {
+            const Event &e = cb[i];
+            if (e.type == Event::kLegacyMIDICCOutEvent) {
+                const int n = e.midiCCOut.controlNumber, v = e.midiCCOut.value, ch = e.midiCCOut.channel;
+                if (inWin(i, 1)) { c1++; if (ch == 0 && ((n == 1 && v == 11) || (n == 2 && v == 22) || (n == 3 && v == 33) || (n == 74 && v == 44))) c1ok++; }
+                else if (inWin(i, 3)) { c2++; if (n == 1 && v == ch + 1) { c2ok++; chan[ch & 15] = true; } }
+                else if (inWin(i, 5)) { c3++; if (n == 1 && ch == 0 && v >= 51 && v <= 55) c3ok++; }
+                else if (at[i] >= 7 * S - 1024 && at[i] < 8 * S) { if (n == 1 && ch == 0) { c4at.push_back(at[i]); c4val.push_back(v); } }
+                else if (inWin(i, 9)) { if (n == 1 && ch == 0 && v == 71) c5cc++; }
+            } else if (e.type == Event::kNoteOnEvent && inWin(i, 9)) { if (e.noteOn.channel == 0 && e.noteOn.pitch == 60) c5on++; }
+            else if (e.type == Event::kNoteOffEvent && at[i] >= 9 * S - 1024 && at[i] < 9 * S + 2048) { if (e.noteOff.channel == 0 && e.noteOff.pitch == 60) c5off++; }
+        }
+        CHECK(c1 == 4 && c1ok == 4, "ccblock case 1: four different controllers in one block (%d, %d right)", c1, c1ok);
+        bool all16 = true;
+        for (int k = 0; k < 16; k++) all16 = all16 && chan[k];
+        CHECK(c2 == 16 && c2ok == 16 && all16, "ccblock case 2: controller 1 on all 16 channel indexes in one block, value = index + 1 (%d, %d right)", c2, c2ok);
+        CHECK(c3 == 5 && c3ok == 5, "ccblock case 3: five values of one controller in one block (%d, %d right)", c3, c3ok);
+        bool oneper = c4at.size() == 5;
+        for (size_t k = 1; oneper && k < c4at.size(); k++) oneper = c4at[k] / 512 == c4at[k - 1] / 512 + 1 && c4val[k] == c4val[k - 1] + 1;
+        CHECK(oneper && !c4val.empty() && c4val[0] == 61, "ccblock case 4: one value per block in five blocks in a row (%d events)", (int)c4at.size());
+        CHECK(c5cc == 1 && c5on == 1 && c5off == 1, "ccblock case 5: a controller and a note in one block, the note off in the next (%d, %d, %d)", c5cc, c5on, c5off);
+        CHECK(logHas("SPIKE ccblock round 0 case 1 step 0: controller 74 value 44, channel index 0 (= channel 1)") && logHas("SPIKE ccblock round 0 case 4 step 5: controller 1 value 65") && logHas("SPIKE ccblock round 0 case 5 step 2: note off"), "ccblock: every send is in the log with round, case and values");
+        std::vector<Event> none2 = spikeRun(mod, host, audio, "cc block", at, 3.0);
+        CHECK(none2.empty(), "a wrong value of the variable (cc block) sends nothing");
+    }
     std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
@@ -1410,7 +1466,28 @@ int main(int argc, char **argv) {
     Inst A;
     CHECK(createInst(mod, host, A, audio, nullptr), "create instance A");
     if (!A.comp) return 1;
-    CHECK(A.comp->getBusCount(kAudio, kInput) == 0, "audio inputs");
+    CHECK(A.comp->getBusCount(kAudio, kInput) == 1, "P2y: one audio input bus, the Sidechain (got %d)", (int)A.comp->getBusCount(kAudio, kInput));
+    {
+        BusInfo bi{};
+        if (A.comp->getBusInfo(kAudio, kInput, 0, bi) == kResultOk) {
+            Steinberg::UString128 u(bi.name);
+            char nm[64];
+            u.toAscii(nm, sizeof nm);
+            CHECK(bi.channelCount == 2 && std::string(nm) == "Sidechain" && bi.busType == kAux && (bi.flags & BusInfo::kDefaultActive) == 0,
+                  "P2y: the input bus is 'Sidechain', stereo, aux, NOT active by default (got '%s', %d ch, type %d, flags %u)", nm, (int)bi.channelCount, (int)bi.busType, bi.flags);
+        } else CHECK(false, "P2y: getBusInfo of the Sidechain");
+        BusInfo none{};
+        CHECK(A.comp->getBusInfo(kAudio, kInput, 1, none) != kResultOk, "P2y: no second audio input bus");
+        SpeakerArrangement sa = 0;
+        CHECK(A.proc->getBusArrangement(kInput, 0, sa) == kResultOk && sa == SpeakerArr::kStereo, "P2y: the Sidechain's arrangement is stereo");
+        SpeakerArrangement mono = SpeakerArr::kMono, st = SpeakerArr::kStereo;
+        std::vector<SpeakerArrangement> outs; // refused: a mono sidechain, two inputs
+        for (int b = 0; b < A.comp->getBusCount(kAudio, kOutput); b++) { BusInfo o{}; A.comp->getBusInfo(kAudio, kOutput, b, o); outs.push_back(o.channelCount == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo); }
+        SpeakerArrangement two[2] = {st, st};
+        CHECK(A.proc->setBusArrangements(&mono, 1, outs.data(), (int32)outs.size()) == kResultFalse, "P2y: a mono Sidechain is refused (the host then asks for stereo)");
+        CHECK(A.proc->setBusArrangements(two, 2, outs.data(), (int32)outs.size()) == kResultFalse, "P2y: two inputs are refused");
+        CHECK(A.proc->setBusArrangements(nullptr, 0, outs.data(), (int32)outs.size()) == kResultTrue, "P2y: no input at all is still accepted (a host that does not use the bus)");
+    }
     CHECK(A.comp->getBusCount(kEvent, kInput) == 1, "event input");
     CHECK(A.comp->getBusCount(kEvent, kOutput) == (g_spikeBuild ? 1 : 1), "P2v: one event output bus (got %d)", (int)A.comp->getBusCount(kEvent, kOutput));
     {
@@ -1493,6 +1570,66 @@ int main(int argc, char **argv) {
     {
         std::vector<std::vector<float>> warm;
         record(A, 4096, warm);
+    }
+
+    // ---- P2y (S2): the Sidechain bus changes nothing in the output. Three fresh instances play the same blocks with the same settings: no input bus (as before), the bus declared but not active,
+    // and the bus active with loud noise in it (S3 is not built: the noise must not reach the output). The bytes of the output must be identical. A control (two instances without input) shows
+    // that the method itself is repeatable
+    {
+        auto render = [&](int sc, std::vector<float> &out) -> bool {
+            Inst X;
+            if (!createInst(mod, host, X, audio, nullptr)) return false;
+            bool ok = prepare(X, kRealtime, 1, sc);
+            if (ok) {
+                sendParam(X, kParamTones, 1.0);
+                sendParam(X, kParamGain, (-12.0 + 60.0) / 60.0);
+                for (int blk = 0; blk < 24; blk++) {
+                    runBlock(X, blk % 2 ? 512 : 333);
+                    X.params.clearQueue();
+                    for (int b = 0; b < (int)X.bufs.size(); b++) out.insert(out.end(), X.bufs[b].begin(), X.bufs[b].begin() + (blk % 2 ? 512 : 333));
+                }
+            }
+            shutdown(X);
+            return ok;
+        };
+        std::vector<float> r0, r0b, r1, r2;
+        CHECK(render(0, r0) && render(0, r0b) && render(1, r1) && render(2, r2), "P2y: the four renders ran");
+        double peak = 0;
+        for (float f : r0) peak = std::max(peak, (double)std::fabs(f));
+        CHECK(peak > 0.01, "P2y: the reference render is not silent (peak %g)", peak);
+        CHECK(r0.size() == r0b.size() && r0 == r0b, "P2y: control: two renders without input are identical (the method is repeatable)");
+        CHECK(r0.size() == r1.size() && r0 == r1, "P2y: Sidechain declared but not active: the output is identical to the build without input");
+        CHECK(r0.size() == r2.size() && r0 == r2, "P2y: Sidechain ACTIVE with noise in it: the output is still identical (nothing is read from the bus in this phase)");
+    }
+
+    // ---- P2y (S2): a saved state from the earlier build (P2w, a0899e7-era format) still loads: the state file is plugin/tests/fixtures/state_p2w.bin, made by that build's own getState
+    {
+        const char *dump = std::getenv("COMPANION_STATE_DUMP");
+        if (dump && *dump) { // used once to make the fixture with the OLD build: COMPANION_STATE_DUMP=file test_host old.vst3 ...
+            MemoryStream ms;
+            A.comp->getState(&ms);
+            FILE *f = std::fopen(dump, "wb");
+            if (f) { std::fwrite(ms.getData(), 1, (size_t)ms.getSize(), f); std::fclose(f); }
+            std::printf("state written to %s (%d bytes)\n", dump, (int)ms.getSize());
+        }
+        const char *fx = std::getenv("COMPANION_STATE_FIXTURE");
+        if (fx && *fx) {
+            std::string st;
+            if (FILE *f = std::fopen(fx, "rb")) { char buf[4096]; size_t n; while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) st.append(buf, n); std::fclose(f); }
+            CHECK(!st.empty(), "P2y: the old state file %s was read (%d bytes)", fx, (int)st.size());
+            Inst O;
+            CHECK(createInst(mod, host, O, audio, nullptr), "P2y: create instance for the old state");
+            if (O.comp && !st.empty()) {
+                MemoryStream ms((void *)st.data(), (TSize)st.size());
+                CHECK(O.comp->setState(&ms) == kResultOk, "P2y: the state of the earlier build loads (setState)");
+                CHECK(prepare(O, kRealtime, 1, 1), "P2y: and the instance then prepares, with the Sidechain declared");
+                uint32_t id2 = 0, cnt2 = 0; int32_t test2 = 0;
+                std::string again = stateBytes(O, id2, cnt2, test2);
+                CHECK(again.size() >= 32 && std::memcmp(again.data(), st.data(), 8) == 0, "P2y: the state saved again has the same header as the old file");
+                CHECK(again.size() == st.size(), "P2y: the state saved again has the same size as the old file (%d vs %d): the format is unchanged", (int)again.size(), (int)st.size());
+            }
+            shutdown(O);
+        } else std::printf("  (COMPANION_STATE_FIXTURE not set: the old-state check is skipped)\n");
     }
 
     // ---- state round trip: test value via parameter, save, load into a NEW instance

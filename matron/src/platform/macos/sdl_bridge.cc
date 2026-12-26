@@ -5903,6 +5903,9 @@ void sdl_bridge_init(void) {
     window_keys_init(&keys);
     // until lua says otherwise (lua/core/menu.lua, MIC)
     skin.input = SKIN_INPUT_MIC;
+#ifdef VERDANDI_COMPANION
+    skin_hide_input(1); // P2y (the plug-in only): no MIC / SYS / OFF button in the window; the standalone, the Mac and Linux keep it
+#endif
     // keep default SIGINT/SIGTERM behaviour (terminate), as on linux; SDL would otherwise
     // swallow them as SDL_QUIT
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");

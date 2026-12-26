@@ -111,6 +111,8 @@ jobs:
             grep -q ' 0 tests failed' "$RUNNER_TEMP/val-$v.txt"
           done
       - name: test host with the stand-in companion (audio path, start at activation, failures, crash and restart, offline, tones, state, two instances, no allocation in process())
+        env:
+          COMPANION_STATE_FIXTURE: ${{ github.workspace }}/plugin/tests/fixtures/state_p2w.bin # P2y: a state saved by the earlier build must still load
         run: |
           build/bin/Release/companion_test_host build/VST3/Release/companion_6mono.vst3 6 1 "$RUNNER_TEMP/l6.log" "$PWD/build/stub"
           build/bin/Release/companion_test_host build/VST3/Release/companion_3stereo.vst3 3 2 "$RUNNER_TEMP/l3.log" "$PWD/build/stub"
@@ -146,6 +148,8 @@ jobs:
           find build/VST3/Release -name '*.vst3' -type f
           python -I plugin/ci/pe_imports.py $(find build/VST3/Release -name '*.vst3' -type f)
       - name: test host with the stand-in companion on the plug-ins as built (audio path, failures, crash and restart, offline, tones, state)
+        env:
+          COMPANION_STATE_FIXTURE: ${{ github.workspace }}/plugin/tests/fixtures/state_p2w.bin
         run: |
           B=build/VST3/Release
           build/bin/Release/companion_test_host.exe "$B/companion_6mono.vst3" 6 1 "$(cygpath -w "$RUNNER_TEMP/l6.log")" "$(cygpath -w "$PWD/build/stub")"

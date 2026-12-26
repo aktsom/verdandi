@@ -179,6 +179,10 @@ static double dist(pt_t a, pt_t b) {
     return hypot(a.x - b.x, a.y - b.y);
 }
 
+static int input_hidden; // P2y: see device_skin.h
+void skin_hide_input(int hidden) { input_hidden = hidden ? 1 : 0; }
+int skin_control_hidden(int id) { return input_hidden && id == SKIN_MIC; }
+
 int skin_hit(const skin_geom_t *g, double x, double y) {
 #ifdef NORNS_LINUX_DESKTOP
     if (look_style == SKIN_STYLE_PIXEL) {
@@ -187,6 +191,9 @@ int skin_hit(const skin_geom_t *g, double x, double y) {
 #endif
     pt_t p = to_units(g, x, y);
     for (int i = 0; i < NBUTTONS; i++) {
+        if (skin_control_hidden(SKIN_PAGE1 + i)) {
+            continue;
+        }
 #ifdef NORNS_LINUX_DESKTOP
         // the row hidden: no button is there, except the MUTE chip while muted
         if (!look_shown && !(SKIN_PAGE1 + i == SKIN_MUTE && look_muted)) {
@@ -890,6 +897,9 @@ void skin_draw_controls(cairo_t *cr, const skin_geom_t *g, const skin_state_t *s
     cairo_translate(cr, g->ox, g->oy);
     cairo_scale(cr, g->s, g->s);
     for (int i = 0; i < NBUTTONS; i++) {
+        if (skin_control_hidden(SKIN_PAGE1 + i)) {
+            continue; // (the plug-in: no MIC button)
+        }
 #ifdef NORNS_LINUX_DESKTOP
         if (!look_shown && !(SKIN_PAGE1 + i == SKIN_MUTE && st->out_muted)) {
             continue; // the row is hidden: only the MUTE chip stays while muted

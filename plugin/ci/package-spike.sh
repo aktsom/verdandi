@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P2s/P2v/P2w: makes the zip of the MIDI-out PROBE: the normal zip of the same commit with the two plug-in folders replaced by the probe build (test controllers only when VERDANDI_MIDI_SPIKE is map, map+live, cc or cc+data).
+# P2s/P2v/P2w/P2y: makes the zip of the MIDI-out PROBE: the normal zip of the same commit with the two plug-in folders replaced by the probe build (test controllers only when VERDANDI_MIDI_SPIKE is ccblock, map, map+live, cc or cc+data).
 # usage: package-spike.sh <normal zip> <spike build dir (with VST3/Release)> <short commit> <out dir>
 # The normal zip and the normal -latest copies are not touched; the spike has its own name and never a -latest copy.
 set -eu
