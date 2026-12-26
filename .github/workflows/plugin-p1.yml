@@ -48,6 +48,10 @@ jobs:
           "$RUNNER_TEMP/clockgen_test"
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/clock_host_test.cc matron/src/clocks/clock_host.cc -lpthread -o "$RUNNER_TEMP/clock_host_test"
           "$RUNNER_TEMP/clock_host_test"
+          # P2z: the clock phase simulation (the real clock code, a fake clock) and the timing tool's own test (synthetic Live set and WAV files)
+          g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/p2z_clock_phase_sim.cc matron/src/clocks/clock_midi.cc matron/src/clocks/clock_host.cc matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -o "$RUNNER_TEMP/p2z_clock_phase_sim"
+          "$RUNNER_TEMP/p2z_clock_phase_sim" > /dev/null
+          python3 plugin/tests/p2z_timing_test.py
           # fix round P2a-fix: the CLOCK page's question "do ticks come in?" for the port of the device "Verdandi host" (a port without a backend clock)
           g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"
           "$RUNNER_TEMP/midi_push_clockin_test"
@@ -502,3 +506,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZIP_DIR: spike-zip
         run: plugin/ci/publish-spike.sh
+      - name: add the timing tools zip (P2z, Verdandi-Timing-Tools-<commit>.zip; nothing else in the release is touched)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: plugin/ci/publish-tools.sh

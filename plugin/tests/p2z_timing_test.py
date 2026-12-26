@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""test of plugin/tools/timing/p2z_timing.py with files made here: a synthetic .als (the structure is an ASSUMPTION about Live's file, see phase-p2z.md: the real file is checked by the owner with --dump), a
+standard MIDI file from `grid`, and synthetic WAVs (16 bit, 24 bit, 32 bit float). python3 plugin/tests/p2z_timing_test.py"""
+import gzip, io, math, os, struct, subprocess, sys, tempfile, wave
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "..", "tools", "timing", "p2z_timing.py")
+sys.path.insert(0, os.path.dirname(TOOL))
+import p2z_timing as T
+
+fails = 0
+def check(c, what):
+    global fails
+    if not c:
+        fails += 1
+        print("FAIL " + what)
+
+def run(*args):
+    r = subprocess.run([sys.executable, TOOL] + list(args), capture_output=True, text=True)
+    return r.returncode, r.stdout + r.stderr
+
+def als(path, bpm, src_notes, rec_notes, src_start=16.0, rec_start=16.0, rec_origin=0.0):
+    def clip(start, notes, origin):
+        keys = {}
+        for t, p in notes:
+            keys.setdefault(p, []).append(t)
+        kt = "".join('<KeyTrack Id="%d"><Notes>%s</Notes><MidiKey Value="%d"/></KeyTrack>' % (i, "".join('<MidiNoteEvent Time="%.9f" Duration="0.1" Velocity="100" IsEnabled="true" NoteId="%d"/>' % (t, n) for n, t in enumerate(ts)), p) for i, (p, ts) in enumerate(keys.items()))
+        return ('<MidiClip Id="0" Time="%g"><CurrentStart Value="%g"/><CurrentEnd Value="%g"/><Loop><LoopStart Value="%g"/><LoopEnd Value="16"/><StartRelative Value="0"/><LoopOn Value="false"/></Loop><Notes><KeyTracks>%s</KeyTracks></Notes></MidiClip>'
+                % (start, start, start + 16, origin, kt))
+    def track(name, clipxml):
+        return '<MidiTrack Id="1"><Name><EffectiveName Value="%s"/><UserName Value="%s"/></Name><DeviceChain><MainSequencer><ClipTimeable><ArrangerAutomation><Events>%s</Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain></MidiTrack>' % (name, name, clipxml)
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><Ableton><LiveSet><MainTrack><DeviceChain><Mixer><Tempo><Manual Value="%g"/></Tempo></Mixer></DeviceChain></MainTrack><Tracks>%s%s</Tracks></LiveSet></Ableton>'
+           % (bpm, track("Source", clip(src_start, src_notes, 0.0)), track("Recording", clip(rec_start, rec_notes, rec_origin))))
+    with gzip.open(path, "wb") as f:
+        f.write(xml.encode())
+
+with tempfile.TemporaryDirectory() as d:
+    # ---- grid: a valid MIDI file with the right number of notes
+    mid = os.path.join(d, "g.mid")
+    rc, out = run("grid", mid, "--mode", "sixteenths", "--bars", "2")
+    b = open(mid, "rb").read()
+    check(rc == 0 and b[:4] == b"MThd" and b.count(b"\x90\x3c\x64") == 32, "grid: 2 bars of sixteenths = 32 note-ons (got %d)" % b.count(b"\x90\x3c\x64"))
+    rc, out = run("grid", mid, "--mode", "beats", "--bars", "4")
+    check(open(mid, "rb").read().count(b"\x90\x3c\x64") == 16, "grid: 4 bars of beats = 16 note-ons")
+
+    # ---- midi: known offsets (70 BPM: 1 beat = 857.142 ms). the recording is late by 25 ms plus 0..10 ms
+    bpm = 70.0
+    ms = 60000.0 / bpm
+    src = [(i * 0.25, 60) for i in range(64)]
+    delays = [25.0 + (i % 11) for i in range(64)]
+    rec = [(t + dl / ms, p) for (t, p), dl in zip(src, delays)]
+    f = os.path.join(d, "t.als")
+    als(f, bpm, src, rec, src_start=16.0, rec_start=16.0)
+    rc, out = run("midi", "--als", f)
+    check("Source" in out and "Recording" in out and "64 notes" in out, "midi: the dump names both tracks")
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording")
+    check(rc == 0 and "paired 64 notes" in out, "midi: all 64 notes paired: " + out)
+    s = T.stats([x for x in [dl for dl in delays]])
+    check("min 25.00 ms" in out and "max 35.00 ms" in out, "midi: min 25 / max 35 ms in the output")
+    check("average %.2f ms" % s["mean"] in out, "midi: the average is %.2f ms" % s["mean"])
+    # the recorded clip starts elsewhere and has another content origin: the absolute position is what counts
+    f2 = os.path.join(d, "t2.als")
+    als(f2, bpm, src, rec, src_start=16.0, rec_start=16.0, rec_origin=0.0)
+    root = T.load_set(f2); tr = T.tracks_of(root)
+    check(abs(tr[0]["notes"][0][0] - 16.0) < 1e-9 and abs(tr[0]["notes"][1][0] - 16.25) < 1e-9, "midi: absolute position = clip start + note time")
+    # a note with no partner and a source note nobody answered
+    rec2 = rec[:-1] + [(rec[-1][0] + 0.7, 60)]
+    f3 = os.path.join(d, "t3.als"); als(f3, bpm, src, rec2)
+    rc, out = run("midi", "--als", f3, "--src", "Source", "--rec", "Recording")
+    check("1 recorded notes found no source note" in out and "1 source notes were not answered" in out, "midi: an unmatched note is counted: " + out)
+    # a recording that is EARLY gives negative values
+    rec3 = [(t - 12.0 / ms, p) for t, p in src]
+    f4 = os.path.join(d, "t4.als"); als(f4, bpm, src, rec3)
+    rc, out = run("midi", "--als", f4, "--src", "Source", "--rec", "Recording")
+    check("min -12.00 ms" in out and "max -12.00 ms" in out, "midi: an early recording is negative")
+    rc, out = run("midi", "--als", f, "--src", "Nope", "--rec", "Recording")
+    check(rc == 2, "midi: an unknown track name is an error")
+    # the echo log
+    el = os.path.join(d, "echo.csv")
+    with open(el, "w") as g:
+        g.write("event,wall,beat,tempo,note\n")
+        for i in range(8):
+            g.write("note_in,%f,%f,70,60\n" % (i * 0.3, i * 0.25 + 12.0 / ms))   # 12 ms after the grid
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--echo-log", el)
+    check("echo log" in out and "average 12.0" in out, "midi: the echo log gives 12 ms: " + out)
+
+    # ---- audio: clicks every 500 ms on the left, the right is 23.5 ms later; 16 bit, 24 bit, float
+    rate = 48000
+    n = rate * 6
+    def click(x, at_ms, amp):
+        i0 = int(round(at_ms * rate / 1000.0))
+        for k in range(120):
+            if i0 + k < len(x):
+                x[i0 + k] = amp * math.exp(-k / 25.0) * (1 if k % 2 == 0 else -0.6)
+    L = [0.0] * n; R = [0.0] * n
+    for k in range(10):
+        click(L, 300 + 500 * k, 0.8)
+        click(R, 300 + 500 * k + 23.5 + (k % 3) * 0.5, 0.5)
+    def write(path, bits, flt):
+        if bits == 16:
+            with wave.open(path, "wb") as w:
+                w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate)
+                w.writeframes(b"".join(struct.pack("<hh", int(a * 32767), int(b * 32767)) for a, b in zip(L, R)))
+            return
+        body = b""
+        if bits == 24:
+            parts = []
+            for a, b in zip(L, R):
+                for v in (a, b):
+                    iv = int(v * 8388607) & 0xFFFFFF
+                    parts.append(struct.pack("<I", iv)[:3])
+            body = b"".join(parts); tag = 1
+        else:
+            body = b"".join(struct.pack("<ff", a, b) for a, b in zip(L, R)); tag = 3
+        fmt = struct.pack("<HHIIHH", tag, 2, rate, rate * 2 * bits // 8, 2 * bits // 8, bits)
+        with open(path, "wb") as g:
+            g.write(b"RIFF" + struct.pack("<I", 4 + 8 + len(fmt) + 8 + len(body)) + b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(body)) + body)
+    for bits, flt in ((16, False), (24, False), (32, True)):
+        w = os.path.join(d, "c%d.wav" % bits)
+        write(w, bits, flt)
+        rc, out = run("audio", "--wav", w)
+        check(rc == 0 and "paired 10 clicks" in out and "min 23.5" in out and "max 24.5" in out, "audio %d bit: 10 clicks, 23.5 to 24.5 ms: %s" % (bits, out))
+    rc, out = run("audio", "--wav", os.path.join(d, "c16.wav"), "--ref-channel", "1", "--test-channel", "0")
+    check("average -2" in out, "audio: swapped channels give negative offsets: " + out)
+
+if fails:
+    print("%d failed" % fails); sys.exit(1)
+print("p2z timing tool: all passed")

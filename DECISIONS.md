@@ -242,3 +242,8 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2X-5 (decided):** controller spreading (option C) is NOT built; the Live probe (`VERDANDI_MIDI_SPIKE=ccblock`) comes first.
 - **D-P2X-6 (decided):** order S1, then S2. S3 (audio into norns) is not part of P2y.
 
+## P2z: late MIDI out and clock timing
+- **D-P2Z-1 (decided by the task):** measurement only; no plug-in or standalone behaviour is changed in this phase. Options C1 to C7 are in `phase-p2z.md`, none is built.
+- **D-P2Z-2 (my choice, reversible):** the analysis tool is a stdlib-only Python script, delivered as a zip on `plugin-test-latest` (`Verdandi-Timing-Tools-<commit>.zip`). Alternative: a Windows .exe (needs a build step and an unsigned file warning). Recommendation: Python first; an .exe only if Python is a problem for the owner.
+- **D-P2Z-3 (open, for the owner after Tests 1 and 2):** which of C1 (count the first MIDI-clock tick, companion only), C2 (host clock source by default), C4 (no extra block in `midiOutOffset`) to build. Recommendation: decide after the numbers; C1 first if Test 2 shows about one tick.
+
