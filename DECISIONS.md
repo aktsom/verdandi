@@ -255,3 +255,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2X-5 (closed, owner's decision):** controller spreading (option C) is NOT needed. Facts: in the owner's saved set every value of the five probe cases is in the clip (several values of one controller in one block, 16 channels in one block, five blocks in a row). Live's MIDI Monitor device hides events. This is Live's recording of the stream, not proof of what an instrument downstream receives; channels cannot be checked in the clip (no channel stored).
 - **D-P2Z-4 (stays open):** the channel drift of `phase-p2w.md` cannot be checked in a clip; it was read in the same monitor. Nothing in the plug-in depends on it.
 
+## P2z: the clock decision (owner's call; written in `plugin/docs/decision-p2z-clock.md`)
+- **D-P2Z-3 (open, rewritten with facts):** the cause of the late clock is one tick lost after every Play (35.7 / 20.8 / 17.9 ms at 70 / 120 / 140 BPM; confirmed at 70 and 140). Options: A count the first tick (plug-in only; click about 8 ms at every tempo), B correct tempo from the second tick (with A), C the host clock source (free experiment, no build), D engine step 128 (about 4.5 ms; setting may exist), E Live's shift of recordings by the declared latency (leave). Recommendation: A+B after trying C once; D afterwards; E not now. Nothing built.
+

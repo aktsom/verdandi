@@ -29,6 +29,7 @@ static const double RATE = 48000.0, TEMPO = 70.0;
 static int ticks_total;
 // runs `seconds` of playing from ppq 0; reports the tempo at the given tick counts of THIS run
 static void run(vcg_t *g, int n, double t0, double seconds, const int *marks, int nm, double *tempo_at) {
+    if (!marks) nm = 0;
     const double blk = n / RATE;
     int ticks = 0, mi = 0;
     for (int i = 0; i < (int)(seconds / blk); i++) {
@@ -49,7 +50,50 @@ static void run(vcg_t *g, int n, double t0, double seconds, const int *marks, in
     ticks_total = ticks;
 }
 
+
+// a stop and a play again after `gap` seconds: is the first tick of the new run counted, and what does the tempo do? beat lag = how far norns' beat is behind the host's, in ticks, 3 s into the second run
+static void gap_case(double gap, int n) {
+    fake_now = 100.0;
+    clock_midi_init();
+    vcg_t g;
+    vcg_init(&g);
+    double dummy[9];
+    const int none[1] = {0};
+    (void)none;
+    run(&g, n, 100.0, 4.0, nullptr, 0, dummy);               // a first run (fills the tempo buffer)
+    clock_midi_handle_message_at(0xfc, fake_now);
+    vcg_event ev[8];
+    vcg_block(&g, TEMPO, 0, 0, n, (uint32_t)RATE, ev, 8);
+    vcg_init(&g);
+    const double t0 = 104.0 + gap, blk = n / RATE;
+    double min_tempo = 1e9, max_tempo = 0;
+    for (int i = 0; i < (int)(3.0 / blk); i++) {
+        double W = t0 + i * blk;
+        fake_now = W + 0.0004;
+        vcg_event e2[64];
+        int ne = vcg_block(&g, TEMPO, i * blk * TEMPO / 60.0, 1u | 16u, n, (uint32_t)RATE, e2, 64);
+        for (int e = 0; e < ne; e++) {
+            double st = W + e2[e].frame / RATE;
+            if (e2[e].kind == VCG_START) clock_midi_handle_message_at(0xfa, st);
+            else if (e2[e].kind == VCG_TICK) {
+                clock_midi_handle_message_at(0xf8, st);
+                double tp = clock_midi_get_tempo();
+                if (i > 3 && tp < min_tempo) min_tempo = tp;
+                if (i > 3 && tp > max_tempo) max_tempo = tp;
+            }
+        }
+    }
+    double W = t0 + (int)(3.0 / blk) * blk;
+    fake_now = W + 0.0004;
+    double host = (fake_now - t0) * TEMPO / 60.0, mine = clock_midi_get_beat();
+    printf("stop, then play again after %.2f s (buffer %d): beat behind the host by %.2f ticks; tempo seen during the run %.1f to %.1f BPM (host %.0f)\n", gap, n, (host - mine) * 24.0, min_tempo, max_tempo, TEMPO);
+}
+
 int main() {
+    gap_case(2.0, 128);
+    gap_case(0.10, 128);
+    gap_case(0.05, 128);
+
     const int marks[] = {1, 2, 3, 12, 24, 25, 36, 48, 72};
     const int nm = 9;
     for (int n = 128; n <= 1024; n *= 2) {

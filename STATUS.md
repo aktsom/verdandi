@@ -1,3 +1,6 @@
+## P2z: the cause is found; decision paper written (nothing built)
+- 140 BPM click (owner): average 26.05 ms against 43.79 at 70: difference 17.74 ms = one tick difference 17.85 ms. One tick (60000/24/BPM ms) is lost after every Play; the engine's ~8 ms is left. Decision paper in plain words: `plugin/docs/decision-p2z-clock.md` (options A to E, expected values, risks, which tests are still worth doing). Waiting for the owner's choice.
+
 ## P2z Test 2 at buffer 128, 70 BPM (owner): norns' click is 43.8 ms late (41.5..46.1)
 - Warm-up of the first beats does not move the click (first 4: 44.4, rest 43.6). Pattern every 7 clicks = 6.000 s = 1125 engine periods: a saw-tooth of exactly 256 frames fits all eight values to 0.01 ms, B = 41.54 ms = tick 35.71 + engine delivery period 5.33 + scheduler 0.5 (budget in `phase-p2z.md`; the engine and scheduler parts are assumptions that fit). No term of the 128-block is visible; the simulation's block-anchoring term (-1.5 ms at 128) is NOT confirmed.
 - The one-tick lag is the same in code at every tempo (60000/24/BPM ms). Predictions: 140 BPM at 128: about 26 ms (23.7..29); 512 at 70: 37.7 if the simulation's anchoring is real, 43.8 if not.
