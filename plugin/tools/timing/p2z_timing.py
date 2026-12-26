@@ -409,7 +409,11 @@ def cmd_audio(a):
         if best:
             used.add(best[0]); pairs.append((r, best[1]))
     offs = [d for _, d in pairs]
+    extra = [t for j, t in enumerate(t_on) if j not in used]
     print("click spacing of the reference: %.1f ms. paired %d clicks (reference clicks without a partner: %d)" % (period, len(offs), len(r_on) - len(offs)))
+    if extra:
+        print("norns clicks WITHOUT a Live click near them: %d, at %s ms (for example a click of norns' own free-running clock before or just after the transport started; they are left out of the numbers)" %
+              (len(extra), ", ".join("%.0f" % e for e in extra[:8])))
     print_stats("OFFSET of the norns click after the Live click (positive = late), ALL clicks", offs)
     n1 = a.first
     if n1 and 0 < n1 < len(offs):

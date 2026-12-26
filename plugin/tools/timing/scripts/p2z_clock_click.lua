@@ -41,6 +41,13 @@ function init()
       flush()
     end
   end)
+  -- the screen shows the beat and the tempo, so it is drawn again by itself (4 times a second): the tempo norns says is what the test is about
+  clock.run(function()
+    while true do
+      clock.sleep(0.25)
+      redraw()
+    end
+  end)
 end
 
 function redraw()

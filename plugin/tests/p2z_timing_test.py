@@ -301,6 +301,26 @@ with tempfile.TemporaryDirectory() as d:
     rc, out = run("audio", "--wav", w, "--first", "3", "--list")
     check("the FIRST 3 clicks" in out and "min 60.00" in out and "the clicks AFTER the first 3" in out and "average 30.00" in out and "norns click   +60" in out, "audio first: first and later clicks apart: " + out)
 
+# ---- audio: a norns click that Live's click has no partner for (norns' own clock runs before the transport) is reported and left out
+with tempfile.TemporaryDirectory() as d:
+    rate = 48000; n = rate * 6
+    L = [0.0] * n; R = [0.0] * n
+    def click(x, at_ms, amp):
+        i0 = int(round(at_ms * rate / 1000.0))
+        for k in range(120):
+            if i0 + k < len(x):
+                x[i0 + k] = amp * math.exp(-k / 25.0) * (1 if k % 2 == 0 else -0.6)
+    for k in range(10):
+        click(L, 1300 + 500 * k, 0.8)
+        click(R, 1300 + 500 * k + 40.0, 0.5)
+    click(R, 300.0, 0.5); click(R, 800.0, 0.5)                  # norns' own clicks before Live plays
+    w = os.path.join(d, "x.wav")
+    with wave.open(w, "wb") as g:
+        g.setnchannels(2); g.setsampwidth(2); g.setframerate(rate)
+        g.writeframes(b"".join(struct.pack("<hh", int(a * 32767), int(b * 32767)) for a, b in zip(L, R)))
+    rc, out = run("audio", "--wav", w)
+    check("WITHOUT a Live click near them: 2" in out and "paired 10 clicks" in out and "average 40.00" in out, "audio extra: two early norns clicks reported and left out: " + out)
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")
