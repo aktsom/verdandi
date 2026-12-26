@@ -96,5 +96,86 @@ note = ""
 check(cd.mark("x m1") == nil, "no note: the page says (not connected) as before")
 check(cd.mark("virtual grid m0000001") == nil, "a virtual device has no mark")
 
+-- ---- P2z grid fix: a mod splits a real grid (kollektiv): the slots get the names of the mod's parts and no slot names the serial. The device is held open, the text sent to C still names it
+G.vports = vp(); A.vports = vp()
+G.persistent_name = function(i) return G.vports[i].name end
+local function last_grid_text()
+  local s
+  for _, x in ipairs(sent) do if x[1] == "grid" then s = x[2] end end
+  return s or ""
+end
+G.vports[3].name = "monome m0000163"                               -- an old saved name with the serial (the owner's log)
+sent = {}
+cd.adopt("grid", "monome 256 m0000163", "m0000163", 4)             -- the grid is opened (id 4): slot 3 takes the real name, the device is held
+check(G.vports[3].name == "monome 256 m0000163", "split: the slot takes the real name")
+-- the first split: slots 1 and 2 are the mod's parts, slot 3 still names the grid
+G.vports[1].name, G.vports[2].name = "kollektiv 1", "kollektiv 2"
+cd.changed()
+check(last_grid_text():find("monome 256 m0000163", 1, true), "first split (slot 3 still names the serial): the grid is wanted")
+-- the mod was turned off and on: slot 3 is none, no slot names the serial
+G.vports[3].name = "none"
+sent = {}
+cd.changed()
+check(last_grid_text():find("monome 256 m0000163", 1, true) ~= nil, "SPLIT with NO slot naming the serial: the grid is still wanted (held open)")
+check(#cd.held_names("grid") == 1 and cd.held_names("grid")[1] == "monome 256 m0000163", "the held device is listed")
+-- the mod takes the device out of grid.devices and gives it back later with the same id: still held, nothing changes
+cd.adopt("grid", "monome 256 m0000163", "m0000163", 4)
+check(#cd.held_names("grid") == 1, "give-back with the same id: still one held device")
+-- C closed it and opened it again (an unplug and a plug in): the old id goes after the new one came: the new id stays held
+cd.adopt("grid", "monome 256 m0000163", "m0000163", 5)
+cd.gone("grid", 4)
+check(#cd.held_names("grid") == 1, "a remove of the OLD id after the new add does not drop the device")
+-- a remove from C for the held id (the grid is unplugged or let go): not held any more, not wanted when no slot names it
+sent = {}
+cd.gone("grid", 5)
+cd.changed()
+check(not last_grid_text():find("m0000163", 1, true) and #cd.held_names("grid") == 0, "C removed the device: not held, no longer wanted")
+-- the owner takes it out of a slot on SYSTEM > DEVICES: released
+G.vports[2].name = "monome 256 m0000163"
+cd.adopt("grid", "monome 256 m0000163", "m0000163", 6)
+cd.release("grid", "monome 256 m0000163")
+G.vports[2].name = "none"
+sent = {}
+cd.changed()
+check(not last_grid_text():find("m0000163", 1, true), "released on the DEVICES page: not wanted")
+-- a slot that still names a released device keeps it wanted
+G.vports[3].name = "monome 256 m0000163"
+cd.release("grid", "monome 256 m0000163")
+sent = {}
+cd.changed()
+check(last_grid_text():find("m0000163", 1, true) ~= nil, "a slot that names the device keeps it wanted whatever is held")
+-- the same for an arc
+A.vports[1].name = "none"
+cd.adopt("arc", "monome arc 4 m0000444", "m0000444", 9)
+sent = {}
+cd.changed()
+local at; for _, x in ipairs(sent) do if x[1] == "arc" then at = x[2] end end
+check(at and at:find("m0000444", 1, true), "an arc that no slot names is held open too")
+cd.gone("arc", 9)
+sent = {}
+cd.changed()
+at = nil; for _, x in ipairs(sent) do if x[1] == "arc" then at = x[2] end end
+check(at == nil or not at:find("m0000444", 1, true), "the arc is not held after C removed it")
+-- without an id (the older call) nothing is held
+cd.adopt("grid", "monome 128 m0000999", "m0000999")
+check(#cd.held_names("grid") == 0, "adopt without an id holds nothing")
+
+-- ---- the guards: every new call in the shared files is behind `if _norns.companion_dev_slots then` (a function that exists only in norns-companion.exe: weaver.cc registers it under VERDANDI_COMPANION)
+local function lines_of(path) local f = assert(io.open(path)); local out = {}; for l in f:lines() do out[#out + 1] = l end; f:close(); return out end
+for _, spec in ipairs({{"lua/core/grid.lua", {"companion_devices').gone(", "companion_devices').adopt("}}, {"lua/core/arc.lua", {"companion_devices').gone(", "companion_devices').adopt("}}, {"lua/core/menu/devices.lua", {"companion_devices').release("}}}) do
+  for _, l in ipairs(lines_of(spec[1])) do
+    for _, pat in ipairs(spec[2]) do
+      if l:find(pat, 1, true) then check(l:find("if _norns.companion_dev_slots then", 1, true) ~= nil, spec[1] .. ": the call is guarded: " .. l:sub(1, 90)) end
+    end
+  end
+end
+do -- and the C side registers it only in the companion
+  local w = table.concat(lines_of("matron/src/weaver.cc"), "\n")
+  local a, b = w:find('lua_register_norns("companion_dev_slots"', 1, true)
+  local before = w:sub(1, a)
+  local last_if = before:match(".*\n(#if[^\n]*)\n")
+  check(last_if ~= nil and last_if:find("VERDANDI_COMPANION", 1, true), "weaver.cc registers companion_dev_slots under VERDANDI_COMPANION")
+end
+
 print(string.format("companion_devices_test: %d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

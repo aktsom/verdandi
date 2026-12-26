@@ -24,7 +24,13 @@ local function lib(kind)
   return require 'core/arc'
 end
 
--- the names the slots of a kind hold, and (grid) the names they had before the virtual grid took a slot: the real device behind either one stays wanted
+-- P2z grid fix: the real devices this instance has OPEN, by name (and the id each was opened with). A device stays open (stays "wanted") while it is in this table, whatever the slots say: a mod that
+-- splits a real grid takes it out of grid.devices and gives the slots other names (parts of its own), and without this the plug-in closed the grid 20 ms later and opened it again 0.5 s later, in a loop.
+-- A device leaves the table only when it is really gone (C removed it: _norns.grid.remove / _norns.arc.remove, which is called for an unplug) or when the owner takes it out of a slot on SYSTEM > DEVICES.
+local held = {grid = {}, arc = {}}      -- held[kind][name] = id it was opened with
+local held_id = {grid = {}, arc = {}}   -- held_id[kind][id] = name
+
+-- the names the slots of a kind hold, and (grid) the names they had before the virtual grid took a slot: the real device behind either one stays wanted, and so does every device that is held open (above)
 local function slot_names(kind)
   local g = lib(kind)
   local t = {}
@@ -32,6 +38,10 @@ local function slot_names(kind)
     t[#t + 1] = tostring(g.vports[i].name)
     if kind == "grid" and g.persistent_name then t[#t + 1] = tostring(g.persistent_name(i)) end
   end
+  local names = {}
+  for name in pairs(held[kind]) do names[#names + 1] = name end
+  table.sort(names)
+  for _, name in ipairs(names) do t[#t + 1] = name end
   return table.concat(t, "\n")
 end
 
@@ -89,8 +99,14 @@ end
 
 --- a real device was opened (Grid.new / Arc.new, before the autofill): a slot that holds the placeholder of the same device ("monome m1000123") now holds its real name, and a slot of the other kind
 -- that named it (it was chosen in the wrong list: an arc in GRID) is cleared
-function M.adopt(kind, devname, serial)
+function M.adopt(kind, devname, serial, id)
   local g = lib(kind)
+  if id ~= nil and held[kind] then -- (P2z grid fix) this device is open now: it stays open until it is really gone or released on SYSTEM > DEVICES
+    local old = held[kind][devname]
+    if old ~= nil then held_id[kind][old] = nil end
+    held[kind][devname] = id
+    held_id[kind][id] = devname
+  end
   for i = 1, 4 do
     local nm = g.vports[i].name
     if nm ~= devname and token(nm) == serial and not is_virtual(nm) then g.vports[i].name = devname end
@@ -144,6 +160,30 @@ end
 function M.status()
   if not (_norns and _norns.companion_dev_status) then return "" end
   return _norns.companion_dev_status()
+end
+
+--- the device with this id is gone (C removed it: unplugged, or let go): it is not held any more. Called from _norns.grid.remove / _norns.arc.remove for every id, also one a mod has taken out of grid.devices
+function M.gone(kind, id)
+  local name = held_id[kind] and held_id[kind][id]
+  if name == nil then return end
+  held_id[kind][id] = nil
+  if held[kind][name] == id then held[kind][name] = nil end
+end
+
+--- the owner takes the device out of a slot on SYSTEM > DEVICES (called before the slot changes): it is not held any more; a slot that still names it keeps it wanted
+function M.release(kind, name)
+  if not (held[kind] and name ~= nil) then return end
+  local id = held[kind][name]
+  held[kind][name] = nil
+  if id ~= nil then held_id[kind][id] = nil end
+end
+
+--- for the tests: what is held
+function M.held_names(kind)
+  local out = {}
+  for name in pairs(held[kind] or {}) do out[#out + 1] = name end
+  table.sort(out)
+  return out
 end
 
 return M

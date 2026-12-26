@@ -476,11 +476,13 @@ m.key = function(n,z)
         -- Linux desktop and Windows (M50 stage 4): the virtual grid is not a device that is set in a slot like the others: this is the setting of the slot it takes (M53 C1: not in PARAMS any more), with its rules for the other grids
         grid.set_virtual_slot(m.setpos)
       elseif m.section == "grid" then
+        if _norns.companion_dev_slots then require('core/companion_devices').release("grid", grid.vports[m.setpos].name) end -- the plug-in's norns only (P2z): the device leaves its slot, so it is not held open any more
         grid.vports[m.setpos].name = s
         check_and_rename(grid,m.setpos,s)
         grid.update_devices()
         keep_slots()
       elseif m.section == "arc" then
+        if _norns.companion_dev_slots then require('core/companion_devices').release("arc", arc.vports[m.setpos].name) end -- (P2z)
         arc.vports[m.setpos].name = s
         check_and_rename(arc,m.setpos,s)
         arc.update_devices()

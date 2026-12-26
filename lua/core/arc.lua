@@ -50,7 +50,7 @@ function Arc.new(id, serial, name, dev)
   device.port = nil
 
   -- the plug-in's norns (P2b): a slot that holds the placeholder of this real device takes its name, before the autofill below looks at the slots
-  if _norns.companion_dev_slots then require('core/companion_devices').adopt("arc", device.name, serial) end
+  if _norns.companion_dev_slots then require('core/companion_devices').adopt("arc", device.name, serial, id) end
 
   -- autofill next postiion
   local connected = {}
@@ -218,6 +218,7 @@ end
 -- works on a half-removed device (docs/port/KNOWN-ISSUES.md 28). here the callbacks run under pcall (the error is logged) and the device always goes
 local desktop = os.getenv("NORNS_PLATFORM") ~= nil
 _norns.arc.remove = function(id)
+  if _norns.companion_dev_slots then require('core/companion_devices').gone("arc", id) end -- the plug-in's norns only (P2z)
   local g = Arc.devices[id]
   if g and desktop then
     local vp = g.port and Arc.vports[g.port]

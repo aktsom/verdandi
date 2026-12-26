@@ -261,6 +261,36 @@ int main() {
     creal_stop(I1->m);
     CHECK(W.find("COM4")->open_by.empty() && W.claims.empty(), "stop released the device and the claim");
 
+    // 12. P2z grid fix: a mod splits the real grid (kollektiv). The slots get the names of the mod's parts; the real 256 is named by no slot. The first split of the owner's log: slot 3 still held the old name, so the
+    // grid stayed open; after the mod was turned off and on slot 3 was none and the plug-in closed the grid and opened it again, in a loop. Lua now adds the names of the devices it holds open to the text it sends
+    // (lua/core/companion_devices.lua: held); this test feeds the manager the two texts.
+    {
+        Inst *I3 = make("instance 3");
+        const char *real = "monome 256 m0000256";
+        creal_set_wanted(I3->m, "grid", "monome m0000256\nnone\nnone\nnone");
+        scan(I3, 100); scan(I3, 101);
+        CHECK(W.find("COM4")->open_by == "instance 3", "the split case: the 256 is open in instance 3");
+        int adds0 = I3->adds, removes0 = I3->removes;
+        // the first split: slots 'kollektiv 1', 'kollektiv 2', the old name still in slot 3
+        creal_set_wanted(I3->m, "grid", "kollektiv 1\nkollektiv 2\nmonome 256 m0000256\nnone");
+        scan(I3, 102);
+        CHECK(I3->adds == adds0 && I3->removes == removes0, "first split (slot 3 still names the serial): the grid stays open");
+        // the split after the mod was turned off and on: no slot names the serial, the held name is in the text (the fix)
+        creal_set_wanted(I3->m, "grid", std::string(std::string("kollektiv 1\nkollektiv 2\nnone\nnone\n") + real).c_str());
+        scan(I3, 103); scan(I3, 104);
+        CHECK(I3->adds == adds0 && I3->removes == removes0, "no slot names the serial but the plug-in holds the device: no close, no new open, the same grid");
+        CHECK(W.find("COM4")->open_by == "instance 3" && W.claims["m0000256"] == "instance 3", "the port and the claim are kept");
+        // what the plug-in did before the fix (the names of the slots only): closed and, when the mod gives the grid back, opened again with a new id
+        creal_set_wanted(I3->m, "grid", "kollektiv 1\nkollektiv 2\nnone\nnone");
+        scan(I3, 105);
+        CHECK(I3->removes == removes0 + 1 && W.find("COM4")->open_by.empty(), "(before the fix) a text without the serial closes the grid");
+        creal_set_wanted(I3->m, "grid", "monome 256 m0000256\nkollektiv 2\nnone\nnone");
+        scan(I3, 106); scan(I3, 107);
+        CHECK(I3->adds == adds0 + 1, "(before the fix) and the mod's give-back opens it again: the loop");
+        creal_release_all(I3->m);
+        creal_free(I3->m);
+    }
+
     creal_free(I1->m); creal_free(I2->m);
     printf("comp_real_test: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;

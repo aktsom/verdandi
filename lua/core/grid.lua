@@ -54,7 +54,7 @@ function Grid.new(id, serial, name, dev)
   g.port = nil
 
   -- the plug-in's norns (P2b): a slot that holds the placeholder of this real device takes its name, before the autofill below looks at the slots
-  if _norns.companion_dev_slots then require('core/companion_devices').adopt("grid", g.name, serial) end
+  if _norns.companion_dev_slots then require('core/companion_devices').adopt("grid", g.name, serial, id) end
 
   -- autofill next postiion
   local connected = {}
@@ -392,6 +392,7 @@ end
 -- works on a half-removed device (docs/port/KNOWN-ISSUES.md 28). here the callbacks run under pcall (the error is logged) and the device always goes
 local desktop = os.getenv("NORNS_PLATFORM") ~= nil
 _norns.grid.remove = function(id)
+  if _norns.companion_dev_slots then require('core/companion_devices').gone("grid", id) end -- the plug-in's norns only (P2z): a device C removed is not held open any more, also one a mod took out of grid.devices
   local g = Grid.devices[id]
   local took_over = nil
   if g and switching and is_virtual(g) then took_over = give_back(g) end
