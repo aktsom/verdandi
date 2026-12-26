@@ -38,9 +38,9 @@ In the same simulation, a note a script plays "on the beat" and which then goes 
 * Buffer size enters directly in A1 stage 3 (one block, exactly), in the declared latency, and in A2 stage 1 (the age of the position).
 
 ### A5. Expected total, with the parts that are known and the parts that are not
-| Buffer | A1 stage 3 (one block) | Declared latency (audio) | Engine carry (period 256, `engine delay` in the window) | Expected delay of a script-made note against the grid, MIDI clock source |
+| Buffer | A1 stage 3 (one block) | Declared latency (audio) | Engine carry (period 256; the window shows `engine delay` = 2 x period = 512 frames = 10.7 ms, "not added" to the declared latency) | Expected delay of a script-made note against the grid, MIDI clock source |
 |---|---|---|---|---|
-| 128 | 2.7 ms [code] | 10.7 ms [code] | ≤ 5.3 ms [code] (`audio_backend_pump.c:641`) | clock lag 24 to 34 ms [test] + 2.7 + about 2 = **29 to 39 ms** [test+assumption] |
+| 128 | 2.7 ms [code] | 10.7 ms [code] | 10.7 ms shown [owner, window] (`audio_backend_pump.c:650`: `vcomp_set_engine_frames(2 * period)`); how much is real carry is not known | clock lag 24 to 34 ms [test] + 2.7 + about 2 = **29 to 39 ms** [test+assumption] |
 | 512 | 10.7 ms | 21.3 ms | ≤ 5.3 ms | **38 to 43 ms** [test+assumption] |
 | 1024 | 21.3 ms | 42.7 ms | ≤ 5.3 ms | **43 to 51 ms** [test+assumption] |
 | (host source, for comparison) | | | | 5 / 13 / 23 ms [test] |
@@ -117,3 +117,6 @@ Tags as above; **[owner]** is something the owner reported from Live and which I
 ## Test procedures (the owner gets the steps one at a time in the report)
 * **Test 1, loopback, buffer 128 first** (then 512, 1024): script `p2z_midi_echo.lua` in the Verdandi track; `grid.mid` (one note per sixteenth, pitch 60, 4 bars) on that track; second track "Recording": MIDI From = the Verdandi track, the plug-in as the second box; record in the Arrangement for about 14 s from a point on the grid; save the set; `python p2z_timing.py midi --als ... --dump`, then `--src ... --rec ...`.
 * **Test 2, clock click:** `p2z_clock_click.lua` in the track; a Live drum/clap clip on every beat on another track (panned hard left), the Verdandi audio panned hard right; record the master (or resample) for 15 s as a WAV; `python p2z_timing.py audio --wav ...`.
+
+## Owner's first readings (Test 1 set-up, buffer 128, Live 12.4.17) [owner]
+* Window: `Latency 512 frames (plug-in), engine delay 512 frames (not added), block 128..128`. So the declared latency 512 frames (10.7 ms) is what the code gave for max block 128 (prime = 2 x 128 clamped up to 512) [code, now confirmed], and Live's max block equals the buffer size here (that assumption holds at 128). The engine delay is 2 x the engine period (512 frames), not "up to 5.3 ms" as the first table said: corrected above.
