@@ -31,9 +31,10 @@ void clock_stop_from_source(clock_source_t) { c_stops++; }
 void clock_reschedule_sync_events_from_source(clock_source_t) {}
 }
 
-static const double RATE = 48000.0, TEMPO = 70.0;
+static const double RATE = 48000.0;
+static double TEMPO = 70.0; // P2Z_TEMPO in the environment changes it (the checks of the 70 BPM run only hold for 70)
 static double dp = 0.4e-3, poll = 1.0e-3, out_d = 1.0e-3; // assumptions, see phase-p2z.md
-static int fails;
+static int fails, spurious;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 struct Result { std::vector<double> err_ms, live_ms; };
@@ -85,6 +86,7 @@ static Result simulate(int n, int source, int run) {
             if (r != run) continue;
             // the targets: every sixteenth note whose time falls into the 20 us steps of this block's wall interval [A, A + blk)
             static double prev_beat; static bool have_prev;
+            if (i == 0) have_prev = false; // a new run: the beat of the end of the run before is not the previous beat
             double next_target;
             for (double t = A; t < A + blk; t += 20e-6) {
                 fake_now = t;
@@ -95,6 +97,7 @@ static Result simulate(int n, int source, int run) {
                     if (c > a && c >= 8) { // from the third beat on: the clock has settled
                         next_target = c / 4.0;
                         const double true_t = Wplay0 + next_target / qn_per_s;
+                        if (fabs(t - true_t) > 1.0) { spurious++; continue; } // the clock still ran on its OLD beat before the first ticks of the new run were counted: a sync event could fire in that window (counted, not measured)
                         const double fire = t + 0.5 * poll + out_d; // the poll finds it after poll/2 on average; the script's note is sent after out
                         res.err_ms.push_back((t - true_t) * 1e3);
                         // the plug-in puts an event made at wall time `fire` into the block after the one that holds it, at the same distance from the block's start (midiOutOffset)
@@ -132,6 +135,7 @@ static double mean(const std::vector<double> &v) { double s = 0; for (double x :
 static double spread(const std::vector<double> &v) { return v.empty() ? 0 : *std::max_element(v.begin(), v.end()) - *std::min_element(v.begin(), v.end()); }
 
 int main(int argc, char **argv) {
+    if (getenv("P2Z_TEMPO")) TEMPO = atof(getenv("P2Z_TEMPO"));
     if (argc >= 4) { dp = atof(argv[1]) * 1e-3; poll = atof(argv[2]) * 1e-3; out_d = atof(argv[3]) * 1e-3; }
     printf("clock phase simulation: %.0f BPM, %.0f Hz, the companion handles a block %.2f ms after the plug-in pushed it (assumption), the script thread polls every %.2f ms, the note leaves %.2f ms after (assumption)\n", TEMPO, RATE, dp * 1e3, poll * 1e3, out_d * 1e3);
     printf("'clock error' = when norns' beat clock reaches a sixteenth note, minus when the host plays it (positive = norns is late). 'in Live' = where the note lands in Live's timeline, minus the sixteenth (positive = late)\n");
@@ -153,9 +157,10 @@ int main(int argc, char **argv) {
         CHECK(fabs(mean(h.live_ms) - (blkms + dp * 1e3 + 0.5 * poll * 1e3 + out_d * 1e3)) < 0.6, "host source: in Live = one block + handling + poll + out (%.2f vs %.2f)", mean(h.live_ms), blkms + dp * 1e3 + 0.5 * poll * 1e3 + out_d * 1e3);
         // the midi source: norns' beat clock is late by roughly one tick (35.7 ms at 70 BPM) because clock_midi.cc leaves the first tick of a run uncounted (dt after a stop is long); how the rest depends on the block size is NOT explained by this test
         CHECK(mean(m2.err_ms) > 0.3 * tick_ms && mean(m2.err_ms) < 1.05 * tick_ms, "midi source: late by up to about one tick (%.2f ms, tick %.2f ms)", mean(m2.err_ms), tick_ms);
-        CHECK(mean(m2.err_ms) - mean(h.err_ms) > 10.0, "midi source is later than the host source by more than 10 ms (%.2f)", mean(m2.err_ms) - mean(h.err_ms));
+        CHECK(mean(m2.err_ms) - mean(h.err_ms) > 0.25 * tick_ms, "midi source is later than the host source by more than a quarter tick (%.2f ms)", mean(m2.err_ms) - mean(h.err_ms));
     }
     if (fails) { printf("\n%d failed\n", fails); return 1; }
-    printf("\nclock phase simulation: expectations hold\n");
+    printf("\nsync targets that fired from the OLD free-running beat before the new run was counted (all runs, all buffers): %d\n", spurious);
+    printf("clock phase simulation: expectations hold\n");
     return 0;
 }

@@ -1,3 +1,9 @@
+## P2z Test 2 at buffer 128, 70 BPM (owner): norns' click is 43.8 ms late (41.5..46.1)
+- Warm-up of the first beats does not move the click (first 4: 44.4, rest 43.6). Pattern every 7 clicks = 6.000 s = 1125 engine periods: a saw-tooth of exactly 256 frames fits all eight values to 0.01 ms, B = 41.54 ms = tick 35.71 + engine delivery period 5.33 + scheduler 0.5 (budget in `phase-p2z.md`; the engine and scheduler parts are assumptions that fit). No term of the 128-block is visible; the simulation's block-anchoring term (-1.5 ms at 128) is NOT confirmed.
+- The one-tick lag is the same in code at every tempo (60000/24/BPM ms). Predictions: 140 BPM at 128: about 26 ms (23.7..29); 512 at 70: 37.7 if the simulation's anchoring is real, 43.8 if not.
+- awake: model gives about 27 ms at 128 (eye 25) and, if Live was not restarted after the change to 1024, about 36 ms (eye 33); about 4 ms after a restart.
+- Next: Test 2 at 140 BPM (buffer 128), then buffer 512 at 70, then awake.
+
 ## P2z Test 1 settled; Test 2 (clock path) starts
 - Test 1 results (owner): main clip 128: avg -9.16 ms (-10.41..-7.92); 512: avg -15.62 ms (-21.04..-10.50). Predictions held. MIDI-out path explained: up to one block late, then Live moves the recording earlier by the declared latency. Does not explain awake's 25 ms.
 - Code/test findings on norns' tempo (`phase-p2z.md`): tempo is measured from ticks, 120 before the first tick, the first run after load has a tempo dip (18.5 BPM at tick 24; right from tick 48); test `plugin/tests/p2z_clock_tempo_test.cc`. Tool: `audio --first N --list`.
