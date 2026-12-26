@@ -226,3 +226,10 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 - **D-P2W-1** No code change for the channel drift: our path was shown (code and test) not to change the channel. The debug log `VERDANDI_MIDI_LOG=1` and the sweep probe collect the evidence. If the log shows our events carry the right index while Live shows other numbers, Live is the cause and the plug-in cannot fix it (options then: a per-kind compensation setting, off by default, as D-P2V-4).
 - **D-P2W-2** The debug log is in the normal build, off by default (one flag test per event when off). Alternative: only in the probe zip. Recommendation: keep it in the normal build, because the owner can then compare the real use with the monitor.
 - **D-P2W-3** Yellow MIDI indicator: no change to the declaration (category, sub category, buses) without evidence; risks in `phase-p2w.md`. The owner decides after the `map+live` result whether to try a different declaration in a spike zip with its own plug-in id.
+
+## P2x: results of the P2w tests, and the audio plan
+- **D-P2W-2 (decided):** keep the event log in the normal build, off by default.
+- **D-P2W-3 (decided):** no change to the plug-in declaration; the "live" flag did nothing.
+- **D-P2W-4 (decided):** channels through Live are not usable to separate sources; one instance = one MIDI stream; separate sources need separate instances or real ports (parked).
+- **D-P2X-5 (open):** option C, spreading same-controller events over following blocks (`phase-p2w.md`): build / probe first / leave. Recommendation: probe first.
+- **D-P2X-1 to D-P2X-4, D-P2X-6 (open):** the audio routing and menu plan, see `plugin/docs/design-plugin-audio.md` (section "Decisions for the owner").

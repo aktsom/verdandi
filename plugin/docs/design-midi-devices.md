@@ -147,3 +147,9 @@ The owner decided: real loopMIDI ports (`design-midi-ports.md`) are parked; each
 - Channel drift seen in Live 12.4.17 is not made by the plug-in's code (checked in code and by test); the evidence run is the debug log `VERDANDI_MIDI_LOG=1` next to Live's monitor and the mapping probe zip.
 - Legacy CC out events: only the last of several events of one controller in one block arrived in the spike; hypothesis, tested by the sweep. Until the sweep is read, controllers from scripts may be merged or lost by Live; notes and pitch bend arrive.
 - No yellow indicator on the Verdandi track: cause unknown; probe `map+live`; declaration unchanged.
+
+## P2x: the owner's results of the P2w build, recorded (see `phase-p2w.md`, section "Results of the owner's tests")
+- Channels are not kept by Live (notes appear on other channels and the number changes from note to note; the rule is unknown; all non-note messages were shown on channel 1). The plug-in writes the right channel index (event log). One instance = one MIDI stream. **The idea of separating sources by channel through Live is not usable.** Separate sources need separate instances or real MIDI ports (`design-midi-ports.md`, parked).
+- Controllers: only the last of several events of one controller in one block arrived; one per block all arrived (assumption: one value per controller per block). Unknown: different controller numbers in one block. Option C (spreading) is proposed, not built.
+- No yellow indicator: probably a Live limitation (the light belongs to MIDI ports). The declaration is unchanged (D-P2W-3).
+- Web sources (forum posts, not opened here) say the same: Live merges a plug-in's MIDI output to one channel and CC from VST3 is unreliable.

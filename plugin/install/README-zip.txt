@@ -48,7 +48,13 @@ MIDI OUT: A SCRIPT PLAYS A LIVE TRACK (build of P2v)
   Hanging notes: when a script stops, when "Verdandi host" is switched off, and when the plug-in is switched off in Live (Device On/Off) or removed, the notes that are on are ended with note offs and the sustain pedal is released.
   Live can only be sent these at the next block: if a note still hangs after the plug-in is removed, play the track's instrument once or press Stop. Switching "Verdandi host" off only stops what the scripts send OUT; what Live sends IN keeps working.
   Debug log (off by default): set the Windows user environment variable VERDANDI_MIDI_LOG to 1 and start Live again: every event the plug-in writes to Live is logged in logs\companion-test.log with its channel index, data and sample offset ("MIDI event written: ..."). Use it to compare with a MIDI monitor, then remove the variable.
-  Known from the earlier tests: Live 12.4.17 showed the channels one higher than the plug-in sent, and controller 1 did not arrive in the MIDI monitor; notes and pitch bend did. The plug-in sends exactly what the script sends (no correction).
+  WHAT TO EXPECT (from the owner's tests with Live 12.4.17 on Windows 11; Live decides some of this, not the plug-in):
+    - One MIDI output per plug-in instance, one stream. Two scripts on one instance share it. Separate sources need separate instances (or, later, real MIDI ports).
+    - Notes arrive and play. Pitch bend arrives. [tested]
+    - Channels are NOT kept by Live. The plug-in writes exactly the channel the script uses (its log shows it with VERDANDI_MIDI_LOG=1), but Live's MIDI Monitor showed the same notes on other channels, and the numbers changed from note to note. Controllers, pitch bend, channel pressure and program change were all shown on channel 1. So do not rely on the channel: use one instance per instrument. [tested; the exact rule Live follows is not known]
+    - Controllers arrive when they are sent one at a time. When several events of the SAME controller come in the same short block, only the last one arrived. [tested for controller 1; "Live keeps one value per controller per block" is an assumption; whether different controller numbers in one block all arrive is not known; controllers 7, 64 and 74 were not read]
+    - The yellow MIDI light of Live does not show for this MIDI, with or without the "live" flag. Probably a Live limitation (the light belongs to MIDI ports). [assumption]
+    - Not sent at all: clock, start, stop, system exclusive.
 
 VIRTUAL GRID AND ARC OF EACH INSTANCE
   In an instance's norns window the GRID and ARC buttons open that instance's own virtual grid (64, 128 or 256 keys, rotation, brightness as in the standalone) and arc. Their windows are titled with the instance
