@@ -222,3 +222,53 @@ Paired 20, min 41.54, max 46.13, average 43.78, sd 1.53 (normal clock: 43.79). B
 * **No place shows the active source.** `clock.cc` logs nothing about it; PARAMS > CLOCK > source and the line "driving: ..." (`clock.lua:241-258`) show the Lua parameter, which is "midi" in both cases. So the owner could not have seen it.
 * **Likely reason it changed nothing [code, not tested]:** `state.lua:68-72` sets the Lua source to "midi" at every start of the companion, and the Lua parameter `clock_source` is created with that value (`clock.lua:266`). Whenever a script calls `params:bang()` or `params:default()`, that parameter's action calls `clock.set_source(2)` (`clock.lua:268-271`), and `clock_set_source` (`clock.cc:179-205`) then switches the C source from HOST back to MIDI. So the switch is probably undone at the script's start. The click test script does not need to call it itself: the norns menu and many scripts do. Not checked in a running companion.
 * **Result of the test:** nothing is learned about the host source in Live. Option C stays **untested**, not refuted. The simulation (0.4 ms clock error with the host source) did not include this Lua step.
+
+# Options A + B built (the owner agreed to `decision-p2z-clock.md`; option C is not part of this)
+
+## What changed in code
+* **`matron/src/clocks/clock_midi.cc` / `.h`:** a new switch `clock_midi_set_count_first_tick(int)`, **off by default**. When it is on: (A) the first tick after a start or a continue is **counted** (counter -1 becomes 0, the reference beat is set at once, the "transport started" event is posted at that tick, not at the next); (B) the tempo is the plain mean of the last 24 measured intervals (the old code weighs the first intervals of its buffer by 1/len when they come in: 120, 70, 46.7, ... 18.5 BPM in the first beat, `phase-p2z.md` "How norns' tempo is set"), the buffer is emptied at every start or continue so the true tempo is measured from the second tick, and the pause before the first tick of a run, or before the first tick after a song position (a locate or loop jump), is **not** taken for a tick interval (that was the dip to 62-66 BPM after a quick stop and play). The old code path is untouched and is what every build without the switch runs.
+* **`matron/src/clock.cc`:** `clock_init` switches it on under `#ifdef VERDANDI_COMPANION` and `vcomp_is_companion()`, in the MIDI-source branch only (the same place and the same gate as the plug-in's other clock setting). Nothing else calls it.
+* **Gate, checked in code:** macOS, Linux builds do not define `VERDANDI_COMPANION`: the call is not compiled. The Windows standalone defines it but `vcomp_is_companion()` is 0 without `--companion` (`audio_backend_pump.c:55`): the call is not made. So the switch stays off.
+* **Gate, checked by test:** (1) `p2z_clock_count_test` case 7 runs the real code with the switch OFF and checks that it still loses one tick (lag over 0.8 tick) and still shows the early tempo dip. (2) A differential run (one-off, not in CI; the old file taken from the commit before this change, 200000 random start/continue/stop/song-position/tick messages with random times, output of beat, tempo and the start/continue/stop counts after every 7th message): the 28572 lines of the old and the new file with the switch off are **byte for byte identical**.
+
+## Tests (CI: `.github/workflows/plugin-p1.yml`, "P2z" lines)
+`plugin/tests/p2z_clock_count_test.cc` (real `clock_midi.cc` and `vcomp_clockgen.c`, fake clock, block 128, 70 BPM): [checked by test]
+| Case | Result with the switch on |
+|---|---|
+| 1 first Play after the start | start told once; beat equals the host's within 0.01 tick from tick 2 (the one tick interval before the second tick moves at the old 120: up to 0.7 tick ahead, once); tempo 69.99 to 70.01 from tick 2 |
+| 2 stop, Play after 2 s / 0.10 s / 0.05 s / at once | one start each; lag -0.06 to +0.01 tick; tempo 69.99 to 70.01: **no dip** (before: 62.7 and 66.1 BPM after 0.10 / 0.05 s) |
+| 3 continue from 4.0 quarter notes | told as a continue, not a start; beat is the host's from the first tick |
+| 4 stop | told once; the clock free-runs at 70 BPM |
+| 5 loop jump and locate while playing | no new start; lag within 0.1 tick; tempo 70.00 (the pause before the first tick after the jump is no interval) |
+| 6 tempo 70 to 140 to 100 | 140.0 BPM after 0.9 s, exact a beat later; second change followed; lag within one tick |
+| 7 switch OFF | one tick behind (1.7), early tempo dip still there (18.5 BPM): the old behaviour |
+`p2z_clock_phase_sim` (now with `P2Z_COUNT=1`, 70 / 120 / 140 BPM, buffers 128 / 512 / 1024; the clock error = norns' beat minus the host's, positive = late; simulation, assumption on thread timing): the first-tick lag is gone and **the sync events that fired from the old free-running beat before the new run was counted (50 at 120 BPM before) are gone: 0**.
+| BPM | buffer 128 | 512 | 1024 |
+|---|---|---|---|
+| 70, before | +34.2 | +28.2 | +23.8 |
+| 70, after | -1.6 | -7.7 | -17.0 |
+| 120, before / after | +19.5 / -1.2 | +15.8 / -5.4 | +10.4 / -10.9 |
+| 140, before / after | +16.4 / -1.5 | +11.2 / -7.6 | +7.6 / -13.8 |
+The negative values come from where the clock anchors a tick (the time the companion handled the block, not the tick's own time, `clock.cc:138-148`): norns' beat is EARLY by about half the block, more with big blocks. At 128 it is 1.5 ms and not visible in the owner's data; at 512 and 1024 it is [simulation only, not measured]. See **A2** below.
+
+## Expected click offset (Test 2, norns' click after Live's click)
+Change = (clock error before) - (after) in the simulation: 35.8 ms at 70 BPM, 20.7 at 120, 17.9 at 140 (at buffer 128). [calculated from the owner's measurements, 43.79 (70 BPM) and 26.05 (140 BPM)]
+| 128 buffer | before | expected after | range |
+|---|---|---|---|
+| 70 BPM | 43.79 measured | **about 8.0 ms** | 5.8 to 10.4 (the same 256-frame saw-tooth, 7-click pattern) |
+| 120 BPM | about 28.9 (calculated) | about 8.2 | about 6 to 11 |
+| 140 BPM | 26.05 measured | about 8.2 | about 4.6 to 11.1 |
+At buffers 512 and 1024 the same sum gives about 8 ms **minus the anchoring term** (up to 8 and 17 ms at 70 BPM in the simulation): a click close to 0 or slightly early. Not measured.
+The remaining 8 ms is the sound engine (5.3 ms hand-over plus 0 to 5.3 ms start at the next 256-frame boundary): option D, not done.
+
+## Does the time at which `clock.sync` scripts fire change? [code, simulation]
+Yes, on purpose, in the plug-in only: a script waiting on `clock.sync(n)` fires at **Live's beat** (plus the engine's 8 ms for the sound) instead of **one tick after** it (35.7 / 20.8 / 17.9 ms at 70 / 120 / 140 BPM). A script written against the old delay by ear is that much earlier. The "transport started" event (`clock.transport.start`) reaches scripts one tick earlier than before. Stop is unchanged. A stop and play within 0.17 s now behaves like any other Play (before: no lag but a tempo dip). A tempo that was set in Live while stopped is the tempo of the first beat of the next Play (the tempo buffer is emptied at every start), not a slow move from the old one. The very first Play after the plug-in has started shows 120 BPM until the second tick (nothing is known yet).
+**A2 (not built, for the owner):** anchor each tick at its own time instead of at the time the companion handled the block (removes the block-size term: the click would be 8 ms at every buffer). It needs a second reference function in `clock.cc` used only by the plug-in; effort small; untested in Live. Say if wanted.
+
+## AUDIO page and the window (plug-in only)
+* The page text was clipped at the right edge (a character is about 6 px; labels get 52 px, values 11 characters, footer lines 21). Reflowed: `RATE 48000 Hz`, `BLOCK 480 (host)`, `ENGINE 256 frames`, `DELAY 5-11 ms`, footer `sidechain: not wired` and `host owns sound card`. The test `linux/tests/plugin_menu_test.lua` now checks the width of every line (6 px a character) and fails with the old page.
+* **Which delay is right:** the page said "~5 ms (engine)": that is **one** engine block (256 frames = 5.3 ms, the bridge between crone and scsynth: `audio_win.c:139`). The window said "engine delay 512 frames" = **two** engine blocks (10.7 ms, `audio_backend_pump.c:650`, `vcomp_set_engine_frames(2 * period)`). The truth is **between the two**: a note waits for the next 256-frame boundary (0 to 5.3 ms) and then one more block (5.3 ms); the owner's click data fits this to 0.01 ms (average 8 ms) [measured/fit]. So the page now says `5-11 ms` and the window says "engine delay up to 512 frames = 10.7 ms, one to two engine blocks (not added; the AUDIO page shows the range)". Neither is added to Live's declared latency (unchanged).
+
+## Timing tool: `notes`
+`python p2z_timing.py notes --als SET.als --rec TRACK [--step 0.25] [--origin 0] [--skip-beats N] [--clip N] [--list] [--csv F]`: no source clip: each recorded note of a real script is compared with the nearest line of Live's grid (sixteenths from beat 0) and the offset is printed (positive = late) with n, min, max, average, sd, a 5 ms histogram, the censored note at the clip start, a warning when the offsets lie near half a step (wrong step). Test: `plugin/tests/p2z_timing_test.py` ("notes:" lines; synthetic set with notes -9 to -6 ms from the grid, a +27 ms recording, a note at the clip start, `--skip-beats`, unknown track, csv).
+**Expected for awake at buffer 128 after A+B** [model, assumption]: Test 1 showed that Live moves a recorded MIDI note earlier by the declared latency (512 frames = 10.7 ms) while the note is up to one block (average 1.4 ms) late: net about **-9 ms** (range about -10 to -8) from the clock-lag-free path, plus the clock term (-1.6 ms from the anchoring in the simulation, 0.5 ms scheduler) = **about -9 to -10 ms, i.e. notes about 9 ms EARLY in the recording** (before A+B: about +27 ms late, the owner read 25). The recorded clip is Live's record, not what a downstream instrument hears (option E, not touched).

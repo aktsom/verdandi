@@ -11,6 +11,10 @@ Nothing here changes the plug-in; it only READS what Live saved.
         TEST 2: reads a short WAV (stereo: Live's click on one side, norns' click on the other) and prints how late the norns click is
         against the Live click, in milliseconds (min / max / average / spread)
 
+  python p2z_timing.py notes --als SET.als --rec TRACK [--step 0.25] [--origin 0] [--skip-beats N] [--clip N] [--list] [--csv OUT.csv]
+        A REAL SCRIPT (awake, ...): reads the notes the plug-in's MIDI out gave Live on the track TRACK and prints how far each is from the nearest line of Live's beat grid (positive = late), with a
+        histogram. No source clip is needed: the script plays on the grid (--step 0.25 = sixteenths, from beat 0 = bar 1)
+
   python p2z_timing.py cc    --als SET.als [--track NAME] [--bpm N] [--probe] [--raw] [--csv OUT.csv]
         PART D: reads the controller (CC) envelopes of the recorded clips of a saved Live set and prints, per track and controller, the number of events with their values and times.
         --probe sorts them into the five cases of the P2y probe (VERDANDI_MIDI_SPIKE=ccblock) and says which of the sent values are in the clip. --raw prints the structure found (for adapting the tool)
@@ -293,6 +297,76 @@ def cmd_midi(a):
         print("every pair of the used clip is in %s" % a.csv)
     if a.echo_log:
         echo_log(a.echo_log)
+    return 0
+
+
+def cmd_notes(a):
+    """a REAL script's recording (awake, ...): the notes the plug-in's MIDI out gave Live, recorded on a track, against Live's own grid. There is no source clip: the script plays on the beat grid of the
+    arrangement (every STEP beats, 0.25 = sixteenths from beat 0), so each recorded note is compared with the nearest grid line. Offset = recorded - nearest grid line (positive = late)."""
+    root = load_set(a.als)
+    tracks = tracks_of(root)
+    bpm = a.bpm or set_tempo(root)
+    if not bpm:
+        print("the tempo is not in the set: give --bpm"); return 2
+    found = [t for t in tracks if t["name"] == a.rec] or [t for t in tracks if a.rec.lower() in t["name"].lower()]
+    if not found:
+        print("track not found (--rec %r); the MIDI tracks are: %s" % (a.rec, ", ".join(t["name"] for t in tracks))); return 2
+    tr = found[0]
+    ms = 60000.0 / bpm
+    if a.clip is not None:
+        used = [c for c in tr["clips"] if c["num"] == a.clip]
+        if not used:
+            print("the track '%s' has no clip number %d (clips: %s)" % (tr["name"], a.clip, ", ".join(str(c["num"]) for c in tr["clips"]))); return 2
+        used, why = used[0], "chosen with --clip %d" % a.clip
+    else:
+        pool = tr["main"] or tr["clips"]
+        if not pool:
+            print("the track '%s' has no clip" % tr["name"]); return 2
+        used = pool[-1]
+        why = "the clip that is visible in the Arrangement" if used["main"] else "no main clip found: the last clip of the file"
+    step = a.step
+    print("track '%s': %d clip(s), each is its own recording. tempo %.3f BPM (1 beat = %.2f ms), grid step %.4g beat = %.1f ms, grid starts at beat %.4g" % (tr["name"], len(tr["clips"]), bpm, ms, step, step * ms, a.origin))
+    for c in tr["clips"]:
+        print("  %s%s: %d notes, starts at beat %.3f, ends at beat %.3f" % ("-> " if c is used else "   ", clip_label(c), len(c["notes"]), c["start"], c["end"]))
+    print("\nUSED: %s, %s" % (clip_label(used), why))
+    offs, clamped, early, rows = [], [], 0, []
+    for (b, pitch, _d, _v) in used["notes"]:
+        if b < a.skip_beats - 1e-9:
+            early += 1
+            continue
+        k = round((b - a.origin) / step)
+        off = (b - (a.origin + k * step)) * ms
+        if abs(b - used["start"]) < 1e-6:
+            clamped.append(off); continue
+        offs.append(off); rows.append((a.origin + k * step, b, off, pitch))
+    if early:
+        print("%d note(s) before beat %.3f left out (--skip-beats)" % (early, a.skip_beats))
+    if clamped:
+        print("%d note(s) sit exactly at the start of the clip (%s): Live cannot place a note before the clip start, so that note's true offset is the value shown or EARLIER. Left out below" % (len(clamped), ", ".join("%.2f ms" % x for x in clamped[:4])))
+    print_stats("OFFSET of the recorded note from the nearest grid line (positive = late)", offs)
+    if offs:
+        half = 0.5 * step * ms
+        near = sum(1 for x in offs if abs(x) > 0.8 * half)
+        if near:
+            print("  WARNING: %d of %d notes are within 20%% of half a grid step (%.0f ms) from a grid line: the grid step or the start beat may be wrong (try --step 0.5 or 0.125), or the notes are not on the grid" % (near, len(offs), half))
+        lo, hi = math.floor(min(offs) / 5.0) * 5, math.floor(max(offs) / 5.0) * 5
+        print("  spread of the offsets (each # one note; bins of 5 ms):")
+        for b0 in range(int(lo), int(hi) + 5, 5):
+            n = sum(1 for x in offs if b0 <= x < b0 + 5)
+            print("   %+6d .. %+6d ms  %3d %s" % (b0, b0 + 5, n, "#" * n))
+        k = max(1, len(offs) // 10)
+        print("  the %d earliest: %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[:k])))
+        print("  the %d latest:   %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[-k:])))
+    if a.list:
+        for g, b, off, pitch in rows:
+            print("   grid beat %9.4f  recorded %9.5f  offset %+8.2f ms  pitch %d" % (g, b, off, pitch))
+    if a.csv:
+        with open(a.csv, "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["grid_beat", "recorded_beat", "offset_ms", "pitch"])
+            for g, b, off, pitch in rows:
+                w.writerow(["%.6f" % g, "%.6f" % b, "%.3f" % off, pitch])
+        print("every note of the used clip is in %s" % a.csv)
     return 0
 
 
@@ -602,6 +676,7 @@ def main(argv=None):
     g = sub.add_parser("grid"); g.add_argument("out"); g.add_argument("--mode", choices=["sixteenths", "beats"], default="sixteenths"); g.add_argument("--bars", type=int, default=4); g.add_argument("--bpm", type=float, default=70.0)
     m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true"); m.add_argument("--list", action="store_true"); m.add_argument("--clip", type=int, help="analyse this clip number of the recording track (numbers as in --dump) instead of the main clip"); m.add_argument("--window", type=float, help="pairing window in beats (default: half a grid step)")
     c = sub.add_parser("cc"); c.add_argument("--als", required=True); c.add_argument("--track"); c.add_argument("--bpm", type=float); c.add_argument("--probe", action="store_true"); c.add_argument("--raw", action="store_true"); c.add_argument("--csv")
+    n = sub.add_parser("notes"); n.add_argument("--als", required=True); n.add_argument("--rec", required=True, help="the track the script's MIDI was recorded on"); n.add_argument("--step", type=float, default=0.25, help="the script's grid in beats (0.25 = sixteenths, the default)"); n.add_argument("--origin", type=float, default=0.0, help="the beat where the grid starts (default 0 = bar 1)"); n.add_argument("--bpm", type=float); n.add_argument("--clip", type=int); n.add_argument("--skip-beats", type=float, default=0.0, help="leave out notes before this beat"); n.add_argument("--list", action="store_true"); n.add_argument("--csv")
     w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv"); w.add_argument("--first", type=int, default=4, help="also print the first N clicks on their own (default 4; 0 = off)"); w.add_argument("--list", action="store_true")
     a = p.parse_args(argv)
     if a.cmd == "grid":
@@ -610,6 +685,8 @@ def main(argv=None):
         return cmd_midi(a)
     if a.cmd == "cc":
         return cmd_cc(a)
+    if a.cmd == "notes":
+        return cmd_notes(a)
     if a.cmd == "audio":
         return cmd_audio(a)
     p.print_help()

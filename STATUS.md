@@ -1,3 +1,10 @@
+## P2z: options A + B built (plug-in only) - the first clock tick of every Play is counted; AUDIO page reflowed; `notes` tool command
+- `clock_midi.cc`: switch `clock_midi_set_count_first_tick` (off by default, set only by the plug-in's companion in `clock.cc`). Off = the old code, **byte for byte the same output on 200000 random messages** (one-off differential run) and a CI test case. On: first tick counted, tempo right from tick 2, no dip after a quick stop and play, a jump is no tempo. Tests: `p2z_clock_count_test.cc` (7 cases), `p2z_clock_phase_sim` with `P2Z_COUNT=1`, both in CI.
+- Expected click (Test 2) about 8 ms (5.8 to 10.4) at 70, 120 and 140 BPM at buffer 128 (before 43.8 / 28.9 / 26.1). At 512 and 1024 the norns beat may be early by up to about half a block (simulation; option A2 not built).
+- AUDIO page: lines fit the screen (test checks every line's width); DELAY says 5-11 ms (one to two engine blocks); the window says "engine delay up to 512 frames = 10.7 ms".
+- `p2z_timing.py notes` for a real script's recording; test added.
+- NOT tested in Live or on the Windows build here (CI builds the plug-in): the owner's click recording at 70 BPM / 128 and one awake recording.
+
 ## P2z: the cause is found; decision paper written (nothing built)
 - 140 BPM click (owner): average 26.05 ms against 43.79 at 70: difference 17.74 ms = one tick difference 17.85 ms. One tick (60000/24/BPM ms) is lost after every Play; the engine's ~8 ms is left. Decision paper in plain words: `plugin/docs/decision-p2z-clock.md` (options A to E, expected values, risks, which tests are still worth doing). Waiting for the owner's choice.
 

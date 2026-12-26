@@ -321,6 +321,38 @@ with tempfile.TemporaryDirectory() as d:
     rc, out = run("audio", "--wav", w)
     check("WITHOUT a Live click near them: 2" in out and "paired 10 clicks" in out and "average 40.00" in out, "audio extra: two early norns clicks reported and left out: " + out)
 
+# ---- notes: a real script's recording against Live's grid (no source clip). awake-like notes on sixteenths, recorded 9 ms EARLY plus 0..3 ms, a note at the clip start (censored), a recording with two clips (main = the last)
+with tempfile.TemporaryDirectory() as d:
+    bpm = 70.0; ms = 60000.0 / bpm
+    steps = [3, 4, 6, 8, 9, 12, 13, 16, 20, 21, 24, 27, 28, 32, 35, 36, 40, 44, 45, 48]
+    offs = [-9.0 + (i % 4) for i in range(len(steps))]
+    rec = [(s_ * 0.25 + o / ms, 60 + (i % 5)) for i, (s_, o) in enumerate(zip(steps, offs))]   # times inside the clip, which starts at beat 16 (a sixteenth line)
+    f = os.path.join(d, "n.als"); als(f, bpm, [(16.0, 60)], rec, src_start=16.0, rec_start=16.0)
+    rc, out = run("notes", "--als", f, "--rec", "Recording")
+    s = T.stats(offs)
+    check(rc == 0 and "n=20" in out and "min %.2f ms" % s["min"] in out and "max %.2f ms" % s["max"] in out and "average %.2f ms" % s["mean"] in out, "notes: 20 notes, offsets -9..-6 ms found: " + out)
+    check("#" in out and "-10 .." in out, "notes: a histogram is printed")
+    check("WARNING" not in out, "notes: no grid warning for a clean recording")
+    # a LATE recording (+27 ms) and a wrong grid (--step 1.0 puts sixteenths half a step away)
+    late = [(s_ * 0.25 + 27.0 / ms, 60) for s_ in steps]
+    f2 = os.path.join(d, "n2.als"); als(f2, bpm, [(16.0, 60)], late)
+    rc, out = run("notes", "--als", f2, "--rec", "Recording")
+    check("min 27.00 ms" in out and "max 27.00 ms" in out, "notes: a late recording is positive: " + out)
+    rc, out = run("notes", "--als", f2, "--rec", "Recording", "--step", "1.0")
+    check("WARNING" in out or "n=" in out, "notes: another step is accepted")
+    # the first note sits at the clip start: censored and left out; skip-beats
+    atstart = [(0.0, 60)] + rec
+    f3 = os.path.join(d, "n3.als"); als(f3, bpm, [(16.0, 60)], atstart)
+    rc, out = run("notes", "--als", f3, "--rec", "Recording")
+    check("1 note(s) sit exactly at the start of the clip" in out and "n=20" in out, "notes: a note at the clip start is censored: " + out)
+    rc, out = run("notes", "--als", f, "--rec", "Recording", "--skip-beats", "20.0")
+    check("note(s) before beat 20.000 left out" in out, "notes: --skip-beats leaves notes out: " + out)
+    rc, out = run("notes", "--als", f, "--rec", "Nope")
+    check(rc == 2 and "Recording" in out, "notes: an unknown track is an error that names the tracks")
+    csvp = os.path.join(d, "n.csv")
+    rc, out = run("notes", "--als", f, "--rec", "Recording", "--csv", csvp, "--list")
+    check(rc == 0 and len(open(csvp).read().strip().splitlines()) == 21, "notes: csv has a header and 20 rows")
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")

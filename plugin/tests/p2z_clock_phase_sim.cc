@@ -136,6 +136,9 @@ static double spread(const std::vector<double> &v) { return v.empty() ? 0 : *std
 
 int main(int argc, char **argv) {
     if (getenv("P2Z_TEMPO")) TEMPO = atof(getenv("P2Z_TEMPO"));
+    const bool counting = getenv("P2Z_COUNT") && getenv("P2Z_COUNT")[0] == '1'; // options A and B: the first tick of a run is counted (the companion's setting)
+    clock_midi_set_count_first_tick(counting);
+    printf("%s\n", counting ? "FIRST TICK COUNTED (options A and B, the plug-in's norns)" : "first tick of a run NOT counted (the code of every other build, and of the plug-in before A+B)");
     if (argc >= 4) { dp = atof(argv[1]) * 1e-3; poll = atof(argv[2]) * 1e-3; out_d = atof(argv[3]) * 1e-3; }
     printf("clock phase simulation: %.0f BPM, %.0f Hz, the companion handles a block %.2f ms after the plug-in pushed it (assumption), the script thread polls every %.2f ms, the note leaves %.2f ms after (assumption)\n", TEMPO, RATE, dp * 1e3, poll * 1e3, out_d * 1e3);
     printf("'clock error' = when norns' beat clock reaches a sixteenth note, minus when the host plays it (positive = norns is late). 'in Live' = where the note lands in Live's timeline, minus the sixteenth (positive = late)\n");
@@ -156,6 +159,11 @@ int main(int argc, char **argv) {
         CHECK(spread(h.err_ms) < 0.1 + 2.0 * poll * 1e3, "host source: a steady clock (spread %.2f ms)", spread(h.err_ms));
         CHECK(fabs(mean(h.live_ms) - (blkms + dp * 1e3 + 0.5 * poll * 1e3 + out_d * 1e3)) < 0.6, "host source: in Live = one block + handling + poll + out (%.2f vs %.2f)", mean(h.live_ms), blkms + dp * 1e3 + 0.5 * poll * 1e3 + out_d * 1e3);
         // the midi source: norns' beat clock is late by roughly one tick (35.7 ms at 70 BPM) because clock_midi.cc leaves the first tick of a run uncounted (dt after a stop is long); how the rest depends on the block size is NOT explained by this test
+        if (counting) {
+            CHECK(fabs(mean(m2.err_ms) - mean(m1.err_ms)) < 1.0, "counting: first and second start agree (%.2f, %.2f)", mean(m1.err_ms), mean(m2.err_ms));
+            CHECK(mean(m2.err_ms) < 0.3 * tick_ms + dp * 1e3 + 1.0 && mean(m2.err_ms) > -blkms - 1.0, "counting: no tick lost, the clock is within about a block of the host (%.2f ms, tick %.2f ms)", mean(m2.err_ms), tick_ms);
+            continue;
+        }
         CHECK(mean(m2.err_ms) > 0.3 * tick_ms && mean(m2.err_ms) < 1.05 * tick_ms, "midi source: late by up to about one tick (%.2f ms, tick %.2f ms)", mean(m2.err_ms), tick_ms);
         CHECK(mean(m2.err_ms) - mean(h.err_ms) > 0.25 * tick_ms, "midi source is later than the host source by more than a quarter tick (%.2f ms)", mean(m2.err_ms) - mean(h.err_ms));
     }

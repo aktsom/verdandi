@@ -5,7 +5,10 @@ local fails = 0
 local function check(c, what) if not c then fails = fails + 1; print("FAIL " .. what) end end
 local drawn = {}
 screen = setmetatable({}, {__index = function() return function() end end})
-screen.text = function(s) drawn[#drawn + 1] = tostring(s) end
+local cx = 0
+screen.move = function(x) cx = x end
+local tooWide = {}
+screen.text = function(s) drawn[#drawn + 1] = tostring(s); if cx + #tostring(s) * 6 > 128 then tooWide[#tooWide + 1] = tostring(s) .. " @" .. cx end end
 screen.text_right = screen.text
 screen.clear = function() drawn = {} end
 screen.text_extents = function(s) return #tostring(s) * 6 end
@@ -45,9 +48,17 @@ audio.key(3, 1); audio.key(3, 0); audio.key(1, 1)
 audio.redraw()
 check(shown("AUDIO (read only)"), "AUDIO page says it is read only")
 check(shown("48000 Hz"), "AUDIO page shows the rate")
-check(shown("480 (host)") and shown("512 (engine)"), "AUDIO page shows the host's block and the engine's")
-check(shown("not connected"), "AUDIO page says the sidechain is not connected")
-check(shown("not wired yet"), "AUDIO page says plainly that audio into norns is not wired yet")
+check(shown("480 (host)") and shown("512 frames"), "AUDIO page shows the host's block and the engine's")
+check(shown("sidechain: not wired"), "AUDIO page says plainly that audio into norns (the sidechain) is not wired")
+check(#tooWide == 0, "every line of the AUDIO page fits the 128 px screen (6 px a character): " .. table.concat(tooWide, "; "))
+-- the real engine: 256 frames at 48 kHz = 5.3 ms one block, 10.7 ms two blocks, the window's "engine delay 512 frames"
+_norns.audio_info = function() return {rate = 48000, frames = 256, engine_ms = 5.333} end
+audio.redraw()
+check(shown("5-11 ms"), "AUDIO page shows the engine delay as 5-11 ms (one to two engine blocks of 256 frames), like the window's 512 frames at most")
+check(#tooWide == 0, "every line fits with the real numbers: " .. table.concat(tooWide, "; "))
+_norns.audio_info = function() return {rate = 44100, frames = 1024, engine_ms = 23.2, } end
+audio.redraw()
+check(#tooWide == 0, "every line fits at the widest numbers: " .. table.concat(tooWide, "; "))
 check(audio.forget_exclusive() == false, "forget_exclusive does nothing here")
 audio.key(2, 1)
 check(pages[#pages] == "SYSTEM", "K2 goes back to SYSTEM")

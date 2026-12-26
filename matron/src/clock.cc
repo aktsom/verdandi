@@ -41,6 +41,8 @@ void clock_init() {
             vcomp_set_block_callback(host_block, NULL);
             clock_set_source(CLOCK_SOURCE_HOST);
         } else {
+            // P2z options A and B: the plug-in's norns counts the first tick of every run and measures the tempo plainly (clock_midi.cc). Only here: every other build never calls this.
+            clock_midi_set_count_first_tick(1);
             clock_set_source(CLOCK_SOURCE_MIDI);
         }
     }

@@ -31,6 +31,8 @@ INSTALL IN A FOLDER OF YOUR OWN (no administrator rights)
 MIDI, CLOCK AND THE TEST SCRIPT
   The track's MIDI notes, controllers and pressure go to the norns device "Verdandi host". Live's tempo and transport go there too as real MIDI clock (24 per quarter note, start, continue, stop,
   song position) and norns' clock source is "midi" at every start, so a script that follows the clock follows Live with no setting, as on a hardware norns. Clock comes while Live plays.
+  The clock lines up with Live's beat: the first clock tick of every Play is counted (before, norns' beat was one tick behind Live: 36 ms at 70 BPM, 21 ms at 120, 18 ms at 140), and the tempo is right from the second tick.
+  A script that waits for the next beat (clock.sync) now wakes at Live's beat. The sound engine still adds about 5 to 11 ms (shown on SYSTEM > AUDIO as DELAY).
   A small script "verdandi plug-in test" is in SELECT: it shows incoming notes (note, channel, velocity), pressure, controllers and the clock state (running, ticks, measured tempo) on the norns screen and plays
   a tone on every note. It needs no grid, no mods and no other script. Use it first when a script does not react.
   Freeze or export in Live: the plug-in is real-time only and gives silence plus a warning; the running Verdandi is kept as it is during the render and plays again afterwards.

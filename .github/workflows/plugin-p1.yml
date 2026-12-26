@@ -53,6 +53,10 @@ jobs:
           "$RUNNER_TEMP/p2z_clock_phase_sim" > /dev/null
           g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/p2z_clock_tempo_test.cc matron/src/clocks/clock_midi.cc matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -o "$RUNNER_TEMP/p2z_clock_tempo_test"
           "$RUNNER_TEMP/p2z_clock_tempo_test" > /dev/null
+          # P2z options A and B: the first tick of a run is counted (the plug-in only; the setting off = every other build, checked in the same test), the tempo is the plain mean
+          g++ -std=c++17 -O1 -Wall -Imatron/src -DVERDANDI_COMPANION plugin/tests/p2z_clock_count_test.cc matron/src/clocks/clock_midi.cc matron/src/platform/windows/audio/vcomp_clockgen.c -lpthread -o "$RUNNER_TEMP/p2z_clock_count_test"
+          "$RUNNER_TEMP/p2z_clock_count_test" > /dev/null
+          P2Z_COUNT=1 "$RUNNER_TEMP/p2z_clock_phase_sim" > /dev/null
           python3 plugin/tests/p2z_timing_test.py
           # fix round P2a-fix: the CLOCK page's question "do ticks come in?" for the port of the device "Verdandi host" (a port without a backend clock)
           g++ -std=c++17 -O1 -Wall -Wextra -pthread plugin/tests/midi_push_clockin_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_clockin_test"
