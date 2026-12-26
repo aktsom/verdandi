@@ -1,3 +1,8 @@
+## P2z Test 1 at buffer 128 (owner's set test1_128)
+- Tool fault found and fixed: the Recording clip is in the set twice and the old pairing shifted all notes one step (-220 ms, not credible). Now: identical clips counted once, nearest-first one-to-one pairing within half a grid step, a note at the clip start is censored. Tests fail with the old tool, pass with the new.
+- Result: recorded notes are 8 to 10 ms EARLIER than their grid notes. A model "one block - declared latency (512 frames)" fits eight notes to 0.1 ms (`phase-p2z.md`): the plug-in cannot send early (code), so Live seems to move the recorded MIDI by the declared latency (assumption until the buffer-512 run: predicted average -16 ms; and delay compensation off at 128: predicted +0 to +2.7 ms).
+- Next: Test 1 at 512 and 1024, then Test 2.
+
 ## P2z part D result (owner's set read): spreading closed
 - Every value of the five probe cases is in the clip (owner, tool output); Live's MIDI Monitor device hides events; controller = N-2 confirmed; no channel stored. **D-P2X-5 closed: option C not needed.** Limits stated in `phase-p2z.md` D5: Live's recording only, not proof for a downstream instrument; channel drift (D-P2Z-4) stays open. Tool fault (cases 3 and 4 "no cluster found", caused by held points at the start of a cluster) fixed, test added (fails with the old tool).
 - Next: Test 1 (loopback at buffer 128), then Test 2 (clock click).

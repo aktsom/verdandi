@@ -120,3 +120,35 @@ Tags as above; **[owner]** is something the owner reported from Live and which I
 
 ## Owner's first readings (Test 1 set-up, buffer 128, Live 12.4.17) [owner]
 * Window: `Latency 512 frames (plug-in), engine delay 512 frames (not added), block 128..128`. So the declared latency 512 frames (10.7 ms) is what the code gave for max block 128 (prime = 2 x 128 clamped up to 512) [code, now confirmed], and Live's max block equals the buffer size here (that assumption holds at 128). The engine delay is 2 x the engine period (512 frames), not "up to 5.3 ms" as the first table said: corrected above.
+
+## Test 1 at buffer 128: first result (owner's set `test1_128.als`) [owner for the numbers, calculation here for the rest]
+**The first run of the tool was wrong, and the fault was in the tool, not in the plug-in.** The set holds the `Recording` clip **twice** (`--dump`: 2 clips, both from 0.000 to 23.336 beats; the owner sees one clip in the Arrangement; why Live keeps it twice, for example take lanes, is **not known**: the fixed tool prints where in the file each clip sits). Read twice, every recorded note appeared twice, the pairing took the second copy for the next grid note, and everything after the first note was shifted by one grid step (offset about -220 ms: not credible). Fixed (no behaviour of the plug-in involved):
+* identical clips (same start, same notes) are counted once and the dump says so;
+* pairing is **nearest first, one to one, within half a grid step** (the median gap of the source notes, 0.125 beat = 107 ms for sixteenths), so one lost note cannot shift the rest;
+* a note recorded **exactly at the start of the recording clip** is shown as censored and left out of the min/max/average: Live cannot place a note before the clip start, so its true offset is the shown value **or earlier**; `--list` prints every pair;
+* tests (`p2z_timing_test.py`, "owner's real case"): a duplicated clip, early notes (8 to 10 ms), a clamped first note, a lost note, a note beyond the window. They fail with the old tool (7 checks) and pass with the new one.
+
+**The offsets, paired correctly (from the owner's rows; the first note is censored):** -8.89, -9.86, -8.11, -9.06, -10.01, -8.28, -9.27, -10.20 ms for the grid notes 0.25 to 2.00 beat. So **recorded notes are 8 to 10 ms EARLIER than their grid notes**, and the first sits at the clip start. The complete result of all 64 notes needs the owner to run the fixed tool [owner].
+
+**Why early? A model that fits eight notes to 0.1 ms [calculation, assumption for the cause].**
+`recorded offset = (n - o) + c - L`, with n = 128 frames (block), o = the frame of the grid note inside its block (the grid note of beat b is at frame b x 41142.857; the blocks start at the transport start, assumption), L = the declared latency 512 frames = 10.667 ms, c = what is left.
+| grid beat | o (frames) | n - o (ms) | predicted without c (ms) | observed (ms) | c (ms) |
+|---|---|---|---|---|---|
+| 0.25 | 45.7 | 1.71 | -8.95 | -8.89 | 0.06 |
+| 0.50 | 91.4 | 0.76 | -9.90 | -9.86 | 0.04 |
+| 0.75 | 9.1 | 2.48 | -8.19 | -8.11 | 0.08 |
+| 1.00 | 54.9 | 1.52 | -9.14 | -9.06 | 0.08 |
+| 1.25 | 100.6 | 0.57 | -10.10 | -10.01 | 0.08 |
+| 1.50 | 18.3 | 2.29 | -8.38 | -8.28 | 0.10 |
+| 1.75 | 64.0 | 1.33 | -9.33 | -9.27 | 0.06 |
+| 2.00 | 109.7 | 0.38 | -10.29 | -10.20 | 0.08 |
+The owner's own figure (one block minus the latency = 2.67 - 10.67 = -8.0 ms) is the upper end: the note's offset o inside its block makes the one-block part n - o run from 0 to 2.67 ms, and the observed values (-8.1 to -10.2) lie in the predicted range -10.67 to -8.0. The residual c is **0.04 to 0.10 ms**: pump hand-over and script echo cost almost nothing here (my guess of 1 to 3 ms for these in Part A was too high [calculation]).
+
+**Is it the plug-in sending early, or Live compensating?** 
+* **The plug-in cannot send before the grid note:** the echo is made after the source note was delivered to the companion (end of its block k), and `midiOutOffset` puts it into block k+1 at offset >= 0 (`midi_out.h:15`, `processor.cpp:652`), so on Live's timeline it is at or after the grid note plus one block minus the offset [code]. A note that sits **before** its grid note must have been moved by Live.
+* **The size fits Live moving the recorded MIDI earlier by the plug-in's declared latency** (512 frames) [fit, 8 notes; the cause is an **assumption** until the next tests]. That would also explain "Keep Latency gives the same result" (the shift is in the recording, not in the receiving track's delay).
+* **Tests that separate the explanations (nothing to build):**
+  1. **Buffer 512** (next step): declared latency becomes 1024 frames (21.33 ms, `link.cpp:88-94`), n = 512 (10.67 ms). Prediction **if Live shifts by the declared latency: offsets from -21.3 to -10.7 ms, average about -16.0 ms**. If the offset stays near -9, the explanation is wrong. Buffer 1024: latency 2048 frames (42.67 ms), n = 21.33 ms: -42.7 to -21.3, average about -32 ms.
+  2. **Delay compensation off** in Live (Options menu; the name is from memory): at buffer 128 the predicted offsets become **+0 to +2.7 ms** (n - o + c, no L). This separates "Live compensates" from everything else in one run.
+* **What this means for the original complaint [consistent with, not shown]:** a script's own notes (clock-driven) are late by clock lag (24 to 34 ms with the MIDI clock source, Part A3) plus one block, and Live then moves the recording earlier by 10.7 ms: 29 to 39 - 10.7 = 18 to 28 ms at buffer 128, which is the size the owner read by eye (25 ms). At buffer 1024 the same sum gives about 0 to 8 ms, **not** the 33 ms the owner read, so either the clock model or the readings do not hold there: Test 2 and the 512/1024 runs decide.
+* **Also learned [owner]:** the Live arrangement clip played into the plug-in only when the Arrangement was the active view; before that no notes reached the plug-in. Counters after one pass: host MIDI note on 64 / note off 64, MIDI out notes 128, dropped 0, delivered into norns 131, found no device 0.

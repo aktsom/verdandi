@@ -139,16 +139,29 @@ def clip_notes(clip):
 
 
 def tracks_of(root):
+    """MIDI tracks with their clips. A clip that appears twice with the same start and the same notes (Live keeps a recorded clip in more than one place, for example for take lanes: assumption)
+    is counted ONCE; how many were left out, and where each kept clip sits in the file, is kept for --dump"""
+    parent = {c: p for p in root.iter() for c in p}
     res = []
     for tr in root.iter("MidiTrack"):
-        notes = []
-        clips = []
+        notes, clips, seen, dups = [], [], set(), 0
         for clip in tr.iter("MidiClip"):
             n, start = clip_notes(clip)
-            clips.append((start, len(n), clip.get("Time"), val(clip, "CurrentEnd")))
+            sig = (round(start, 6), tuple((round(x[0], 6), x[1]) for x in n))
+            path, el = [], clip
+            while el is not None and el is not tr and len(path) < 6:
+                path.append(el.tag)
+                el = parent.get(el)
+            path = "/".join(reversed(path[1:5]))
+            if sig in seen:
+                dups += 1
+                clips.append((start, len(n), clip.get("Time"), val(clip, "CurrentEnd"), path + "  (the same clip again: left out)"))
+                continue
+            seen.add(sig)
+            clips.append((start, len(n), clip.get("Time"), val(clip, "CurrentEnd"), path))
             notes.extend(n)
         notes.sort()
-        res.append({"name": track_name(tr), "notes": notes, "clips": clips})
+        res.append({"name": track_name(tr), "notes": notes, "clips": clips, "dups": dups, "starts": sorted(set(round(c[0], 6) for c in clips))})
     return res
 
 
@@ -162,25 +175,40 @@ def set_tempo(root):
     return None
 
 
-def pair_notes(src, rec, window=0.5):
-    """for every recorded note: the source note of the same pitch that is nearest in time (within `window` beats), each source note used once. returns (pairs, unmatched recorded, unused source)"""
-    used = set()
-    pairs = []
-    lost = 0
-    for (rt, rp, _d, _v) in rec:
-        best = None
+def grid_window(src):
+    """half the grid step of the source notes (the median gap between neighbouring notes of the same pitch); 0.5 beat if it cannot be told"""
+    gaps = []
+    by = {}
+    for t_, p, _d, _v in src:
+        by.setdefault(p, []).append(t_)
+    for ts in by.values():
+        ts.sort()
+        gaps += [b - a_ for a_, b in zip(ts, ts[1:]) if b - a_ > 1e-6]
+    if not gaps:
+        return 0.5
+    gaps.sort()
+    return 0.5 * gaps[len(gaps) // 2]
+
+
+def pair_notes(src, rec, window=None):
+    """pairs each recorded note with the NEAREST source note of the same pitch within `window` beats (default: half a grid step), one to one: all candidate pairs are taken in order of distance, a note
+    that is used is not used again, so one unmatched note cannot shift the others by a whole step. returns (pairs, recorded notes without partner, source notes without partner, window)"""
+    if window is None:
+        window = grid_window(src)
+    cand = []
+    for j, (rt, rp, _d, _v) in enumerate(rec):
         for i, (st, sp, _sd, _sv) in enumerate(src):
-            if sp != rp or i in used:
-                continue
-            d = rt - st
-            if abs(d) <= window and (best is None or abs(d) < abs(best[1])):
-                best = (i, d)
-        if best is None:
-            lost += 1
-        else:
-            used.add(best[0])
-            pairs.append((src[best[0]][0], rt, best[1], rp))
-    return pairs, lost, len(src) - len(used)
+            if sp == rp and abs(rt - st) <= window + 1e-9:
+                cand.append((abs(rt - st), i, j))
+    cand.sort()
+    us, ur, pairs = set(), set(), []
+    for _dist, i, j in cand:
+        if i in us or j in ur:
+            continue
+        us.add(i); ur.add(j)
+        pairs.append((src[i][0], rec[j][0], rec[j][0] - src[i][0], rec[j][1]))
+    pairs.sort()
+    return pairs, len(rec) - len(ur), len(src) - len(us), window
 
 
 def cmd_midi(a):
@@ -192,7 +220,9 @@ def cmd_midi(a):
         for i, t in enumerate(tracks):
             print("track %d  %-30s  %4d notes in %d clip(s)" % (i, t["name"], len(t["notes"]), len(t["clips"])))
             for c in t["clips"]:
-                print("          clip starts at beat %.3f, %d notes (Time=%s, end %s)" % (c[0], c[1], c[2], c[3]))
+                print("          clip starts at beat %.3f, %d notes (Time=%s, end %s) in %s" % (c[0], c[1], c[2], c[3], c[4]))
+            if t["dups"]:
+                print("          %d clip(s) of this track are the same clip again (same start, same notes): they are counted once" % t["dups"])
         if not (a.src and a.rec):
             print("\nname the two tracks with --src (the clip that plays on the grid) and --rec (the recording).")
         return 0
@@ -207,16 +237,25 @@ def cmd_midi(a):
     src, rec = pick(a.src) if a.src else None, pick(a.rec) if a.rec else None
     if not src or not rec:
         print("track not found (--src %r, --rec %r); the tracks are: %s" % (a.src, a.rec, ", ".join(t["name"] for t in tracks))); return 2
-    pairs, lost, unused = pair_notes(src["notes"], rec["notes"])
+    pairs, lost, unused, window = pair_notes(src["notes"], rec["notes"], a.window)
     ms = 60000.0 / bpm
-    offs = [p[2] * ms for p in pairs]
-    print("source track '%s': %d notes. recording track '%s': %d notes. tempo %.3f BPM (1 beat = %.2f ms)" % (src["name"], len(src["notes"]), rec["name"], len(rec["notes"]), bpm, ms))
-    print("paired %d notes; %d recorded notes found no source note within 1/2 beat; %d source notes were not answered" % (len(pairs), lost, unused))
+    clamped = [p for p in pairs if any(abs(p[1] - s) < 1e-6 for s in rec["starts"])]
+    kept = [p for p in pairs if p not in clamped]
+    print("source track '%s': %d notes (%d repeated clip(s) left out). recording track '%s': %d notes (%d repeated clip(s) left out). tempo %.3f BPM (1 beat = %.2f ms)" %
+          (src["name"], len(src["notes"]), src["dups"], rec["name"], len(rec["notes"]), rec["dups"], bpm, ms))
+    print("paired %d notes, nearest first, within %.4f beat (= %.1f ms, half a grid step); %d recorded notes found no source note; %d source notes were not answered" % (len(pairs), window, window * ms, lost, unused))
+    if clamped:
+        print("%d note(s) sit exactly at the start of the recording clip (%s): Live cannot place a note before the clip start, so such a note's true offset is the value shown or EARLIER. Left out of the statistics below; shown with --list" %
+              (len(clamped), ", ".join("%.3f ms" % (p[2] * ms) for p in clamped[:4])))
+    offs = [p[2] * ms for p in kept]
     print_stats("OFFSET of the recorded note after the grid note (positive = late)", offs)
     if offs:
         k = max(1, len(offs) // 10)
         print("  the %d earliest: %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[:k])))
         print("  the %d latest:   %s" % (k, ", ".join("%.1f" % v for v in sorted(offs)[-k:])))
+    if a.list:
+        for s, r, d, pch in pairs:
+            print("   grid beat %9.5f  recorded %9.5f  offset %+8.2f ms  pitch %d%s" % (s, r, d * ms, pch, "   (at the clip start: censored)" if (s, r, d, pch) in clamped else ""))
     if a.csv:
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f)
@@ -520,7 +559,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="measurement tool of phase P2z (read-only)")
     sub = p.add_subparsers(dest="cmd")
     g = sub.add_parser("grid"); g.add_argument("out"); g.add_argument("--mode", choices=["sixteenths", "beats"], default="sixteenths"); g.add_argument("--bars", type=int, default=4); g.add_argument("--bpm", type=float, default=70.0)
-    m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true")
+    m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true"); m.add_argument("--list", action="store_true"); m.add_argument("--window", type=float, help="pairing window in beats (default: half a grid step)")
     c = sub.add_parser("cc"); c.add_argument("--als", required=True); c.add_argument("--track"); c.add_argument("--bpm", type=float); c.add_argument("--probe", action="store_true"); c.add_argument("--raw", action="store_true"); c.add_argument("--csv")
     w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv")
     a = p.parse_args(argv)

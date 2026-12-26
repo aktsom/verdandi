@@ -205,6 +205,42 @@ with tempfile.TemporaryDirectory() as d:
     check("no cluster found" not in out, "holds: no case is 'no cluster found': " + out[-1200:])
     check(out.split("PROBE SUMMARY")[1].count("NO") == 0, "holds: every case complete: " + out.split("PROBE SUMMARY")[1])
 
+# ---- the owner's real case (test1_128): the recording clip is in the file TWICE, the recorded notes are 8 to 10 ms EARLIER than their grid notes, and the first one sits at the clip start (Live cannot place it before)
+with tempfile.TemporaryDirectory() as d:
+    bpm = 70.0
+    ms = 60000.0 / bpm
+    src = [(i * 0.25, 60) for i in range(64)]
+    early = [-(8.0 + (i * 37 % 21) / 10.0) for i in range(64)]       # -8.0 .. -10.0 ms, no regular pattern
+    rec = [(max(0.0, t_ + e / ms), p_) for (t_, p_), e in zip(src, early)]
+    rec[0] = (0.0, 60)                                                # clamped at the clip start (the grid note is at 0.0, the true place was before it)
+    f = os.path.join(d, "dup.als")
+    als(f, bpm, src, rec, src_start=0.0, rec_start=0.0)
+    xml = gzip.open(f, "rb").read().decode()
+    i = xml.rindex("<MidiClip"); j = xml.rindex("</MidiClip>") + len("</MidiClip>")
+    blk = xml[i:j]
+    xml = xml[:i] + blk + "<TakeLanes>" + blk + "</TakeLanes>" + xml[j:]
+    with gzip.open(f, "wb") as g:
+        g.write(xml.encode())
+    rc, out = run("midi", "--als", f, "--dump")
+    check("Recording" in out and "same clip again" in out and "counted once" in out, "dup: the dump says the clip is there twice: " + out)
+    rc, out = run("midi", "--als", f, "--src", "Source", "--rec", "Recording", "--list")
+    check("paired 64 notes" in out and "0 recorded notes found no source note; 0 source notes were not answered" in out, "dup: 64 notes paired, none lost, no cascade: " + out[:700])
+    check("1 note(s) sit exactly at the start of the recording clip" in out, "dup: the first note is said to be censored")
+    check("n=63" in out, "dup: statistics over the 63 notes that are not at the clip start")
+    mn, mx = min(early[1:]), max(early[1:])
+    check("min %.2f ms" % mn in out and "max %.2f ms" % mx in out, "dup: min %.2f / max %.2f ms are the real early offsets: %s" % (mn, mx, out[:900]))
+    check("(at the clip start: censored)" in out, "dup: --list marks the censored note")
+    # a note missing in the recording does not shift the others by a step
+    rec2 = rec[:10] + rec[11:]
+    f2 = os.path.join(d, "miss.als"); als(f2, bpm, src, rec2, src_start=0.0, rec_start=0.0)
+    rc, out = run("midi", "--als", f2, "--src", "Source", "--rec", "Recording")
+    check("paired 63 notes" in out and "1 source notes were not answered" in out and "min %.2f ms" % mn in out, "miss: one lost note is one lost note: " + out[:600])
+    # the pairing window is half a grid step: a note 0.2 beat off is not paired
+    rec3 = rec[:5] + [(src[5][0] + 0.2, 60)] + rec[6:]
+    f3 = os.path.join(d, "far.als"); als(f3, bpm, src, rec3, src_start=0.0, rec_start=0.0)
+    rc, out = run("midi", "--als", f3, "--src", "Source", "--rec", "Recording")
+    check("1 recorded notes found no source note" in out, "far: a note beyond half a step finds no partner: " + out[:500])
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")
