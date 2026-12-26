@@ -67,3 +67,41 @@ These are **predictions from code and simulation**, not measurements. The eye re
 | C7 | Reduce the engine period (256 to 128) | audio carry | up to 2.7 ms | more CPU, more underruns | small |
 
 **Recommendation (not built):** first the owner's Test 1 and 2 at 128, then decide. If Test 2 shows the one-tick lag, C1 is the smallest change that matches the cause; C4 follows if Test 1 shows one block.
+
+---
+
+# Part D: the controller data of the P2y probe (second part of P2z; analysis only, nothing in the plug-in or standalone changed)
+
+Tags as above; **[owner]** is something the owner reported from Live and which I have not seen myself.
+
+## D1. What is known now
+* [owner, plug-in log] Every case of `VERDANDI_MIDI_SPIKE=ccblock` was sent exactly as designed (cases 1 to 5, see Part C of `phase-p2y.md`).
+* [owner] Live's **MIDI Monitor device** showed only the last controller of a block (case 1: only controller 74).
+* [owner] The clip recorded from the same output held controllers **2, 3 and 74 at the levels that were sent** (case 1). So the MIDI Monitor device **hides events**, and different controller numbers in one block **do** reach a recording. (I was not told about controller 1 of case 1; the tool will show it.)
+* **Consequence:** every statement in our documents that "Live keeps one value per controller per block" (or merges per block) rests on the MIDI Monitor device and is **unverified**. For different controller numbers it is **contradicted** by the clip. I found and marked every such statement with: *"From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe"*: `STATUS.md` (P2x and P2w sections), `plugin/docs/phase-p2w.md` (three places), `phase-p2t.md` (CC 1 "did not show"), `phase-p2y.md` (how to read the probe), `design-midi-devices.md` (three places), `plugin/install/README-zip.txt`. The earlier observation "six events of controller 1 in one block, only the last arrived" (P2v spike) was also read in a monitor, so it is **unverified** as well, for the same reason.
+* **Same caution for channels:** the channel drift of `phase-p2w.md` (notes on other channels than the log said) was also read in the MIDI Monitor device. That device may be wrong about channels too. I have not changed those statements (the owner asked about controllers); this is for the owner to decide: the clip from the same probe, case 2 and note events, can show it.
+* **Still unproven** (needs the owner's set, read with the tool below): several values of the **same** controller in one block (case 3: 51 to 55), the same controller on **16 channels** in one block (case 2), values in **consecutive blocks** (case 4), a controller together with a note (case 5).
+
+## D2. The tool: `p2z_timing.py cc`
+`python p2z_timing.py cc --als SET.als [--track NAME] [--probe] [--raw] [--csv OUT.csv]` (the zip with the tools is the same as for Parts A to C).
+* For every MIDI track with recorded clips and for each controller envelope: number of events, how many distinct times, how many events share a time with another, how many equal the one before, the channel if the file stores one, and every event with beat, seconds (at the set's tempo) and value, in the order of the file.
+* `--probe` sorts the events into the five cases (events less than 0.5 s apart form a cluster; a case is a cluster; the controllers and values decide which case) and prints per case which of the sent values are in the clip and in how many rounds.
+* `--raw` prints the structure that the tool found (the controller ids and the child elements of the first envelopes) so that I can adapt the tool if the real file differs.
+* [test: `plugin/tests/p2z_timing_test.py`, a synthetic set with two rounds of the five cases] the five cases are recognised, missing values are named, the initial point of an envelope is not counted.
+
+## D3. What the set file does and does not store (honest list)
+| Question | Answer | Tag |
+|---|---|---|
+| Layout: a clip holds one envelope per controller (`ClipEnvelope`, target id, `FloatEvent Time/Value` points); a track's `MidiControllers` maps `ControllerTargets.N` to the ids; N = 0 pitch bend, 1 channel pressure, N-2 = controller number | written **from memory of Live's file format** | [assumption]. The tool prints N next to the controller number, and the probe's known values (CC 1 = 11/1..16/51..55/61..65/71, CC 2 = 22, CC 3 = 33, CC 74 = 44) make a wrong mapping obvious. `--raw` shows the rest |
+| A first point at a huge negative time (the envelope's start value) | not an event; the tool does not count it | [assumption] |
+| Channel of a controller event | a clip envelope belongs to a controller, **not a channel**: 16 values of controller 1 from 16 channels would all land in the same envelope, with nothing saying which channel they had. The tool prints a channel only if the file has a `Channel` attribute on the point | [assumption]; the tool says "none stored" if there is none |
+| Events at the same time (case 3: five values at sample offsets 0 to 4 are about 0.03 ms apart, 0.00004 beat at 70 BPM) | Whether Live keeps them as separate points, merges them or keeps only the last when it records, **is not known**. The file shows what was kept. If five values are missing, that is **Live's recording** (or the file's), not necessarily what a device downstream would receive | unknown |
+| Identical values one after another | whether Live drops a point that repeats the value before it, **is not known**. The tool counts "equal to the one before" so it is visible. In the probe all values are different, so this does not hide anything | unknown |
+| What a **live** receiving device (a synth on the other track) gets | not in the file at all. The clip shows what Live records, not what Live sends on. The monitor device was one wrong witness already; the clip is another that may drop things | not provable from the set |
+
+## D4. D-P2X-5 (controller spreading, option C) rewritten with facts
+* **Option C** (`phase-p2w.md`): the plug-in would spread several events of the **same** controller over the following blocks so that Live does not merge them. It was built on the idea that "Live keeps one value per controller per block".
+* **Facts now:** (1) that idea came from the MIDI Monitor device and is **not proved**; (2) for **different controller numbers** in one block the idea is **wrong** for a recording [owner, clip]; (3) for the **same** controller, several values in one block, other channels or several blocks, **nothing is proven lost yet**: the answer is in the owner's set, read with `cc --probe`.
+* **Needed: NO, on present facts.** Nothing has been shown to be lost, so a feature that spreads events has no problem to solve, and it would cost 1 to 1.5 days plus a delay of events of one block per extra value [phase-p2w.md estimate].
+* **When it would become needed (then a decision with the numbers):** only if case 3 (51 to 55 in one block) or case 2 (16 channels in one block) shows missing values in the clip **and** the owner confirms the loss is audible/visible on a device (a recording is only one witness). If case 3 is complete and case 4 is complete, spreading is not needed at all. If only case 3 is incomplete, a much smaller change than option C is possible: keep only the last value of the same controller per block (what Live would do anyway) or spread only that case; to be proposed then.
+* The earlier decision "controller spreading is NOT built; the probe comes first" (D-P2X-5, P2y) stands and is now backed by this: the probe has been run, the first answer is "different controllers are recorded", the rest waits for the tool.

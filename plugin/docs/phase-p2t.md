@@ -3,7 +3,7 @@
 ## What the owner found with the P2s spike (commit 6d0fc78, Live 12.4.17, Windows 11)
 1. Live offers the Verdandi track as MIDI From on another MIDI track. The second dropdown offers only "Pre FX", "Post FX" and the plug-in itself; there is no channel chooser for a track source.
 2. Notes arrive and play an instrument on the receiving track. Pitch bend arrives and is audible.
-3. CC 1 did not show in a MIDI Monitor in front of the instrument.
+3. CC 1 did not show in a MIDI Monitor in front of the instrument. **[From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe: see `plugin/docs/phase-p2z.md` Part D.]**
 4. Channel numbers differ from the log: the log said note 60 channel 1, note 64 channel 2, CC 1 channel 1, bend channel 2; the monitor showed note 60 on channel 2, note 64 on channel 3, bend on channel 1.
 5. The track's yellow MIDI activity light did not light although sound arrived (probably cosmetic).
 

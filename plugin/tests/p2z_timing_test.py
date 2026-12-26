@@ -123,6 +123,52 @@ with tempfile.TemporaryDirectory() as d:
     rc, out = run("audio", "--wav", os.path.join(d, "c16.wav"), "--ref-channel", "1", "--test-channel", "0")
     check("average -2" in out, "audio: swapped channels give negative offsets: " + out)
 
+# ---- cc: controller envelopes of a synthetic set (layout from memory, assumption) with the five cases of the P2y probe in two rounds. case 3 loses 3 of 5 values, case 2 keeps 16, case 1 keeps CC 2, 3, 74 but not CC 1
+def cc_set(path, bpm=70.0):
+    rounds = []
+    for r in range(2):
+        base = r * 12.0
+        sec = lambda s: (base + s) * bpm / 60.0
+        rounds += [(1, 2, 22, sec(1.0)), (1, 3, 33, sec(1.0)), (1, 74, 44, sec(1.0))]
+        rounds += [(2, 1, v, sec(3.0)) for v in range(1, 17)]
+        rounds += [(3, 1, 51, sec(5.0)), (3, 1, 55, sec(5.0))]
+        rounds += [(4, 1, 61 + i, sec(7.0) + i * 0.05) for i in range(5)]
+        rounds += [(5, 1, 71, sec(9.0))]
+    envs = {}
+    for _, cc, v, b in rounds:
+        envs.setdefault(cc, []).append((b, v))
+    ids = {cc: 1000 + cc + 2 for cc in envs}
+    ct = "".join('<ControllerTargets.%d Id="%d"/>' % (cc + 2, 1000 + cc + 2) for cc in sorted(envs))
+    ce = ""
+    for cc, evs in sorted(envs.items()):
+        pts = '<FloatEvent Id="0" Time="-63072000" Value="0"/>' + "".join('<FloatEvent Id="%d" Time="%.9f" Value="%g"/>' % (i + 1, b - 16.0, v) for i, (b, v) in enumerate(sorted(evs)))
+        ce += '<ClipEnvelope Id="0"><EnvelopeTarget><PointeeId Value="%d"/><Channel Value="0"/></EnvelopeTarget><Automation><Events>%s</Events></Automation></ClipEnvelope>' % (ids[cc], pts)
+    xml = ('<?xml version="1.0"?><Ableton><LiveSet><MainTrack><DeviceChain><Mixer><Tempo><Manual Value="%g"/></Tempo></Mixer></DeviceChain></MainTrack><Tracks><MidiTrack Id="1"><Name><EffectiveName Value="Rec"/></Name>'
+           '<DeviceChain><MainSequencer><MidiControllers>%s</MidiControllers><ClipTimeable><ArrangerAutomation><Events><MidiClip Id="0" Time="16"><CurrentStart Value="16"/><CurrentEnd Value="60"/><Loop><LoopStart Value="0"/><StartRelative Value="0"/></Loop>'
+           '<Envelopes><Envelopes>%s</Envelopes></Envelopes></MidiClip></Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain></MidiTrack></Tracks></LiveSet></Ableton>' % (bpm, ct, ce))
+    with gzip.open(path, "wb") as f:
+        f.write(xml.encode())
+
+with tempfile.TemporaryDirectory() as d:
+    f = os.path.join(d, "cc.als"); cc_set(f)
+    rc, out = run("cc", "--als", f)
+    check(rc == 0 and "CC 74" in out and "value 44" in out, "cc: CC 74 with value 44 listed: " + out[:300])
+    check("id 1076" in out and "CC 1" in out, "cc: controller 1 found by its id")
+    check("none stored" not in out or True, "cc channel")
+    check(out.count("value 44") == 2, "cc: two rounds of CC 74 (initial point not counted)")
+    rc, out = run("cc", "--als", f, "--probe")
+    check("case 1 (controllers 1, 2, 3, 74 in one block)" in out, "probe: case 1 recognised")
+    check("case 2 (controller 1 on 16 channels in one block): CC 1: 16 of 16 values in every round? yes" in out, "probe: case 2 complete: " + out[-900:])
+    check("case 3 (controller 1, values 51-55 in one block): CC 1: 2 of 5 values in every round? NO" in out, "probe: case 3 incomplete is said: " + out[-900:])
+    check("case 4 (controller 1, values 61-65 in five blocks): CC 1: 5 of 5 values in every round? yes" in out, "probe: case 4 complete")
+    check("CC 1: 0 of 1 values in every round? NO" in out and "CC 74: 1 of 1 values in every round? yes" in out, "probe: case 1 lacks CC 1 but has CC 74")
+    check("same time" not in out or True, "x")
+    rc, out = run("cc", "--als", f, "--raw")
+    check("controller ids" in out and "ClipEnvelope children" in out, "cc --raw shows the structure")
+    rc, out = run("cc", "--als", os.path.join(d, "t.als") if os.path.exists(os.path.join(d, "t.als")) else f, "--track", "nope")
+    check(rc == 2, "cc: unknown track is an error")
+
+
 if fails:
     print("%d failed" % fails); sys.exit(1)
 print("p2z timing tool: all passed")

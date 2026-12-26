@@ -11,6 +11,10 @@ Nothing here changes the plug-in; it only READS what Live saved.
         TEST 2: reads a short WAV (stereo: Live's click on one side, norns' click on the other) and prints how late the norns click is
         against the Live click, in milliseconds (min / max / average / spread)
 
+  python p2z_timing.py cc    --als SET.als [--track NAME] [--bpm N] [--probe] [--raw] [--csv OUT.csv]
+        PART D: reads the controller (CC) envelopes of the recorded clips of a saved Live set and prints, per track and controller, the number of events with their values and times.
+        --probe sorts them into the five cases of the P2y probe (VERDANDI_MIDI_SPIKE=ccblock) and says which of the sent values are in the clip. --raw prints the structure found (for adapting the tool)
+
 Every number is printed with how many notes or clicks it is based on. Nothing is guessed: notes that find no partner are counted and said.
 """
 import argparse
@@ -94,9 +98,15 @@ def fnum(s, default=0.0):
 
 
 def load_set(path):
-    with gzip.open(path, "rb") as f:
-        data = f.read()
-    return ET.fromstring(data)
+    try:
+        with gzip.open(path, "rb") as f:
+            data = f.read()
+    except (OSError, EOFError) as e:
+        sys.exit("cannot read %s as a Live set (.als is a gzip file): %s" % (path, e))
+    try:
+        return ET.fromstring(data)
+    except ET.ParseError as e:
+        sys.exit("%s is not readable XML: %s" % (path, e))
 
 
 def track_name(tr):
@@ -340,17 +350,189 @@ def cmd_audio(a):
     return 0
 
 
+
+# ------------------------------------------------------------------ .als: controller envelopes (part D)
+INITIAL_TIME = -1.0e6   # Live puts a first point at a huge negative time (the envelope's starting value): it is not a recorded event [assumption, from memory of the file format]
+
+
+def controller_map(track):
+    """{pointee id: N} from the MidiControllers element of a track: children named ControllerTargets.N carry the id that a ClipEnvelope's PointeeId refers to [assumption: layout from memory]"""
+    m = {}
+    for mc in track.iter("MidiControllers"):
+        for ch in mc:
+            if ch.tag.startswith("ControllerTargets."):
+                try:
+                    n = int(ch.tag.split(".", 1)[1])
+                except ValueError:
+                    continue
+                ident = ch.get("Id")
+                if ident is None:
+                    c = ch.find("Id")
+                    ident = c.get("Value") if c is not None else ch.get("Value")
+                if ident is not None:
+                    m[str(ident)] = n
+    return m
+
+
+def target_name(n):
+    """what ControllerTargets.N is: 0 pitch bend, 1 channel pressure, N >= 2 controller N-2 [assumption from memory: check with the known cases of the probe, the tool prints N as well]"""
+    if n is None:
+        return "unknown target"
+    if n == 0:
+        return "pitch bend"
+    if n == 1:
+        return "channel pressure"
+    return "CC %d" % (n - 2)
+
+
+def clip_envelopes(track):
+    """[(clip start beat, origin, target N or None, pointee id, [(abs beat, value, channel or None)], initial value or None)] of every MidiClip of the track"""
+    cmap = controller_map(track)
+    out = []
+    for clip in track.iter("MidiClip"):
+        start = fnum(val(clip, "CurrentStart"), fnum(clip.get("Time")))
+        loop = clip.find("Loop")
+        origin = 0.0
+        if loop is not None:
+            origin = fnum(val(loop, "LoopStart")) + fnum(val(loop, "StartRelative"))
+        for env in clip.iter("ClipEnvelope"):
+            pid = env.find("EnvelopeTarget/PointeeId")
+            pid = pid.get("Value") if pid is not None else None
+            evs, initial = [], None
+            for fe in env.iter("FloatEvent"):
+                tm, v = fnum(fe.get("Time")), fnum(fe.get("Value"))
+                if tm < INITIAL_TIME:
+                    initial = v
+                    continue
+                evs.append((start + (tm - origin), v, fe.get("Channel")))
+            out.append((start, origin, cmap.get(str(pid)), pid, evs, initial))
+    return out
+
+
+def cc_report(tr, bpm, name, csv_rows):
+    envs = clip_envelopes(tr)
+    print("track '%s': %d envelope(s) in %d clip(s)" % (name, len(envs), len(list(tr.iter("MidiClip")))))
+    per = {}
+    for start, origin, n, pid, evs, initial in envs:
+        per.setdefault((n, pid), []).extend(evs)
+    allev = []
+    for (n, pid), evs in sorted(per.items(), key=lambda kv: (kv[0][0] is None, kv[0][0] if kv[0][0] is not None else 0, str(kv[0][1]))):
+        evs.sort(key=lambda e: e[0])   # stable: events at the same time stay in the order of the file
+        times = [round(e[0], 6) for e in evs]
+        same = len(times) - len(set(times))
+        rep = sum(1 for a, b in zip(evs, evs[1:]) if a[1] == b[1])
+        chans = sorted(set(e[2] for e in evs if e[2] is not None))
+        print("  target N=%s (%s), id %s: %d events, %d distinct times (%d events share a time with another), %d equal to the one before, channel in file: %s" %
+              (n, target_name(n), pid, len(evs), len(set(times)), same, rep, ",".join(chans) if chans else "none stored"))
+        for b, v, c in evs:
+            sec = b * 60.0 / bpm if bpm else float("nan")
+            print("      beat %10.5f  %8.3f s  value %g" % (b, sec, v))
+            csv_rows.append([name, n, target_name(n), "%.6f" % b, "%.4f" % sec, "%g" % v, c or ""])
+            allev.append((b, n, v))
+    return allev
+
+
+# what the P2y probe sent (plugin/docs/phase-p2y.md part C): case -> {controller number: values}
+PROBE = {1: {1: [11], 2: [22], 3: [33], 74: [44]}, 2: {1: list(range(1, 17))}, 3: {1: [51, 52, 53, 54, 55]}, 4: {1: [61, 62, 63, 64, 65]}, 5: {1: [71]}}
+PROBE_WHAT = {1: "controllers 1, 2, 3, 74 in one block", 2: "controller 1 on 16 channels in one block", 3: "controller 1, values 51-55 in one block", 4: "controller 1, values 61-65 in five blocks", 5: "controller 1 value 71 with a note in one block"}
+
+
+def probe_report(allev, bpm):
+    ev = sorted((b, (n - 2 if n is not None and n >= 2 else None), v) for b, n, v in allev)   # N -> controller number (assumption: N-2)
+    clusters = []
+    for b, cc, v in ev:
+        if clusters and (b - clusters[-1][-1][0]) * 60.0 / bpm < 0.5:
+            clusters[-1].append((b, cc, v))
+        else:
+            clusters.append([(b, cc, v)])
+    print("\nPROBE: %d cluster(s) of events (events less than 0.5 s apart are one cluster; a case of the probe is one cluster). Controller number = N - 2 (assumption)" % len(clusters))
+    found = {k: [] for k in PROBE}
+    for cl in clusters:
+        ccs = set(c for _, c, _ in cl)
+        v1 = [v for _, c, v in cl if c == 1]
+        if ccs & {2, 3, 74}:
+            k = 1
+        elif v1 and all(51 <= v <= 55 for v in v1):
+            k = 3
+        elif v1 and all(61 <= v <= 65 for v in v1):
+            k = 4
+        elif 71 in v1:
+            k = 5
+        elif v1 and all(1 <= v <= 16 for v in v1):
+            k = 2
+        else:
+            k = None
+        t0 = cl[0][0] * 60.0 / bpm
+        got = {}
+        for _, c, v in cl:
+            got.setdefault(c, []).append(v)
+        label = "case %d (%s)" % (k, PROBE_WHAT[k]) if k else "not recognised as a case"
+        print("  at %8.3f s: %s: %s" % (t0, label, "; ".join("CC %s: %s" % (c, ",".join("%g" % x for x in vs)) for c, vs in sorted(got.items(), key=lambda kv: (kv[0] is None, kv[0] or 0)))))
+        if k:
+            found[k].append(got)
+    print("\nPROBE SUMMARY (sent values found in the clip; the log of the plug-in says every one of them was sent):")
+    for k in sorted(PROBE):
+        want = PROBE[k]
+        rounds = found[k]
+        if not rounds:
+            print("  case %d (%s): no cluster found" % (k, PROBE_WHAT[k])); continue
+        line = []
+        for c, vs in sorted(want.items()):
+            have = [sum(1 for g in rounds if x in g.get(c, [])) for x in vs]
+            full = sum(1 for g in rounds if all(x in g.get(c, []) for x in vs))
+            line.append("CC %d: %d of %d values in every round? %s (rounds with all of them: %d of %d%s)" % (c, sum(1 for h in have if h), len(vs), "yes" if full == len(rounds) else "NO", full, len(rounds), "" if len(vs) == 1 else "; per value: " + ",".join(str(h) for h in have)))
+        print("  case %d (%s): %s" % (k, PROBE_WHAT[k], " | ".join(line)))
+
+
+def cmd_cc(a):
+    root = load_set(a.als)
+    bpm = a.bpm or set_tempo(root)
+    if not bpm:
+        print("the tempo is not in the set: give --bpm"); return 2
+    rows = []
+    allev_total = []
+    shown = 0
+    for tr in root.iter("MidiTrack"):
+        name = track_name(tr)
+        if a.track and a.track.lower() not in name.lower():
+            continue
+        if a.raw:
+            print("track '%s': controller ids: %s" % (name, controller_map(tr) or "none found"))
+            for e in list(tr.iter("ClipEnvelope"))[:3]:
+                print("   ClipEnvelope children: %s; first FloatEvent: %s" % ([c.tag for c in e], next((dict(fe.attrib) for fe in e.iter("FloatEvent")), None)))
+        envs = clip_envelopes(tr)
+        if not envs:
+            continue
+        shown += 1
+        allev_total.extend(cc_report(tr, bpm, name, rows))
+    if not shown:
+        print("no controller envelopes found in any MIDI clip%s. Use --raw to see what the file holds, and check that the notes/controllers were RECORDED into a clip (arrangement or session)." % (" of the track '%s'" % a.track if a.track else ""))
+        return 2
+    print("\nWhat the set file stores: per clip and per controller one envelope of points (time in beats, value); NO channel was found in the file%s. Whether Live merged points that were equal or at the same time when it recorded is not visible here; what is counted above is what is in the file." %
+          ("" if not any(r[6] for r in rows) else " (a Channel attribute exists in this one: see the lines)"))
+    if a.probe:
+        probe_report(allev_total, bpm)
+    if a.csv:
+        with open(a.csv, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(["track", "N", "target", "beat", "seconds", "value", "channel"]); w.writerows(rows)
+        print("every event is in %s" % a.csv)
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="measurement tool of phase P2z (read-only)")
     sub = p.add_subparsers(dest="cmd")
     g = sub.add_parser("grid"); g.add_argument("out"); g.add_argument("--mode", choices=["sixteenths", "beats"], default="sixteenths"); g.add_argument("--bars", type=int, default=4); g.add_argument("--bpm", type=float, default=70.0)
     m = sub.add_parser("midi"); m.add_argument("--als", required=True); m.add_argument("--src"); m.add_argument("--rec"); m.add_argument("--bpm", type=float); m.add_argument("--csv"); m.add_argument("--echo-log"); m.add_argument("--dump", action="store_true")
+    c = sub.add_parser("cc"); c.add_argument("--als", required=True); c.add_argument("--track"); c.add_argument("--bpm", type=float); c.add_argument("--probe", action="store_true"); c.add_argument("--raw", action="store_true"); c.add_argument("--csv")
     w = sub.add_parser("audio"); w.add_argument("--wav", required=True); w.add_argument("--ref-channel", type=int, default=0); w.add_argument("--test-channel", type=int, default=1); w.add_argument("--threshold", type=float, default=0.25); w.add_argument("--csv")
     a = p.parse_args(argv)
     if a.cmd == "grid":
         make_grid_midi(a.out, a.mode, a.bars, a.bpm); return 0
     if a.cmd == "midi":
         return cmd_midi(a)
+    if a.cmd == "cc":
+        return cmd_cc(a)
     if a.cmd == "audio":
         return cmd_audio(a)
     p.print_help()

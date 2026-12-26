@@ -72,7 +72,7 @@ If Live does not show the chooser or refuses to load the plug-in with the new bu
 | 3 | 5 s | controller 1, channel index 0, five values 51..55 in the SAME block (sample offsets 0..4) |
 | 4 | 7 s | controller 1, channel index 0, ONE value per block, five blocks in a row, 61..65 |
 | 5 | 9 s | controller 1 value 71 AND note 60 on in the SAME block; note off in the next block |
-What it answers (for the owner to read in Live's MIDI Monitor, frozen at each case): does Live keep different controllers in one block (case 1)? different channels (case 2)? the five values (case 3)? one per block (case 4)? a controller together with a note (case 5)? From that the decision on option C (spreading) can be made on facts. The test host's block size is 512; Live's own block size may differ (the log says which block each send was in).
+What it answers (for the owner to read in Live's MIDI Monitor, frozen at each case): does Live keep different controllers in one block (case 1)? different channels (case 2)? the five values (case 3)? one per block (case 4)? a controller together with a note (case 5)? From that the decision on option C (spreading) can be made on facts. The test host's block size is 512; Live's own block size may differ (the log says which block each send was in). **[From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe: see `plugin/docs/phase-p2z.md` Part D.]**
 
 ## Not done (by decision)
 S3 (audio from the Sidechain into norns), the automatic input, the sidechain line on the info page being anything but "not connected", and option C.

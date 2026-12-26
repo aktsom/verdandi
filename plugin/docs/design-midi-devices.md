@@ -116,7 +116,7 @@ Effort: about three days (declaration and ring one day, the norns send path and 
 
 What the owner found with the P2s spike (Live 12.4.17, Windows 11):
 - Live offers the Verdandi track as a MIDI From source for another MIDI track. The second dropdown has only Pre FX, Post FX and the plug-in itself: **no channel chooser for a track source**, so "one output bus with 16 channels, one track per channel" does not work in Live as it stands.
-- Notes arrive and play an instrument. Pitch bend arrives. CC 1 did not arrive. The channel numbers in Live's monitor differ from the ones sent (notes one higher, bend one lower than sent), see `phase-p2t.md` for the analysis: our events follow the SDK, the difference is in what Live makes of them, and the cause is not proved.
+- Notes arrive and play an instrument. Pitch bend arrives. CC 1 did not arrive. The channel numbers in Live's monitor differ from the ones sent (notes one higher, bend one lower than sent), see `phase-p2t.md` for the analysis: our events follow the SDK, the difference is in what Live makes of them, and the cause is not proved. **[From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe: see `plugin/docs/phase-p2z.md` Part D.]**
 - The track's yellow MIDI activity light did not light (cosmetic).
 
 Preferred direction for B2 (the owner's choice): **several virtual devices, "Verdandi host 1" .. "Verdandi host N", each tied to its own plug-in MIDI output.** A norns script picks the device in the usual SYSTEM > DEVICES > MIDI slots; each device feeds its own event output bus, and the owner makes one MIDI track per output (MIDI From = the Verdandi track, second dropdown = that output), if the second spike shows that Live lists several outputs one by one.
@@ -145,11 +145,11 @@ The owner decided: real loopMIDI ports (`design-midi-ports.md`) are parked; each
 
 ## P2w findings on the MIDI output (see `phase-p2w.md`)
 - Channel drift seen in Live 12.4.17 is not made by the plug-in's code (checked in code and by test); the evidence run is the debug log `VERDANDI_MIDI_LOG=1` next to Live's monitor and the mapping probe zip.
-- Legacy CC out events: only the last of several events of one controller in one block arrived in the spike; hypothesis, tested by the sweep. Until the sweep is read, controllers from scripts may be merged or lost by Live; notes and pitch bend arrive.
+- Legacy CC out events: only the last of several events of one controller in one block arrived in the spike; hypothesis, tested by the sweep. Until the sweep is read, controllers from scripts may be merged or lost by Live; notes and pitch bend arrive. **[From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe: see `plugin/docs/phase-p2z.md` Part D.]**
 - No yellow indicator on the Verdandi track: cause unknown; probe `map+live`; declaration unchanged.
 
 ## P2x: the owner's results of the P2w build, recorded (see `phase-p2w.md`, section "Results of the owner's tests")
 - Channels are not kept by Live (notes appear on other channels and the number changes from note to note; the rule is unknown; all non-note messages were shown on channel 1). The plug-in writes the right channel index (event log). One instance = one MIDI stream. **The idea of separating sources by channel through Live is not usable.** Separate sources need separate instances or real MIDI ports (`design-midi-ports.md`, parked).
-- Controllers: only the last of several events of one controller in one block arrived; one per block all arrived (assumption: one value per controller per block). Unknown: different controller numbers in one block. Option C (spreading) is proposed, not built.
+- Controllers: only the last of several events of one controller in one block arrived; one per block all arrived (assumption: one value per controller per block). Unknown: different controller numbers in one block. Option C (spreading) is proposed, not built. **[From the MIDI Monitor device, unverified; contradicted for different controller numbers by the clip of the P2y probe: see `plugin/docs/phase-p2z.md` Part D.]**
 - No yellow indicator: probably a Live limitation (the light belongs to MIDI ports). The declaration is unchanged (D-P2W-3).
 - Web sources (forum posts, not opened here) say the same: Live merges a plug-in's MIDI output to one channel and CC from VST3 is unreliable.
