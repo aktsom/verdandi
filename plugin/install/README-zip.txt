@@ -62,7 +62,7 @@ WHAT CHANGED IN THE MENUS AND THE WINDOW (P2y; plug-in only, the standalone is u
   - HOME shows SELECT and SYSTEM. SLEEP is gone (it is for a device; the plug-in ends with the Live project). RESTART is still under SYSTEM.
   - SYSTEM > AUDIO is an information page (rate, block, hand-over chunk and delay, sidechain). It changes nothing.
   - The MIC/SYS/OFF button is gone from the plug-in window. The input is automatic: audio goes into norns' audio input when a track is chosen in Live's Sidechain chooser, and silence when it says "No Input". 
-  - Live now shows a "Sidechain" chooser on the device (it says "No Input" by default). The track chosen there is norns' audio input (left to left, right to right; a mono track on both sides). Turn the monitor up on the MIX page to hear it in Verdandi (norns' monitor starts at 0 dB, so you will hear the track twice). Output, MIDI in and MIDI out are as before.
+  - Live now shows a "Sidechain" chooser on the device (it says "No Input" by default). The track chosen there is norns' audio input (left to left, right to right; a mono track on both sides). Turn the monitor up on the MIX page (or PARAMS > LEVELS > monitor) to hear it in Verdandi: in the plug-in the monitor starts at minus infinity, so you do not hear the track twice; a level you set is kept with the project. Output, MIDI in and MIDI out are as before.
 
 VIRTUAL GRID AND ARC OF EACH INSTANCE
   In an instance's norns window the GRID and ARC buttons open that instance's own virtual grid (64, 128 or 256 keys, rotation, brightness as in the standalone) and arc. Their windows are titled with the instance

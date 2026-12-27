@@ -14,6 +14,10 @@ state.mix = {}
 state.mix.output = 0
 state.mix.input = 0
 state.mix.monitor = 0
+-- the plug-in's norns (S3, D-S3-1): the monitor starts at -inf. A track in Live's Sidechain chooser is norns' audio input and plays in Live too: at norns' own default (0 dB) it would be heard twice.
+-- This is only the first value: a level the owner sets is saved with the instance (system.state, below, and the project's snapshot) and read back by state.resume, which overwrites it. A hardware norns,
+-- macOS, Linux and the standalone do not have VERDANDI_COMPANION_ACTIVE and keep 0.
+if os.getenv("VERDANDI_COMPANION_ACTIVE") then state.mix.monitor = -math.huge end
 state.mix.engine = 0
 state.mix.cut = 0
 state.mix.tape = 0

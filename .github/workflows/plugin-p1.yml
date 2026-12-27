@@ -84,6 +84,8 @@ jobs:
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src plugin/tests/comp_real_test.cc matron/src/platform/windows/companion/comp_real.cc -x c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/comp_real_test"
           "$RUNNER_TEMP/comp_real_test"
           lua5.3 plugin/tests/companion_devices_test.lua
+          # S3 (D-S3-1): the monitor starts at -inf in the plug-in only; a saved level wins; the snapshot writes system.state when a level changes
+          lua5.3 plugin/tests/monitor_state_test.lua
           # P2k: restart-only snapshot entries (the look and the MIDI MAP settings) are kept by the plug-in while it runs and never written into the project
           g++ -std=c++17 -O1 -Wall -Wextra plugin/tests/snap_text_test.cc -o "$RUNNER_TEMP/snap_text_test"
           "$RUNNER_TEMP/snap_text_test"

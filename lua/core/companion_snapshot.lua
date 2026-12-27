@@ -398,8 +398,22 @@ end
 
 M.ticks = 0
 --- the tick (1 s): the saved params wait for the script; the snapshot is made every third tick
+-- S3: the levels of the MIX page (and PARAMS > LEVELS) live in norns.state.mix and reach system.state only when norns saves its state (a script load, a restart). The project keeps system.state, so a
+-- level the owner sets is written there as soon as it changes (checked on every tick, three in a second or so), and the next snapshot carries it.
+local function mix_key()
+  local m = norns and norns.state and norns.state.mix
+  if not m then return nil end
+  return table.concat({tostring(m.output), tostring(m.input), tostring(m.monitor), tostring(m.engine), tostring(m.cut), tostring(m.tape)}, ",")
+end
+function M.mix_check()
+  local k = mix_key()
+  if k and M.mix_seen and k ~= M.mix_seen and not M.pending and norns.state.save_state then pcall(norns.state.save_state) end
+  if k then M.mix_seen = k end
+end
+
 function M.tick()
   M.ticks = M.ticks + 1
+  pcall(M.mix_check)
   if M.warning or M.banner then pcall(M.banner_step) end
   if M.pending then pcall(M.step) end
   if M.ticks == 5 then pcall(M.after_start) end
