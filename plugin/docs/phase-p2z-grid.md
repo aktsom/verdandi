@@ -39,3 +39,7 @@ Every new call is on one line behind `if _norns.companion_dev_slots then`. That 
 ## Owner test (the real 256 with the mod)
 1. Start Live with one Verdandi instance and the 256 plugged in (SHARE off). Turn the kollektiv mod on, off, on, off, on.
 2. Open the plug-in's log (`norns.log` / `companion-test.log`). Before the fix: lines `devices: m0000163 is released (no slot of instance N names it any more)` and `... is opened for instance N`, and ids climbing. After the fix: no `released` and no `is opened` line after the first one, and the grid id stays the same. Send the `devices:` lines.
+
+## Result of the owner test (build 5254a38, normal zip) [owner]
+One plug-in instance, monome 256 `M0000163`, SHARE off, kollektiv toggled on/off/on/off/on about 5 s apart: the grid stayed open the whole time. The `real devices:` lines in `companion-test.log` at 01:57:05, 01:57:11, 01:57:16, 01:57:23 and 01:57:30 all show `Real grid: monome 256 M0000163 on COM4`, never `none`. Before the fix (19:22:12 to 19:22:15 the day before) the same lines flipped between `none` and the 256 every 0.3 to 0.7 s. No blinking or dropouts on the real grid. **Passed.**
+Not checked: the `released` / `is opened` lines in `norns.log` (they do not show in `companion-test.log` under the pattern `devices:`; only the `real devices:` lines do). The `real devices:` lines are enough to show the grid was never closed.

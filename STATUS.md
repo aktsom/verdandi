@@ -1,7 +1,7 @@
 ## P2z grid fix (plug-in only, Lua only): a real grid stays open while a mod uses it (docs: `plugin/docs/phase-p2z-grid.md`)
 - Cause (code, confirmed by the owner's mod log): the plug-in opens a real grid only while a slot names it; a mod that renames the slots makes no slot name the serial, and the manager closes the grid and opens it again 0.5 s later, in a loop. The standalone has no such rule.
 - Fix: `companion_devices.lua` holds every opened device open until C removes it or the owner releases it on SYSTEM > DEVICES (no timeout); new calls in `grid.lua`, `arc.lua`, `devices.lua` are guarded by `if _norns.companion_dev_slots then` (registered only in the companion). C side unchanged. Tests: `companion_devices_test.lua`, `comp_real_test.cc` case 12.
-- Not tested: the real 256 with the mod in Live (owner test in the phase note).
+- Owner test of build 5254a38 (real 256, kollektiv toggled 5 times): PASSED, the grid stayed open, no `none` in the `real devices:` lines (details in the phase note). Nothing to build.
 
 ## P2z: options A + B built (plug-in only) - the first clock tick of every Play is counted; AUDIO page reflowed; `notes` tool command
 - `clock_midi.cc`: switch `clock_midi_set_count_first_tick` (off by default, set only by the plug-in's companion in `clock.cc`). Off = the old code, **byte for byte the same output on 200000 random messages** (one-off differential run) and a CI test case. On: first tick counted, tempo right from tick 2, no dip after a quick stop and play, a jump is no tempo. Tests: `p2z_clock_count_test.cc` (7 cases), `p2z_clock_phase_sim` with `P2Z_COUNT=1`, both in CI.
