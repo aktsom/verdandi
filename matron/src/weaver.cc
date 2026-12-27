@@ -230,6 +230,7 @@ static int _host_midi_ports(lua_State *l);
 static int _host_midi_allow(lua_State *l);
 static int _host_midi_flush(lua_State *l);
 static int _companion_audio_host(lua_State *l);
+static int _companion_handover(lua_State *l);
 static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
@@ -822,6 +823,7 @@ void w_init(void) {
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
     lua_register_norns("host_midi_ports", &_host_midi_ports);   // P2k: the MIDI input ports of the system (the plug-in's companion opens only the ones a mapping names)
     lua_register_norns("host_midi_allow", &_host_midi_allow);
+    lua_register_norns("companion_handover", &_companion_handover); // S3: chunk, delay text and the Sidechain state for the AUDIO page
     lua_register_norns("companion_audio_host", &_companion_audio_host); // P2y: the host's block size (frames), for the read-only AUDIO page; only in the companion
     lua_register_norns("host_midi_flush", &_host_midi_flush);   // P2v: lets go of the notes that hang on the device "Verdandi host" (a script stopped); only in the companion
     lua_register_norns("companion_snapshot_put", &_companion_snapshot_put); // P2c: the snapshot of the settings, for the plug-in to keep in the project
@@ -2042,6 +2044,19 @@ int _host_midi_allow(lua_State *l) {
 int _companion_audio_host(lua_State *l) {
     lua_pushinteger(l, (lua_Integer)vcomp_host_block_frames());
     return 1;
+}
+
+/***
+ * S3: the hand-over from norns to the host: the pump's chunk in frames, the delay range as text ("5-11 ms", the same words as the plug-in's window), and true while a track feeds the Sidechain
+ * @function companion_handover */
+int _companion_handover(lua_State *l) {
+    char range[48] = "";
+    int live = 0;
+    unsigned chunk = vcomp_handover(range, sizeof range, &live);
+    lua_pushinteger(l, (lua_Integer)chunk);
+    lua_pushstring(l, range);
+    lua_pushboolean(l, live);
+    return 3;
 }
 
 int _host_midi_flush(lua_State *l) {

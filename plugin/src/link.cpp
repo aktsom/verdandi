@@ -307,6 +307,7 @@ void CompanionLink::publishStats() {
     info_->linkCompMidi.store(cipc_load(&s->comp_midi_in), std::memory_order_relaxed);
     info_->linkMidiLost.store(cipc_load(&s->comp_midi_dropped), std::memory_order_relaxed);
     info_->engineFrames.store((uint32_t)cipc_load(&s->comp_engine_frames), std::memory_order_relaxed);
+    info_->sidechainLive.store((uint32_t)cipc_load(&s->comp_in_live), std::memory_order_relaxed);
     info_->compTempo.store(s->obs_tempo, std::memory_order_relaxed);
     info_->compPpq.store(s->obs_ppq, std::memory_order_relaxed);
     info_->compFlags.store(cipc_load(&s->obs_flags), std::memory_order_relaxed);

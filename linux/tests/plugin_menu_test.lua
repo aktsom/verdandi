@@ -27,6 +27,9 @@ check(#home.list == 3 and home.list[3] == "SLEEP", "standalone: HOME has SELECT,
 _norns.companion_dev_slots = function() end
 _norns.audio_info = function() return {rate = 48000, frames = 512, engine_ms = 21.3} end
 _norns.companion_audio_host = function() return 480 end
+local live = false
+-- S3: the one C function the page and the window share (cipc_handover_range_text; its words are tested in plugin/tests/handover_test.c): chunk, range, Sidechain in use
+_norns.companion_handover = function() return 256, "5-11 ms", live end
 home = dofile("lua/core/menu/home.lua")
 check(#home.list == 2 and home.list[1] == "SELECT" and home.list[2] == "SYSTEM", "plug-in: HOME has SELECT and SYSTEM only")
 home.pos = 1
@@ -48,15 +51,21 @@ audio.key(3, 1); audio.key(3, 0); audio.key(1, 1)
 audio.redraw()
 check(shown("AUDIO (read only)"), "AUDIO page says it is read only")
 check(shown("48000 Hz"), "AUDIO page shows the rate")
-check(shown("480 (host)") and shown("512 frames"), "AUDIO page shows the host's block and the engine's")
-check(shown("sidechain: not wired"), "AUDIO page says plainly that audio into norns (the sidechain) is not wired")
+check(shown("480 (host)") and shown("256 frames") and shown("CHUNK"), "AUDIO page shows the host's block and the hand-over chunk (256 frames)")
+check(shown("5-11 ms") and not shown("ENGINE") and not shown("128 frames"), "AUDIO page shows the delay range from the shared function and no longer the engine's inner block")
+check(shown("sidechain: silent"), "AUDIO page says the sidechain is silent while no track feeds it")
+live = true
+audio.redraw()
+check(shown("sidechain: in use"), "AUDIO page says the sidechain is in use while a track feeds it")
+live = false
 check(#tooWide == 0, "every line of the AUDIO page fits the 128 px screen (6 px a character): " .. table.concat(tooWide, "; "))
 -- the real engine: 256 frames at 48 kHz = 5.3 ms one block, 10.7 ms two blocks, the window's "engine delay 512 frames"
-_norns.audio_info = function() return {rate = 48000, frames = 256, engine_ms = 5.333} end
+_norns.audio_info = function() return {rate = 48000, frames = 128, engine_ms = 2.667} end
 audio.redraw()
-check(shown("5-11 ms"), "AUDIO page shows the engine delay as 5-11 ms (one to two engine blocks of 256 frames), like the window's 512 frames at most")
+check(shown("5-11 ms") and shown("256 frames"), "the page does not follow the engine's inner block (128): chunk 256 and 5-11 ms, like the window's 512 frames at most")
 check(#tooWide == 0, "every line fits with the real numbers: " .. table.concat(tooWide, "; "))
 _norns.audio_info = function() return {rate = 44100, frames = 1024, engine_ms = 23.2, } end
+_norns.companion_handover = function() return 1024, "23-46 ms", true end
 audio.redraw()
 check(#tooWide == 0, "every line fits at the widest numbers: " .. table.concat(tooWide, "; "))
 check(audio.forget_exclusive() == false, "forget_exclusive does nothing here")

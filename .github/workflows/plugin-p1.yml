@@ -41,6 +41,12 @@ jobs:
           # P2i: the timing of the host's controller messages (norns' time-based encoder acceleration): the delay each one gets from the host's block timeline, steady and bursty hosts, a stall, the off switch
           gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pace_test.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pace_test"
           "$RUNNER_TEMP/pace_test"
+          # S3 (display only): the AUDIO page and the plug-in window say the hand-over from one function
+          gcc -std=gnu11 -O1 -Wall -Iplugin/ipc plugin/tests/handover_test.c -o "$RUNNER_TEMP/handover_test"
+          "$RUNNER_TEMP/handover_test"
+          # S3: the companion's real audio start (audio_win.c with VERDANDI_COMPANION, audio_device.c, the pump): the input is on by itself, silent while nothing is chosen, the meter moves with the Sidechain
+          gcc -std=gnu11 -O1 -Wall -DVERDANDI_COMPANION -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio -Imatron/src/platform/windows/jack_null/include -Imatron/src/platform/windows -Imatron/src plugin/tests/pump_input_chain_test.c matron/src/platform/windows/audio/audio_win.c matron/src/platform/windows/audio/audio_device.c matron/src/platform/windows/audio/audio_bridge_host.c matron/src/platform/windows/audio/exit_win.c matron/src/platform/windows/jack_null/jack_null.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_input_chain_test"
+          "$RUNNER_TEMP/pump_input_chain_test"
           # P2a (and round 3's clock generator): the per-instance device table and the MIDI clock generator, plain C
           gcc -std=gnu11 -O1 -Wall -Wextra plugin/tests/devices_test.c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/devices_test"
           "$RUNNER_TEMP/devices_test"

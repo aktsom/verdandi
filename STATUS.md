@@ -1,3 +1,8 @@
+## S3: audio from the Sidechain into norns' input (plug-in only) + AUDIO page and window from one function (docs: `plugin/docs/phase-s3.md`)
+- Built: the Sidechain chooser's track becomes norns' audio input (automatic, no button; silence when nothing is chosen). Protocol version 10 (an input FIFO and a per-block flag); the pump hands the input to the engine one chunk late; `audio_win.c` switches the input on under `VERDANDI_COMPANION`. Declared latency and output path unchanged. The monitor default (0 dB) means the source is heard twice unless the owner turns it down: reported, not changed (D-S3-1).
+- Display: the AUDIO page says `CHUNK 256 frames`, `DELAY 5-11 ms` (the window says the same from the same function).
+- Tests: pump_test (mapping, mono, silence, switching), pump_input_chain_test (real audio start, meter), test_host with the stand-in companion, handover_test, plugin_menu_test. Not tested: Live's real chooser (owner test in the phase note).
+
 ## P2z grid fix (plug-in only, Lua only): a real grid stays open while a mod uses it (docs: `plugin/docs/phase-p2z-grid.md`)
 - Cause (code, confirmed by the owner's mod log): the plug-in opens a real grid only while a slot names it; a mod that renames the slots makes no slot name the serial, and the manager closes the grid and opens it again 0.5 s later, in a loop. The standalone has no such rule.
 - Fix: `companion_devices.lua` holds every opened device open until C removes it or the owner releases it on SYSTEM > DEVICES (no timeout); new calls in `grid.lua`, `arc.lua`, `devices.lua` are guarded by `if _norns.companion_dev_slots then` (registered only in the companion). C side unchanged. Tests: `companion_devices_test.lua`, `comp_real_test.cc` case 12.

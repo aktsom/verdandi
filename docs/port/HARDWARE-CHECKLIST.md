@@ -1136,3 +1136,7 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## P2b (plug-in): real grids and arcs per instance (owner, by hand, Windows, Ableton Live)
 - The list of hands-on checks is `plugin/docs/phase-p2b.md` ("Hands-on checks for the owner"): choose a real grid for an instance in SYSTEM > DEVICES, two instances and two grids, a held grid, unplug and replug, the standalone running, the project closed and opened again, rotation and size, an arc. The CI proves the logic with fake devices and the claim object on a real Windows; it cannot prove a real COM port, a real grid or Ableton.
+
+## S3 (plug-in): Sidechain into norns' input (owner, Live)
+- Choose a track in the Sidechain chooser of the Verdandi device: norns' MIX input meter moves; a looper or delay script hears it. "No Input": silent. Another track while playing: no crash, no noise. The monitor level is 0 dB by default (the source is heard twice): see D-S3-1.
+

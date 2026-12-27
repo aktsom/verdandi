@@ -24,8 +24,21 @@ static int fails;
 static unsigned long long counter; /* the "engine": a ramp, counted in frames */
 static unsigned cb_calls, cb_sizes_bad;
 static unsigned period_seen;
+/* S3: what the engine was given as its input, chunk after chunk (NULL = no input, counted as silence) */
+static int in_rec_on;
+static unsigned in_ptr_calls; /* calls that were given an input pointer, whenever */
+static float seen_L[40000], seen_R[40000];
+static unsigned seen_n, null_chunks, data_chunks;
 static void engine_cb(const float *in, float *out, unsigned frames, void *user) {
-    (void)in; (void)user;
+    (void)user;
+    if (in) in_ptr_calls++;
+    if (in_rec_on) {
+        if (in) data_chunks++; else null_chunks++;
+        for (unsigned i = 0; i < frames && seen_n < 40000; i++, seen_n++) {
+            seen_L[seen_n] = in ? in[2 * i] : 0.f;
+            seen_R[seen_n] = in ? in[2 * i + 1] : 0.f;
+        }
+    }
     cb_calls++;
     if (period_seen && frames != period_seen) cb_sizes_bad++;
     period_seen = frames;
@@ -127,6 +140,7 @@ int main(void) {
     }
 done:
     CHECK(got == sent, "all %llu frames came back in order (%llu)", sent, got);
+    CHECK(in_ptr_calls == 0, "S3: 90 blocks without Sidechain input: the engine was never given an input pointer (identical to before this phase): %u", in_ptr_calls);
     CHECK(cb_sizes_bad == 0 && period_seen == 256, "crone always runs in engine blocks of 256 (last %u, off %u)", period_seen, cb_sizes_bad);
     CHECK(midi_n == 2 && midi_b[0][0] == 0x92 && midi_b[0][1] == 61 && midi_b[0][2] == 100 && midi_len[0] == 3, "note on reaches the MIDI callback (%d events)", midi_n);
     CHECK(midi_b[1][0] == 0xC1 && midi_b[1][1] == 7 && midi_len[1] == 2, "program change has two bytes");
@@ -208,6 +222,83 @@ done:
         CHECK(total == 3000 && cipc_load(&host.sh->comp_out_dropped) == 0, "burst: 3000 notes in the ring, none dropped (%u)", total);
         vcomp_host_midi_flush();
         while (cipc_plugin_pop_out(&host, o, 64)) {}
+    }
+
+
+    /* S3: audio from the Sidechain into norns' input. The plug-in's side of the protocol (cipc_plugin_push_block_in) puts the block's input in the FIFO and flags the block; the pump queues it, behind one chunk
+     * of silence (the engine runs one chunk ahead), and hands the oldest chunk to the engine's callback as its input. Checks: left stays left and right stays right, the order of the blocks and the sizes do not
+     * matter, a block without input is silence (and the engine is given NO input pointer at all, as before this phase), switching while running leaves no stale audio, a block that could not be queued leaves nothing. */
+    {
+        static float ramp_l[4096], ramp_r[4096], exp_L[40000], exp_R[40000];
+        unsigned exp_n = 0, rb = 90; /* blocks done so far: 90 */
+        const unsigned chunk = 256;
+        /* the engine's chunks are numbered from the start of the pump; its input is the host's input shifted by one chunk: seen[j] is the input at (cb_calls * 256 - 256 - frames given before) + j of this test (negative: older silence) */
+        const long long shift = (long long)cb_calls * chunk - chunk - (long long)sent;
+        seen_n = 0; null_chunks = data_chunks = 0; in_rec_on = 1;
+        if (shift < 0) for (long long i = 0; i < -shift; i++) { exp_L[exp_n] = exp_R[exp_n] = 0.f; exp_n++; } /* silence in front */
+        unsigned skip = shift > 0 ? (unsigned)shift : 0; /* the first `shift` frames given in this test are the engine's before-test frames: not recorded */
+        (void)skip;
+        unsigned long long ctr = 1;
+        static const unsigned isz[] = {128, 480, 64, 1000, 256, 37, 512, 2048, 100, 300, 64, 64};
+        /* plan: 0..3 inactive (no input), 4..9 active, 10..13 inactive (removed while playing), 14..15 active again */
+        for (int r = 0; r < 16; r++) {
+            const unsigned n = isz[r % 12];
+            const int active = (r >= 4 && r <= 9) || r >= 14;
+            cipc_desc d;
+            memset(&d, 0, sizeof d);
+            d.frames = n; d.flags = CIPC_F_PLAYING | CIPC_F_POS; d.ppq = 4.0 * (90 + r); d.tempo = 120; d.block_no = 90 + r; d.host_time_us = cipc_now_us();
+            for (unsigned i = 0; i < n; i++, ctr++) { ramp_l[i] = (float)ctr; ramp_r[i] = -(float)ctr * 0.5f; }
+            cipc_add(&host.sh->plug_heartbeat, 1);
+            const float *pl = ramp_l, *pr = ramp_r;
+            if (r == 6) pr = NULL;       /* the right channel is silent: silence on the right, the left stays */
+            if (r == 8) pr = ramp_l;     /* a mono bus: the plug-in hands the one channel for both sides */
+            CHECK(cipc_plugin_push_block_in(&host, &d, NULL, 0, active ? pl : NULL, active ? pr : NULL, active ? n : 0) == 0, "S3: push block %d", r);
+            for (unsigned i = 0; i < n; i++) {
+                exp_L[exp_n] = active ? ramp_l[i] : 0.f;
+                exp_R[exp_n] = active ? (r == 6 ? 0.f : (r == 8 ? ramp_l[i] : ramp_r[i])) : 0.f;
+                exp_n++;
+            }
+            rb++;
+            for (int w = 0; w < 2000 && cipc_load(&host.sh->comp_blocks) < rb; w++) usleep(500);
+            CHECK(cipc_load(&host.sh->comp_blocks) >= rb, "S3: the pump handled block %d", r);
+            CHECK(cipc_load(&host.sh->comp_in_live) == (active ? 1u : 0u), "S3: the Sidechain state of block %d is %s", r, active ? "live" : "silent");
+            static float tl[8192], tr[8192];
+            cipc_plugin_pop_audio(&host, tl, tr, n);
+        }
+        in_rec_on = 0;
+        /* the engine has taken whole chunks: compare what it saw with what was given (shifted by the chunk of silence) */
+        unsigned bad = 0, firstbad = 0;
+        for (unsigned j = 0; j < seen_n; j++) {
+            const long long pos = shift + (long long)j; /* position in the input of this test */
+            const long long e = shift < 0 ? pos + (-shift) : pos; /* index into exp_L (it starts with the silence in front when shift < 0) */
+            float wl = 0.f, wr = 0.f;
+            if (e >= 0 && (unsigned long long)e < exp_n) { wl = exp_L[e]; wr = exp_R[e]; }
+            else if (e >= (long long)exp_n) break; /* the engine ran ahead of what was given: not compared */
+            if (seen_L[j] != wl || seen_R[j] != wr) { if (!bad) firstbad = j; bad++; }
+        }
+        CHECK(seen_n >= chunk * 4 && bad == 0, "S3: the engine's input is the Sidechain's, left on left, right on right, in order (%u frames seen, %u wrong, first at %u: %g/%g want %g/%g)", seen_n, bad, firstbad,
+              firstbad < seen_n ? seen_L[firstbad] : 0.f, firstbad < seen_n ? seen_R[firstbad] : 0.f, 0.f, 0.f);
+        CHECK(data_chunks > 0 && null_chunks > 0, "S3: chunks with input (%u) and chunks without (%u): where nothing is chosen the engine is given no input pointer at all", data_chunks, null_chunks);
+        CHECK(cipc_load(&host.sh->comp_in_short) == 0, "S3: no block's input was short (%llu)", (unsigned long long)cipc_load(&host.sh->comp_in_short));
+        CHECK(cipc_load(&host.sh->comp_in_blocks) == 8 && cipc_load(&host.sh->plug_in_blocks) == 8, "S3: eight blocks carried input (%llu / %llu)", (unsigned long long)cipc_load(&host.sh->plug_in_blocks), (unsigned long long)cipc_load(&host.sh->comp_in_blocks));
+        /* the last blocks are after the last data chunk: the input of the removed track did not stay (stale audio): the stretch of inactive blocks 10..13 is zero in what the engine saw */
+        /* a block that cannot be queued: the descriptor ring is full is hard to make here; the roll-back is checked directly: */
+        cipc_shared *s = host.sh;
+        uint64_t w0 = cipc_load(&s->in_w);
+        cipc_desc dd; memset(&dd, 0, sizeof dd); dd.frames = 64;
+        for (unsigned i = 0; i < 64; i++) ramp_l[i] = 1.f;
+        cipc_store(&s->desc_w, cipc_load(&s->desc_r) + CIPC_DESC); /* pretend the ring is full */
+        CHECK(cipc_plugin_push_block_in(&host, &dd, NULL, 0, ramp_l, ramp_l, 64) == -1 && cipc_load(&s->in_w) == w0, "S3: a block that is dropped takes its input back (in_w unchanged)");
+        cipc_store(&s->desc_w, cipc_load(&s->desc_r)); /* ring empty again */
+        /* an input that does not fit (the companion is behind) is dropped and counted, the block goes on without it */
+        cipc_store(&s->in_w, cipc_load(&s->in_r) + CIPC_FIFO - 10);
+        uint64_t w1 = cipc_load(&s->in_w);
+        cipc_add(&host.sh->plug_heartbeat, 1);
+        CHECK(cipc_plugin_push_block_in(&host, &dd, NULL, 0, ramp_l, ramp_l, 64) == 0 && cipc_load(&s->plug_in_dropped) == 1 && cipc_load(&s->in_w) == w1, "S3: input that does not fit is dropped and counted, the block still goes");
+        for (int w = 0; w < 2000 && cipc_load(&host.sh->comp_blocks) < rb + 1; w++) usleep(500);
+        cipc_plugin_input_reset(&host);
+        CHECK(cipc_load(&s->in_r) == cipc_load(&s->in_w), "S3: input_reset forgets what is queued");
+        { static float tl[8192], tr[8192]; cipc_plugin_pop_audio(&host, tl, tr, 64); }
     }
 
     /* stop: the pump ends, calls the exit function, says stopped */

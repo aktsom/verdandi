@@ -8,6 +8,7 @@
 // end with exit code 42 after a moment, as SYSTEM > RESTART does: the file counts the runs),
 // P2v (MIDI out): STUB_MIDI_OUT="<ms>:<status hex>:<d1>:<d2>[:<dt us>];..." queues the messages in the plug-in's MIDI out ring <ms> after the first host block (the message is stamped now + dt),
 // STUB_MIDI_OUT_BURST=<n> queues n note messages at once at the first block and writes "sent=<accepted> dropped=<refused>" into the file STUB_MIDI_OUT_REPORT,
+// S3 (Sidechain): STUB_IN_REPORT=<file> takes the Sidechain input of the blocks that carry it (CIPC_F_INPUT) and writes "inblocks=<n> noin=<n> frames=<n> sumL=<x> sumR=<x> short=<n>" after every block,
 // STUB_ENGINE=up|fail|never (the sound engine: up after STUB_ENGINE_MS (default 300) / failed with STUB_ENGINE_TEXT / starting for ever; default up)
 #include <chrono>
 #include <cmath>
@@ -148,6 +149,10 @@ int main(int argc, char **argv) {
     uint64_t lastBeatTick = 0;
     double expectPpq = -1;
     unsigned long long blocks = 0;
+    const char *inReport = std::getenv("STUB_IN_REPORT");
+    unsigned long long inBlocks = 0, noIn = 0, inFrames = 0, inShort = 0;
+    double inSumL = 0, inSumR = 0;
+    static float inL[CIPC_MAX_BLOCK], inR[CIPC_MAX_BLOCK];
     for (;;) {
         cipc_desc d;
         int r = cipc_comp_next(&c, 50, &d, ev, 256);
@@ -215,6 +220,23 @@ int main(int argc, char **argv) {
         if (r == 0) continue;
         cipc_store(&s->comp_state, CIPC_ST_RUNNING);
         unsigned n = d.frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : d.frames;
+        if (inReport) {
+            if (d.flags & CIPC_F_INPUT) {
+                const uint32_t got = cipc_comp_pop_input(&c, inL, inR, n);
+                if (got < n) inShort++;
+                for (unsigned i = 0; i < n; i++) { inSumL += inL[i]; inSumR += inR[i]; }
+                inFrames += n;
+                inBlocks++;
+            } else {
+                noIn++;
+            }
+            if (FILE *f = std::fopen(inReport, "wb")) {
+                std::fprintf(f, "inblocks=%llu noin=%llu frames=%llu sumL=%.4f sumR=%.4f short=%llu\n", inBlocks, noIn, inFrames, inSumL, inSumR, inShort);
+                std::fclose(f);
+            }
+        } else if (d.flags & CIPC_F_INPUT) {
+            cipc_comp_pop_input(&c, inL, inR, n); // (taken and thrown away, as the real companion takes it)
+        }
         const double inc = 2.0 * M_PI * hz / rate;
         for (unsigned i = 0; i < n; i++) {
             L[i] = (float)(0.5 * std::sin(phase));

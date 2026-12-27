@@ -75,7 +75,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     uint32_t outEpoch_ = 0;             // the companion's epoch the output has seen (a change = it restarted: the ring is emptied, hanging notes go)
     bool outFirstLogged_ = false;
     bool evLog_ = false;                // P2w: the user environment variable VERDANDI_MIDI_LOG=1 (read once, when the plug-in is created): every event written to the output list is logged. Off: one test of this flag per event, nothing else
-    std::atomic<bool> sidechainOn_{false}; // P2y (S2): the host switched the Sidechain input bus on. Only logged and shown in this phase; nothing is read from the bus
+    std::atomic<bool> sidechainOn_{false}; // P2y (S2): the host switched the Sidechain input bus on. S3: while it is on, its audio goes into norns' audio input (renderMain)
     int64_t evBlocks_ = 0;
     cipc_midi_out obuf_[512];           // what one block takes out of the ring at most (the rest stays for the next block: nothing is dropped by this limit)
 #ifdef COMPANION_MIDI_SPIKE

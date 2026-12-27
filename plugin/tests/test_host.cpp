@@ -126,7 +126,7 @@ struct Inst {
     ProcessContext ctx{};
     int mode = kRealtime;
     bool started = false;
-    int sc = 0;                        // P2y (S2): 0 = the host passes no input bus, 1 = the Sidechain is declared in the arrangement but not active, 2 = active, with noise in it
+    int sc = 0;                        // P2y (S2): 0 = the host passes no input bus, 1 = the Sidechain is declared in the arrangement but not active, 2 = active, with noise in it. S3: 3 = active, stereo, left 0.25 / right -0.5; 4 = active, ONE channel (0.25); 5 = active but both channels flagged silent (silenceFlags) with noise in the buffers
     std::vector<float> scBuf[2];
     float *scPtr[2] = {};
     AudioBusBuffers inB{};
@@ -170,12 +170,13 @@ static bool prepare(Inst &I, int mode, int firstActiveAux, int sc = 0) {
     SpeakerArrangement scArr = SpeakerArr::kStereo;
     if (I.proc->setBusArrangements(sc >= 1 ? &scArr : nullptr, sc >= 1 ? 1 : 0, arrs.data(), (int32)arrs.size()) != kResultTrue) { std::printf("setBusArrangements refused\n"); return false; }
     I.comp->activateBus(kEvent, kInput, 0, true);
-    if (sc == 2) {
+    if (sc >= 2) {
         I.comp->activateBus(kAudio, kInput, 0, true);
         for (int c = 0; c < 2; c++) {
             I.scBuf[c].assign(kMaxBlock, 0.f);
             unsigned s = 12345u + (unsigned)c;
             for (int i = 0; i < kMaxBlock; i++) { s = s * 1664525u + 1013904223u; I.scBuf[c][i] = ((int)(s >> 8) % 20001 - 10000) / 10000.0f; } // loud noise, +-1
+            if (sc == 3 || sc == 4) for (int i = 0; i < kMaxBlock; i++) I.scBuf[c][i] = c == 0 ? 0.25f : -0.5f; // S3: known values (exact in float)
             I.scPtr[c] = I.scBuf[c].data();
         }
     }
@@ -215,9 +216,10 @@ static void setupData(Inst &I, int n) {
     I.pd.numSamples = n;
     I.pd.numOutputs = nb;
     I.pd.outputs = I.out;
-    if (I.sc == 2) { // P2y: the Sidechain is on and carries noise
+    if (I.sc >= 2) { // P2y: the Sidechain is on and carries noise (S3: or known values, one channel, or buffers the host flags silent)
         I.inB = AudioBusBuffers{};
-        I.inB.numChannels = 2;
+        I.inB.numChannels = I.sc == 4 ? 1 : 2;
+        I.inB.silenceFlags = I.sc == 5 ? 3 : 0;
         I.inB.channelBuffers32 = I.scPtr;
         I.pd.numInputs = 1;
         I.pd.inputs = &I.inB;
@@ -1573,7 +1575,7 @@ int main(int argc, char **argv) {
     }
 
     // ---- P2y (S2): the Sidechain bus changes nothing in the output. Three fresh instances play the same blocks with the same settings: no input bus (as before), the bus declared but not active,
-    // and the bus active with loud noise in it (S3 is not built: the noise must not reach the output). The bytes of the output must be identical. A control (two instances without input) shows
+    // and the bus active with loud noise in it (the stand-in companion makes its own sine whatever it is given: the noise must not reach the output of the plug-in itself, S3 only sends it to norns). The bytes of the output must be identical. A control (two instances without input) shows
     // that the method itself is repeatable
     {
         auto render = [&](int sc, std::vector<float> &out) -> bool {
@@ -1599,7 +1601,86 @@ int main(int argc, char **argv) {
         CHECK(peak > 0.01, "P2y: the reference render is not silent (peak %g)", peak);
         CHECK(r0.size() == r0b.size() && r0 == r0b, "P2y: control: two renders without input are identical (the method is repeatable)");
         CHECK(r0.size() == r1.size() && r0 == r1, "P2y: Sidechain declared but not active: the output is identical to the build without input");
-        CHECK(r0.size() == r2.size() && r0 == r2, "P2y: Sidechain ACTIVE with noise in it: the output is still identical (nothing is read from the bus in this phase)");
+        CHECK(r0.size() == r2.size() && r0 == r2, "P2y: Sidechain ACTIVE with noise in it: the output of the plug-in is still identical (the audio goes to norns, never to the plug-in's own output)");
+    }
+
+    // ---- S3: the Sidechain's audio goes into norns' audio input. The stand-in companion (STUB_IN_REPORT) takes the input of the blocks that carry it through the real protocol and reports sums, so that
+    // left on left, right on right, a mono bus on both sides, silent-flagged buffers, an inactive or undeclared bus, and switching while the plug-in runs can be told apart. process() allocates nothing
+    // (the counting allocator of this host is on while the blocks run).
+    {
+        auto readRep = [&](const std::string &fn, unsigned long long &ib, unsigned long long &ni, unsigned long long &fr, double &sl, double &sr, unsigned long long &sh) {
+            ib = ni = fr = sh = 0; sl = sr = 0;
+            std::ifstream f(fn);
+            std::string l;
+            std::getline(f, l);
+            std::sscanf(l.c_str(), "inblocks=%llu noin=%llu frames=%llu sumL=%lf sumR=%lf short=%llu", &ib, &ni, &fr, &sl, &sr, &sh);
+        };
+        auto play = [&](Inst &X, double seconds) {
+            const int n = 512;
+            for (int i = 0; i < (int)(seconds * kSR / n); i++) {
+                runBlock(X, n);
+                X.params.clearQueue();
+                std::this_thread::sleep_for(std::chrono::microseconds((int)(1e6 * n / kSR)));
+            }
+        };
+        struct Case { int sc; const char *name; };
+        for (Case cs : {Case{3, "stereo"}, Case{4, "mono"}, Case{5, "flagged silent"}, Case{1, "declared, not active"}, Case{0, "no input bus"}}) {
+            std::string rep = g_logPath + ".s3rep" + std::to_string(cs.sc);
+            std::remove(rep.c_str());
+            setEnvVar("STUB_IN_REPORT", rep.c_str());
+            Inst X;
+            if (!createInst(mod, host, X, audio, nullptr)) { CHECK(false, "S3: instance for %s", cs.name); continue; }
+            bool ok = prepare(X, kRealtime, 1, cs.sc);
+            CHECK(ok, "S3: prepared (%s)", cs.name);
+            if (ok) play(X, 2.5);
+            unsigned long long ib, ni, fr, sh; double sl, sr;
+            sleepMs(150);
+            readRep(rep, ib, ni, fr, sl, sr, sh);
+            if (cs.sc == 3) {
+                CHECK(ib > 20 && fr > 0 && sh == 0, "S3 stereo: blocks carried input (%llu blocks, %llu frames, %llu short)", ib, fr, sh);
+                CHECK(sl == 0.25 * (double)fr && sr == -0.5 * (double)fr, "S3 stereo: left arrived on the left (%.2f of %.2f) and right on the right (%.2f of %.2f)", sl, 0.25 * (double)fr, sr, -0.5 * (double)fr);
+            } else if (cs.sc == 4) {
+                CHECK(ib > 20 && sl == 0.25 * (double)fr && sr == sl, "S3 mono: the one channel is on both sides (%.2f / %.2f of %.2f)", sl, sr, 0.25 * (double)fr);
+            } else if (cs.sc == 5) {
+                CHECK(ib == 0 && ni > 20, "S3 flagged silent: no input is sent for buffers the host calls silent, whatever they hold (%llu input blocks, %llu without)", ib, ni);
+            } else {
+                CHECK(ib == 0 && ni > 20, "S3 %s: no input is sent (%llu input blocks, %llu blocks without)", cs.name, ib, ni);
+            }
+            shutdown(X);
+            setEnvVar("STUB_IN_REPORT", nullptr);
+        }
+        // switching while running: the track is removed (the host switches the bus off), then chosen again
+        {
+            std::string rep = g_logPath + ".s3switch";
+            std::remove(rep.c_str());
+            setEnvVar("STUB_IN_REPORT", rep.c_str());
+            Inst X;
+            createInst(mod, host, X, audio, nullptr);
+            bool ok = prepare(X, kRealtime, 1, 3);
+            CHECK(ok, "S3 switching: prepared");
+            unsigned long long ib1 = 0, ni1 = 0, fr1 = 0, sh = 0, ib2 = 0, ni2 = 0, fr2 = 0, ib3 = 0, ni3 = 0, fr3 = 0; double sl, sr;
+            if (ok) {
+                play(X, 2.0);
+                X.comp->activateBus(kAudio, kInput, 0, false); // "No Input" chosen in Live
+                X.sc = 1;
+                play(X, 0.3);
+                sleepMs(150);
+                readRep(rep, ib1, ni1, fr1, sl, sr, sh);
+                play(X, 1.0);
+                sleepMs(150);
+                readRep(rep, ib2, ni2, fr2, sl, sr, sh);
+                CHECK(ib1 > 20 && ib2 == ib1 && fr2 == fr1 && ni2 > ni1, "S3 switching: input stops when the track is removed (%llu -> %llu input blocks, %llu -> %llu without)", ib1, ib2, ni1, ni2);
+                CHECK(sl == 0.25 * (double)fr2 && sr == -0.5 * (double)fr2, "S3 switching: nothing but the track's own audio ever arrived (no stale or invented samples)");
+                X.comp->activateBus(kAudio, kInput, 0, true); // another track chosen
+                X.sc = 3;
+                play(X, 1.0);
+                sleepMs(150);
+                readRep(rep, ib3, ni3, fr3, sl, sr, sh);
+                CHECK(ib3 > ib2 && fr3 > fr2 && sl == 0.25 * (double)fr3, "S3 switching: input is back when a track is chosen again (%llu -> %llu input blocks)", ib2, ib3);
+            }
+            shutdown(X);
+            setEnvVar("STUB_IN_REPORT", nullptr);
+        }
     }
 
     // ---- P2y (S2): a saved state from the earlier build (P2w, a0899e7-era format) still loads: the state file is plugin/tests/fixtures/state_p2w.bin, made by that build's own getState

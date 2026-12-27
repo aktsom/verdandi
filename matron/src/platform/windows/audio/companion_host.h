@@ -84,6 +84,7 @@ double vcomp_midi_event_delay_us(void);
  * pedal that is down (returns the number of messages made); vcomp_host_out_gate(1) does it and then ignores sends (the device is switched off), vcomp_host_out_gate(0) lets them through again. */
 int vcomp_host_midi_out(const uint8_t *data, size_t n);
 unsigned vcomp_host_midi_flush(void);
+unsigned vcomp_handover(char *range, size_t n, int *sidechain_live); /* S3: the pump's hand-over chunk in frames (0 = not known), the delay range as text ("5-11 ms": the same function as the plug-in's window, cipc_handover_range_text), and 1 while the last block carried Sidechain input */
 unsigned vcomp_host_block_frames(void); /* P2y: the host's last block size in frames, 0 = none yet */
 void vcomp_host_out_gate(int off);
 int vcomp_host_out_is_off(void);

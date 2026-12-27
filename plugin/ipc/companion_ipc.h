@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 9u
+#define CIPC_VERSION 10u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
@@ -50,7 +50,8 @@ enum { CIPC_ST_NONE = 0, CIPC_ST_STARTING = 1, CIPC_ST_READY = 2, CIPC_ST_RUNNIN
 enum { CIPC_EN_NONE = 0, CIPC_EN_STARTING = 1, CIPC_EN_UP = 2, CIPC_EN_FAILED = 3 };
 
 /* descriptor flags */
-enum { CIPC_F_PLAYING = 1, CIPC_F_LOOPING = 2, CIPC_F_JUMP = 4, CIPC_F_TEMPO = 8, CIPC_F_POS = 16, CIPC_F_RECORDING = 32 };
+enum { CIPC_F_PLAYING = 1, CIPC_F_LOOPING = 2, CIPC_F_JUMP = 4, CIPC_F_TEMPO = 8, CIPC_F_POS = 16, CIPC_F_RECORDING = 32,
+       CIPC_F_INPUT = 64 /* version 10 (S3): this block brought `frames` frames of the Sidechain input, they are in in_fifo (in the order of the blocks); without the flag nothing was written for it and the input of this block is silence */ };
 
 typedef struct {
     uint32_t frames;       /* the host block */
@@ -141,6 +142,13 @@ typedef struct {
     volatile uint64_t comp_out_dropped;  /* events that did not fit (the ring was full) */
     volatile uint64_t comp_out_off;      /* sends that were ignored because the device is switched off */
     volatile uint64_t comp_out_flushes;  /* hanging notes let go by the companion (a script stopped, the device was switched off): number of note offs made */
+    /* S3 (version 10): audio from the host's Sidechain input bus into norns' audio input (plug-in -> companion). A block that carries input has CIPC_F_INPUT in its descriptor and `frames` frames in in_fifo */
+    volatile uint64_t in_w, in_r;        /* frames, counted: written by the plug-in (audio thread), read by the companion for the blocks that carry the flag */
+    volatile uint64_t plug_in_blocks;    /* blocks that carried input */
+    volatile uint64_t plug_in_dropped;   /* blocks whose input did not fit (the companion is behind): they ran with silent input */
+    volatile uint64_t comp_in_blocks;    /* blocks the companion took input from */
+    volatile uint64_t comp_in_short;     /* blocks whose input was shorter than announced (should stay 0) */
+    volatile uint64_t comp_in_live;      /* 1 while the last block carried input, 0 when it did not (for the AUDIO page and the log) */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
@@ -151,6 +159,7 @@ typedef struct {
     cipc_midi midi[CIPC_MIDI];
     cipc_midi_out out[CIPC_MIDI_OUT];
     float fifo[2][CIPC_FIFO];
+    float in_fifo[2][CIPC_FIFO];         /* S3: the Sidechain's frames */
 } cipc_shared;
 
 /* why cipc_guest_open failed (cipc_t.why) */
@@ -292,6 +301,65 @@ static inline int cipc_plugin_push_block(cipc_t *b, const cipc_desc *d, const ci
     cipc_store(&s->desc_w, w + 1);
     cipc_signal(b);
     return 0;
+}
+
+/* S3, audio thread: like cipc_plugin_push_block, and the block's Sidechain input goes with it: `nin` frames (inl / inr; a NULL pointer = silence for that channel). The input is written BEFORE the descriptor
+ * is published (the companion reads it only for a descriptor that has CIPC_F_INPUT) and is taken back when the descriptor could not be queued. nin = 0: exactly cipc_plugin_push_block. Never waits, never allocates. */
+static inline int cipc_plugin_push_block_in(cipc_t *b, const cipc_desc *d, const cipc_midi *ev, uint32_t nev, const float *inl, const float *inr, uint32_t nin) {
+    if (nin == 0) return cipc_plugin_push_block(b, d, ev, nev);
+    cipc_shared *s = b->sh;
+    const uint64_t iw = cipc_load(&s->in_w), ir = cipc_load(&s->in_r);
+    cipc_desc d2 = *d;
+    int put = 0;
+    if (nin <= CIPC_MAX_BLOCK && iw - ir + nin <= CIPC_FIFO) {
+        for (uint32_t i = 0; i < nin; i++) {
+            const uint32_t k = (uint32_t)((iw + i) % CIPC_FIFO);
+            s->in_fifo[0][k] = inl ? inl[i] : 0.f;
+            s->in_fifo[1][k] = inr ? inr[i] : 0.f;
+        }
+        cipc_store(&s->in_w, iw + nin);
+        d2.flags |= CIPC_F_INPUT;
+        put = 1;
+    } else {
+        cipc_add(&s->plug_in_dropped, 1);
+    }
+    const int rc = cipc_plugin_push_block(b, &d2, ev, nev);
+    if (put) {
+        if (rc == 0) cipc_add(&s->plug_in_blocks, 1);
+        else cipc_store(&s->in_w, iw); /* the block did not go: nobody reads this input */
+    }
+    return rc;
+}
+/* S3: the plug-in forgets the input that is still queued (the companion began again, or the host rendered offline) */
+static inline void cipc_plugin_input_reset(cipc_t *b) { cipc_store(&b->sh->in_r, cipc_load(&b->sh->in_w)); }
+
+/* S3, companion side: the Sidechain frames of one block that has CIPC_F_INPUT: `frames` frames into l / r (what was not there is zeroed). returns the frames that were really there */
+static inline uint32_t cipc_comp_pop_input(cipc_t *b, float *l, float *r, uint32_t frames) {
+    cipc_shared *s = b->sh;
+    uint64_t rd = cipc_load(&s->in_r), wr = cipc_load(&s->in_w);
+    uint64_t have = wr - rd;
+    uint32_t n = have < frames ? (uint32_t)have : frames;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t k = (uint32_t)((rd + i) % CIPC_FIFO);
+        l[i] = s->in_fifo[0][k];
+        r[i] = s->in_fifo[1][k];
+    }
+    for (uint32_t i = n; i < frames; i++) l[i] = r[i] = 0.f;
+    cipc_store(&s->in_r, rd + n);
+    cipc_add(&s->comp_in_blocks, 1);
+    if (n < frames) cipc_add(&s->comp_in_short, 1);
+    return n;
+}
+
+/* the hand-over from norns to the host, in words, for the AUDIO page (inside norns) and the plug-in's window: ONE function, so that both say the same. engine_frames = comp_engine_frames = two chunks
+ * of the pump (the most a note can wait); one chunk is the least. "5-11 ms" for a 256 frame chunk at 48000 Hz. */
+static inline uint32_t cipc_handover_chunk(uint64_t engine_frames) { return (uint32_t)(engine_frames / 2); }
+static inline void cipc_handover_range_text(char *buf, size_t n, uint64_t engine_frames, uint32_t rate) {
+    if (!rate || !engine_frames) { snprintf(buf, n, "%s", "not known"); return; }
+    const double lo = 1000.0 * (double)cipc_handover_chunk(engine_frames) / (double)rate, hi = 1000.0 * (double)engine_frames / (double)rate;
+    const int a = (int)(lo + 0.5), b = (int)(hi + 0.5);
+    if (a == b) snprintf(buf, n, "~%d ms", a);
+    else snprintf(buf, n, "%d-%d ms", a, b);
 }
 
 /* audio thread: `frames` frames into l / r. returns the frames that were really there (the rest of l / r is zeroed). never waits */

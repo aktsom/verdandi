@@ -56,6 +56,7 @@ struct SharedInfo {
     std::atomic<uint32_t> linkTextSeq{0};     // odd while linkText is being written
     char linkText[400] = {0};                 // why / what, in plain words
     std::atomic<uint32_t> latencyFrames{0};   // what the plug-in tells the host (the FIFO prime)
+    std::atomic<uint32_t> sidechainLive{0};   // S3: 1 while the last block carried Sidechain input (from the companion)
     std::atomic<uint32_t> engineFrames{0};    // what the engine adds (from the companion)
     std::atomic<uint64_t> midiPreDropped{0}; // MIDI that came while Verdandi was not running (starting, offline)
     std::atomic<uint64_t> linkUnderruns{0}, linkDropped{0}, linkCompBlocks{0}, linkCompMidi{0}, linkMidiLost{0}, linkRestarts{0};

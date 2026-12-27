@@ -213,6 +213,10 @@ static pthread_t thread;
 
 static float carry[2 * (CHUNK_MAX + 8192)]; /* interleaved: what crone made but the host has not asked for yet */
 static unsigned carry_n;
+/* S3: the Sidechain's frames, interleaved, in the order of the host blocks. The engine runs ahead of the host by up to one chunk (it makes `carry`), so the input is read one chunk late: the queue starts with one
+ * chunk of silence and never runs dry (the engine has taken at most one chunk more than the host has given). */
+static float in_carry[2 * (CHUNK_MAX + 8192)];
+static unsigned in_carry_n;
 
 /* P2h/P2i, Push encoder feel. Norns' time-based encoder acceleration (x6 under 5 ms between two turns of one knob, x4 under 10, x3 under 20, x2 under 30) reads the clock at the moment a message reaches Lua. Live hands
  * the MIDI of a block over together, and Live itself calls the plug-in in bursts, so messages that were spaced in real time arrived (almost) at once: knobs jumped. P2i: the controllers (0xB0) of the host feed
@@ -438,6 +442,13 @@ void vcomp_host_out_counts(uint64_t *ignored_rt, uint64_t *ignored_other) {
 }
 
 static unsigned last_host_frames; /* P2y: the size of the host's last block, for the read-only AUDIO page (Lua: _norns.companion_audio_host) */
+unsigned vcomp_handover(char *range, size_t n, int *sidechain_live) {
+    if (!mapped) { snprintf(range, n, "%s", "not known"); if (sidechain_live) *sidechain_live = 0; return 0; }
+    const uint64_t ef = cipc_load(&C.sh->comp_engine_frames);
+    cipc_handover_range_text(range, n, ef, c_rate);
+    if (sidechain_live) *sidechain_live = cipc_load(&C.sh->comp_in_live) ? 1 : 0;
+    return cipc_handover_chunk(ef);
+}
 unsigned vcomp_host_block_frames(void) { return __atomic_load_n(&last_host_frames, __ATOMIC_RELAXED); }
 
 static void run_block(const cipc_desc *d, const cipc_midi *ev) {
@@ -542,10 +553,32 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     C.sh->obs_ppq = d->ppq;
     cipc_store(&C.sh->obs_flags, d->flags);
     if (d->flags & CIPC_F_JUMP) cipc_add(&C.sh->obs_jumps, 1);
+    /* S3: this block's Sidechain frames (CIPC_F_INPUT) or silence, appended to the queue in the order of the blocks */
+    {
+        static float inL[CIPC_MAX_BLOCK], inR[CIPC_MAX_BLOCK];
+        if (d->flags & CIPC_F_INPUT) cipc_comp_pop_input(&C, inL, inR, n);
+        else memset(inL, 0, sizeof(float) * n), memset(inR, 0, sizeof(float) * n);
+        cipc_store(&C.sh->comp_in_live, (d->flags & CIPC_F_INPUT) ? 1 : 0);
+        if (in_carry_n + n > sizeof in_carry / (2 * sizeof(float))) in_carry_n = 0; /* cannot happen (the queue holds more than the engine ever takes ahead); never overrun */
+        for (unsigned i = 0; i < n; i++) {
+            in_carry[2 * (size_t)(in_carry_n + i)] = inL[i];
+            in_carry[2 * (size_t)(in_carry_n + i) + 1] = inR[i];
+        }
+        in_carry_n += n;
+    }
     while (carry_n < n) { /* run crone in whole engine blocks */
         unsigned k = period;
         memset(tmp, 0, sizeof(float) * 2 * k);
-        if (cb) cb(NULL, tmp, k, cb_user);
+        /* S3: the chunk's input: the oldest k frames of the queue (silence if there are none). All zero (no input): NULL, exactly as before this phase */
+        const float *inp = NULL;
+        static float in_chunk[2 * CHUNK_MAX];
+        if (in_carry_n >= k) {
+            memcpy(in_chunk, in_carry, sizeof(float) * 2 * k);
+            for (unsigned i = 0; i < 2 * k; i++) if (in_chunk[i] != 0.f) { inp = in_chunk; break; }
+            in_carry_n -= k;
+            memmove(in_carry, in_carry + 2 * (size_t)k, sizeof(float) * 2 * (size_t)in_carry_n);
+        }
+        if (cb) cb(inp, tmp, k, cb_user);
         memcpy(carry + 2 * (size_t)carry_n, tmp, sizeof(float) * 2 * k);
         carry_n += k;
     }
@@ -640,7 +673,10 @@ static vaud_error be_open(const vaud_open_req *req, vaud_callback c, void *user,
     cb_user = user;
     period = req->frames ? req->frames : 256;
     if (period > CHUNK_MAX) period = CHUNK_MAX;
+    in_carry_n = period; /* S3: one chunk of silence in front (static memory: zeros) */
+    memset(in_carry, 0, sizeof(float) * 2 * (size_t)period);
     memset(res, 0, sizeof *res);
+    res->in_active = 1; /* S3: the callback is given the Sidechain as its input (the companion switches the input on: audio_win.c) */
     snprintf(res->device_name, sizeof res->device_name, "Verdandi plug-in (host blocks)");
     snprintf(res->host_api, sizeof res->host_api, "plug-in pump");
     res->rate = c_rate;

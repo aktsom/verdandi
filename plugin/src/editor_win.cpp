@@ -14,6 +14,7 @@
 
 #include "controller.h"
 #include "ids.h"
+#include "companion_ipc.h"
 #include "log.h"
 #include "push_active.h"
 #include "version.h"
@@ -157,7 +158,13 @@ class CompanionView : public CPluginView {
                 const char *st = ls == kLinkRunning ? "RUNNING" : ls == kLinkStarting ? "STARTING" : ls == kLinkEngineStarting ? "norns up, sound engine STARTING" : ls == kLinkEngineFailed ? "norns up, SOUND ENGINE FAILED" : ls == kLinkFailed ? "FAILED" : ls == kLinkStopped ? "stopped" : "off";
                 n += std::snprintf(buf + n, sizeof buf - n, "Verdandi: %s   %s\r\n", st, lt);
                 if (si->offlineSilence.load()) n += std::snprintf(buf + n, sizeof buf - n, "OFFLINE (Freeze or bounce): real-time only, so the output is silent. Record the output to an audio track, then freeze that.\r\n");
-                n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), engine delay up to %u frames = %.1f ms, one to two engine blocks (not added; the AUDIO page shows the range)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), si->engineFrames.load(), si->sampleRate.load() > 0 ? 1000.0 * si->engineFrames.load() / si->sampleRate.load() : 0.0, (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
+                {
+                    // S3 (display only): the hand-over text comes from the same function as norns' AUDIO page (cipc_handover_range_text, plugin/ipc/companion_ipc.h): chunk and delay range
+                    char ho[48];
+                    cipc_handover_range_text(ho, sizeof ho, si->engineFrames.load(), (uint32_t)si->sampleRate.load());
+                    n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), hand-over chunk %u frames, delay %s (up to %u frames = %.1f ms; not added to the latency)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), (unsigned)cipc_handover_chunk(si->engineFrames.load()), ho, si->engineFrames.load(), si->sampleRate.load() > 0 ? 1000.0 * si->engineFrames.load() / si->sampleRate.load() : 0.0, (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
+                    n += std::snprintf(buf + n, sizeof buf - n, "Sidechain into norns' input: %s\r\n", si->sidechainLive.load() ? "a track feeds it" : "nothing (silent)");
+                }
                 n += std::snprintf(buf + n, sizeof buf - n, "Companion: blocks %llu   MIDI in %llu   MIDI not played: while starting %llu, during offline passes %llu   lost %llu   Verdandi sees tempo %.3f ppq %.4f jumps %llu\r\n", (unsigned long long)si->linkCompBlocks.load(), (unsigned long long)si->linkCompMidi.load(), (unsigned long long)si->midiDropStarting.load(), (unsigned long long)si->midiDropOffline.load(), (unsigned long long)si->linkMidiLost.load(), si->compTempo.load(), si->compPpq.load(), (unsigned long long)si->compJumps.load());
             }
             std::string buses;

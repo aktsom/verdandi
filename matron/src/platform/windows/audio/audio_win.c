@@ -65,6 +65,11 @@ int verdandi_audio_boot(void) {
 #endif
     vaud_state st;
     vaud_start(&VAUD_BACKEND, &CFG, getenv("VERDANDI_BRIDGE"), &st);
+#ifdef VERDANDI_COMPANION
+    /* S3 (plug-in only): norns' audio input IS the host's Sidechain bus (left to left, right to right; silence when nothing is chosen). It is on from the start: there is no MIC / SYS / OFF button here */
+    if (vaud_input_set(1, 0) != 0) fprintf(stderr, "audio: the plug-in could not switch the Sidechain input on\n");
+    else fprintf(stderr, "audio: the plug-in's input is the host's Sidechain bus (silent while no track is chosen in Live's Sidechain chooser)\n");
+#endif
     /* audio.conf.failed: the AUDIO page says "failed: back to default" while it exists (the same file the macOS launcher leaves) */
     if (home && *home) {
         char failed[1100], conf[1100];

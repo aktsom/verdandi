@@ -274,7 +274,7 @@ tresult PLUGIN_API CompanionProcessor::setProcessing(TBool state) {
 tresult PLUGIN_API CompanionProcessor::activateBus(MediaType type, BusDirection dir, int32 index, TBool state) {
     if (type == kAudio && dir == kInput && index == 0) {
         sidechainOn_.store(state != 0, std::memory_order_relaxed);
-        logText(&tag_, state ? "input bus 0 (Sidechain) switched ON by the host (not used yet: audio into norns is not wired in this build)" : "input bus 0 (Sidechain) switched off by the host");
+        logText(&tag_, state ? "input bus 0 (Sidechain) switched ON by the host: its audio goes into norns' audio input" : "input bus 0 (Sidechain) switched off by the host: norns' audio input is silent");
     }
     if (type == kAudio && dir == kOutput && index >= 0 && index < kBusCount) {
         uint32_t bit = 1u << index;
@@ -699,16 +699,31 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
             }
             cipc_store(&ipc->sh->plug_offline, 0);
             cipc_store(&ipc->sh->fifo_r, cipc_load(&ipc->sh->fifo_w)); // what was left from before is old
+            cipc_plugin_input_reset(ipc);
             priming_ = true;
         }
         uint32_t ep = lk.epoch();
         if (ep != seenEpoch_) { // the companion (re)started: begin again
             seenEpoch_ = ep;
             cipc_store(&ipc->sh->fifo_r, cipc_load(&ipc->sh->fifo_w));
+            cipc_plugin_input_reset(ipc);
             priming_ = true;
         }
         if (lk.running()) {
-            cipc_plugin_push_block(ipc, &desc, mbuf_, nMidi_);
+            // S3: the Sidechain's audio goes with the block (left to left, right to right; a mono bus is copied to both; a channel the host marks silent is silence, whatever its buffer holds; nothing
+            // chosen, the bus inactive or no buffers: no input is sent and the block's input is silence). No allocation: the host's own buffers are read.
+            const float *inL = nullptr, *inR = nullptr;
+            uint32_t nin = 0;
+            if (sidechainOn_.load(std::memory_order_relaxed) && data.numInputs >= 1 && data.inputs && data.inputs[0].numChannels >= 1 && data.inputs[0].channelBuffers32) {
+                AudioBusBuffers &ib = data.inputs[0];
+                const float *a = ib.channelBuffers32[0];
+                const float *b = ib.numChannels >= 2 ? ib.channelBuffers32[1] : nullptr;
+                const bool silA = ((ib.silenceFlags >> 0) & 1u) != 0, silB = ib.numChannels >= 2 ? (((ib.silenceFlags >> 1) & 1u) != 0) : silA;
+                inL = (a && !silA) ? a : nullptr;
+                inR = ib.numChannels >= 2 ? ((b && !silB) ? b : nullptr) : inL; // mono: the one channel to both sides
+                if (inL || inR) nin = n;
+            }
+            cipc_plugin_push_block_in(ipc, &desc, mbuf_, nMidi_, inL, inR, nin);
             if (priming_ && cipc_plugin_fifo_level(ipc) >= lk.prime()) priming_ = false;
             if (!priming_) {
                 uint32_t got = cipc_plugin_pop_audio(ipc, L, R, n);
