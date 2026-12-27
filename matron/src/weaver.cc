@@ -1992,6 +1992,7 @@ extern "C" {
 int vcomp_dev_wanted(char *buf, size_t n);
 unsigned vcomp_host_midi_flush(void);
 unsigned vcomp_host_block_frames(void);
+unsigned vcomp_handover(char *range, size_t n, int *sidechain_live); // S3 (audio_backend_pump.c)
 void vcomp_dev_set_choice(const char *text);
 void vcomp_snap_put(const char *text);
 void ccg_set_wanted(const char *kind, const char *names);

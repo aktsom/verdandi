@@ -14,7 +14,7 @@
 
 #include "controller.h"
 #include "ids.h"
-#include "companion_ipc.h"
+#include "../ipc/companion_ipc.h"
 #include "log.h"
 #include "push_active.h"
 #include "version.h"
