@@ -51,3 +51,10 @@ Unchanged and not fixed here (the owner decided: no shared-memory tag). Two inst
 
 ## Owner test
 See the report of this build (install, rescan, Audio From, test-tone check of a mono and a stereo bus, Sidechain and MIDI still work).
+
+## CI note: the Windows job failed twice on `test_host.cpp:807` (run of 1c706f5)
+* **What failed:** "host cycles: the kept companion was used again twice" found 0 lines in the first attempt and 1 in the re-run. The same check had failed before on Windows and once on Linux and passed on re-run (comment in the test). The 6 mono module on Linux, and every earlier Windows run of the S3 builds, passed it. The failure is a count of **log lines**; the product checks next to it (companion started once, nothing ended by force, it plays after the cycles) passed.
+* **What the log of the failing run shows** [checked in the CI log]: the lines of the second deactivate/activate cycle (the "activated" record, the "kept for 3 s" line, the "used again" line, the first block of the new activation) are missing, and nothing at all is written after them, even 3 s later.
+* **Most likely cause** [code reading, not proven]: `writeLines` in `plugin/src/log.cpp` took the lines out of the queue and, when the log file could not be opened at that moment (on Windows a virus scanner or the test host reading the file can hold it briefly), returned without writing: the batch was lost. **Fix (plug-in log code only, never the audio thread):** try the opening five times 10 ms apart; if it still fails, put the lines back in front of the queue and write them at the next drain (the queue stays capped at 500 lines); when the file was opened only after retries, one line says so ("the log file was busy: ..."), so a later flaky log proves or disproves this cause.
+* **Not changed:** the test, the product logic of keep and reuse, anything in norns, the standalone, macOS, Linux.
+* **Checked here:** the 6 mono test host on Linux, 816 checks, 0 failed (the busy line did not appear on Linux). Whether this fixes the Windows flake can only be seen in CI.

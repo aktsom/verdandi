@@ -196,8 +196,9 @@ std::uintmax_t capBytes() {
     return cap;
 }
 
-void writeLines(State &st, std::vector<std::string> &lines) {
-    if (lines.empty()) return;
+// true: written (or nothing to write). false: the file could not be opened (a virus scanner or another reader can hold it for a moment on Windows): the caller keeps the lines and tries again at the next drain
+bool writeLines(State &st, std::vector<std::string> &lines) {
+    if (lines.empty()) return true;
     if (!st.pathDone) {
         st.path = computePath();
         st.pathDone = true;
@@ -211,14 +212,23 @@ void writeLines(State &st, std::vector<std::string> &lines) {
         fs::remove(old, ec);
         fs::rename(st.path, old, ec);
     }
-    std::ofstream f(st.path, std::ios::app | std::ios::binary);
+    std::ofstream f;
+    int tries = 0;
+    for (; tries < 5; tries++) {
+        f.open(st.path, std::ios::app | std::ios::binary);
+        if (f) break;
+        f.clear();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
     if (!f) {
         st.status = "cannot write " + st.path.string();
-        return;
+        return false;
     }
     st.status.clear();
+    if (tries > 0) f << stamp() << " (the log file was busy: it was opened after " << tries << " failed tries)\r\n"; // so that the next flaky log says it
     for (auto &l : lines) f << l << "\r\n";
     f.flush();
+    return true;
 }
 
 void drainOnce(State &st) {
@@ -240,7 +250,11 @@ void drainOnce(State &st) {
             st.texts.pop_front();
         }
     }
-    writeLines(st, lines);
+    if (!writeLines(st, lines)) { // not lost: they go back in front of the queue (in their order) and are written at the next drain
+        std::lock_guard<std::mutex> lk(st.m);
+        for (size_t i = lines.size(); i-- > 0;) st.texts.push_front(lines[i]);
+        while (st.texts.size() > 500) st.texts.pop_front();
+    }
 }
 
 void threadMain() {
