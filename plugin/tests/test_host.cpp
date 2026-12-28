@@ -313,6 +313,7 @@ static void checkTones(Inst &I, double gainDb, const char *what) {
             // no cross-talk: no other channel's tone in this channel
             for (int o = 0; o < (int)rec.size(); o++) {
                 if (o == ch) continue;
+                if (std::fabs(channelHz(o) - channelHz(ch)) < 1e-6) continue; // the single plug-in: "Voice n (mono)" has the pitch of voice n in the stereo pairs by design (the same tone, not a leak)
                 double leak = toneLevel(x, N, channelHz(o));
                 CHECK(leak < 0.02 * want, "%s: ch %d has %.5f of the tone of ch %d", what, ch, leak, o);
             }

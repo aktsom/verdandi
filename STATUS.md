@@ -1,3 +1,7 @@
+## Option A: the single plug-in "Verdandi Companion Test SINGLE" (docs: `plugin/docs/phase-single.md`)
+- Built: one plug-in with main stereo + 3 stereo buses ("Voices 1+2 (stereo)" ...) + 6 mono buses ("Voice 1 (mono)" ... ), extra buses inactive by default, new class id, silent (test tones only). The 6 mono and 3 stereo variants still build and install. Stereo buses can be dropped with `-DCOMPANION_SINGLE_STEREO_BUSES=0`. Sidechain, MIDI, latency, monitor default unchanged. Plug-in only: nothing under matron/ lua/ linux/ macos/ windows/ changed.
+- Tests here: test host on all three modules (single 3+6: 1417 checks, 0 failed; single with the stereo buses dropped 0+6: 816, 0 failed; 6 mono 816; 3 stereo 797; Steinberg validator 47/47 on all three); CI adds the validator, packaged validator and install/uninstall for three folders. Not tested here: Live's Audio From menu with 10 buses (owner).
+
 ## S3 PASSED (owner test on build 34cdca0, Live 12.4.17, 6 mono, buffer 128)
 - Sidechain track -> MIX "in" meter, heard with the monitor up, "No Input" silent, track switch clean, monitor level and chosen track kept after save/close/reopen. Details: `plugin/docs/phase-s3.md` (last section). Hardware checklist item marked passed.
 
