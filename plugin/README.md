@@ -21,6 +21,7 @@ the window (off by default). Details: `docs/phase-p1.md`, decisions: `DECISIONS.
 |---|---|
 | Verdandi Companion Test 6 mono | stereo main + 6 mono aux buses |
 | Verdandi Companion Test 3 stereo | stereo main + 3 stereo aux buses |
+| Verdandi Companion Test SINGLE | stereo main + 3 stereo aux buses ("Voices n+m (stereo)") + 6 mono aux buses ("Voice n (mono)"); `-DCOMPANION_SINGLE_STEREO_BUSES=0` keeps only the mono ones |
 
 - VST3 instrument (`Instrument|Synth`), 64-bit Windows. Built from one source; the variants differ only in compile definitions (`CMakeLists.txt`, the
   variants table; `src/companion_config.h` holds every number: the number of aux outputs is changed in ONE place).
@@ -48,7 +49,7 @@ plugin/docs/phase-p0.md     the approach note and what was checked
 ```
 plugin/ci/fetch-sdk.sh /path/to/vst3sdk                     # the pinned Steinberg SDK 3.8.1 (MIT)
 cmake -S plugin -B build -DVST3_SDK_ROOT=/path/to/vst3sdk   # Windows: -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release --target companion_6mono companion_3stereo validator companion_test_host
+cmake --build build --config Release --target companion_6mono companion_3stereo companion_single validator companion_test_host
 build/bin/Release/validator build/VST3/Release/companion_6mono.vst3
 build/bin/Release/companion_test_host build/VST3/Release/companion_6mono.vst3 6 1 /tmp/companion.log
 ```

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Makes the release zip from a build folder. usage: package.sh <build dir> <config> <short commit> <out dir>
-# The zip holds the two plug-in folders (named like the plug-ins), install.cmd, uninstall.cmd and README.txt.
+# The zip holds the three plug-in folders (named like the plug-ins), install.cmd, uninstall.cmd and README.txt.
 set -eu
 BUILD="${1:?build dir}"; CONFIG="${2:?config}"; SHORT="${3:?short commit}"; OUT="${4:?out dir}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,6 +20,7 @@ pack() { # <target> <name>
 }
 pack companion_6mono "Verdandi Companion Test 6 mono"
 pack companion_3stereo "Verdandi Companion Test 3 stereo"
+pack companion_single "Verdandi Companion Test SINGLE"
 # stage P1: the runtime of the companion (norns-companion.exe, SuperCollider, lua, sc ...), made by make-runtime.sh; RUNTIME_DIR is optional (a zip without it still installs, and says so)
 if [ -n "${RUNTIME_DIR:-}" ] && [ -d "$RUNTIME_DIR" ]; then
     mkdir -p "$STAGE/runtime"

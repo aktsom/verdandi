@@ -62,15 +62,15 @@ double dbToLin(double db) { return db <= kMinGainDb ? 0.0 : std::pow(10.0, db / 
 double channelHz(int ch) {
     if (ch == 0) return kMainLeftHz;
     if (ch == 1) return kMainRightHz;
-    return kAuxBaseHz * std::pow(2.0, (double)((ch - kMainChannels) * kAuxSemitoneStep) / 12.0);
+    return kAuxBaseHz * std::pow(2.0, (double)(toneVoice(ch - kMainChannels, kStereoAux) * kAuxSemitoneStep) / 12.0);
 }
 
 std::string busName(int aux) {
     char b[48];
-    if (kAuxChannels == 1) {
-        std::snprintf(b, sizeof b, "Voice %d", aux + 1);
+    if (aux < kStereoAux) {
+        std::snprintf(b, sizeof b, kTaggedNames ? "Voices %d+%d (stereo)" : "Voices %d+%d", aux * 2 + 1, aux * 2 + 2);
     } else {
-        std::snprintf(b, sizeof b, "Voices %d+%d", aux * 2 + 1, aux * 2 + 2);
+        std::snprintf(b, sizeof b, kTaggedNames ? "Voice %d (mono)" : "Voice %d", aux - kStereoAux + 1);
     }
     return b;
 }
@@ -166,7 +166,7 @@ tresult PLUGIN_API CompanionProcessor::initialize(FUnknown *context) {
     addAudioOutput(USTRING("Main"), SpeakerArr::kStereo, kMain, BusInfo::kDefaultActive);
     for (int a = 0; a < kAuxCount; a++) {
         UString128 name(busName(a).c_str());
-        addAudioOutput(name, kAuxChannels == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo, kAux, COMPANION_AUX_DEFAULT_ACTIVE ? BusInfo::kDefaultActive : 0);
+        addAudioOutput(name, auxChannelsOf(a) == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo, kAux, COMPANION_AUX_DEFAULT_ACTIVE ? BusInfo::kDefaultActive : 0);
     }
     info_->busActiveMask.store(1u | (COMPANION_AUX_DEFAULT_ACTIVE ? ((1u << kBusCount) - 2u) : 0u));
     logRegister(&ring_, &tag_);
@@ -316,7 +316,7 @@ tresult PLUGIN_API CompanionProcessor::setBusArrangements(SpeakerArrangement *in
     if (numIns == 1 && inputs[0] != SpeakerArr::kStereo) return kResultFalse;
     if (outputs[0] != SpeakerArr::kStereo) return kResultFalse;
     for (int a = 0; a < kAuxCount; a++) {
-        if (outputs[1 + a] != (kAuxChannels == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo)) return kResultFalse;
+        if (outputs[1 + a] != (auxChannelsOf(a) == 1 ? SpeakerArr::kMono : SpeakerArr::kStereo)) return kResultFalse;
     }
     return kResultTrue;
 }
@@ -502,7 +502,7 @@ void CompanionProcessor::renderTones(ProcessData &data) {
     const bool silent = a0 == 0.f && a1 == 0.f;
     for (int32 b = 0; b < data.numOutputs && b < kBusCount; b++) {
         AudioBusBuffers &out = data.outputs[b];
-        const int busCh = b == 0 ? kMainChannels : kAuxChannels;
+        const int busCh = b == 0 ? kMainChannels : auxChannelsOf(b - 1);
         if (b == 0 && silent) { // tones off: the main output is Verdandi's (renderMain)
             ch0 += busCh;
             continue;

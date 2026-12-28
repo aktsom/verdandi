@@ -261,11 +261,12 @@ static double toneLevel(const float *x, int n, double f) {
     return 2.0 * std::sqrt(re * re + im * im) / ws;
 }
 
+static int g_stereoAux = 0; // the number of stereo aux buses of the module under test (from the arguments of main)
 static double channelHz(int totalChannelIndex) {
     using namespace companion;
     if (totalChannelIndex == 0) return kMainLeftHz;
     if (totalChannelIndex == 1) return kMainRightHz;
-    int k = totalChannelIndex - 2;
+    int k = toneVoice(totalChannelIndex - 2, g_stereoAux);
     return kAuxBaseHz * std::pow(2.0, kAuxSemitoneStep * k / 12.0);
 }
 
@@ -1397,12 +1398,22 @@ static int runSpike(const VST3::Hosting::Module::Ptr &mod, HostApplication &host
 
 int main(int argc, char **argv) {
     if (argc < 5) {
-        std::printf("usage: %s module.vst3 auxCount auxChannels logfile\n", argv[0]);
+        std::printf("usage: %s module.vst3 auxCount auxChannels logfile   (the single plug-in: auxCount \"3+6\" = 3 stereo buses then 6 mono, auxChannels \"mixed\")\n", argv[0]);
         return 2;
     }
     setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string path = argv[1];
-    const int auxCount = std::atoi(argv[2]), auxCh = std::atoi(argv[3]);
+    int stereoAux = 0, monoAux = 0;
+    if (std::string(argv[3]) == "mixed") { // the single plug-in: "S+M": S stereo buses first, then M mono buses
+        if (std::sscanf(argv[2], "%d+%d", &stereoAux, &monoAux) != 2) { std::printf("bad layout %s\n", argv[2]); return 2; }
+    } else if (std::atoi(argv[3]) == 2) {
+        stereoAux = std::atoi(argv[2]);
+    } else {
+        monoAux = std::atoi(argv[2]);
+    }
+    const int auxCount = stereoAux + monoAux;
+    g_stereoAux = stereoAux;
+    const bool tagged = std::string(argv[3]) == "mixed";
     g_logPath = argv[4];
     if (argc > 5) { // the directory with the stand-in norns-companion (stage P1): the plug-in starts it at activation
 #ifdef _WIN32
@@ -1506,8 +1517,18 @@ int main(int argc, char **argv) {
     for (int b = 0; b < nb; b++) {
         BusInfo bi{};
         A.comp->getBusInfo(kAudio, kOutput, b, bi);
-        CHECK(bi.channelCount == (b == 0 ? 2 : auxCh), "bus %d has %d channels", b, bi.channelCount);
+        CHECK(bi.channelCount == (b == 0 ? 2 : (b - 1 < stereoAux ? 2 : 1)), "bus %d has %d channels", b, bi.channelCount);
         CHECK(bi.busType == (b == 0 ? kMain : kAux), "bus %d type", b);
+        {
+            char want[64];
+            if (b == 0) std::snprintf(want, sizeof want, "Main");
+            else if (b - 1 < stereoAux) std::snprintf(want, sizeof want, tagged ? "Voices %d+%d (stereo)" : "Voices %d+%d", (b - 1) * 2 + 1, (b - 1) * 2 + 2);
+            else std::snprintf(want, sizeof want, tagged ? "Voice %d (mono)" : "Voice %d", b - 1 - stereoAux + 1);
+            Steinberg::UString u(bi.name, 128);
+            char got[160];
+            u.toAscii(got, sizeof got);
+            CHECK(std::string(got) == want, "bus %d is named '%s', want '%s'", b, got, want);
+        }
         CHECK(((bi.flags & BusInfo::kDefaultActive) != 0) == (b == 0), "bus %d default active flag %u", b, bi.flags);
         std::printf("  bus %d: %d channel(s), %s\n", b, bi.channelCount, bi.busType == kMain ? "main" : "aux");
     }

@@ -44,6 +44,7 @@ for %%N in ("%P%") do set "NAME=%%~nxN"
 rem only ever a folder that we named ourselves
 if /i "%NAME%"=="Verdandi Companion Test 6 mono.vst3" goto :ours
 if /i "%NAME%"=="Verdandi Companion Test 3 stereo.vst3" goto :ours
+if /i "%NAME%"=="Verdandi Companion Test SINGLE.vst3" goto :ours
 echo skipped ^(not one of ours^): %P%
 exit /b 0
 :ours

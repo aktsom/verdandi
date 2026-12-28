@@ -12,10 +12,15 @@ Freeze and bounce are real-time only (the plug-in says so and outputs silence): 
 The test tones of stage P0 are a button in the plug-in window (off by default).
 Your standalone Verdandi can run at the same time. The companion owns no sound card and no ASIO; it never opens a real grid, arc or MIDI hardware (the virtual grid and arc of its own window are described below).
 
-Two plug-ins are in this zip (use whichever you want, both can be installed together):
+Three plug-ins are in this zip (use whichever you want, all can be installed together):
+  Verdandi Companion Test SINGLE     the one plug-in with every output: the stereo main output + THREE stereo extra outputs
+                                     ("Voices 1+2 (stereo)", "Voices 3+4 (stereo)", "Voices 5+6 (stereo)") + SIX mono extra outputs
+                                     ("Voice 1 (mono)" ... "Voice 6 (mono)"). All extra outputs are off until you choose them in another track's "Audio From".
   Verdandi Companion Test 6 mono     a stereo main output + SIX mono extra outputs
   Verdandi Companion Test 3 stereo   a stereo main output + THREE stereo extra outputs
-Each output has its own pitch. Level is low (-24 dB, the Gain knob changes it).
+The extra outputs are silent today (nothing from Verdandi is sent to them yet); with the test-tone button on, each has its own pitch, and "Voice n (mono)" has the
+same pitch as voice n in the stereo pairs. Level is low (-24 dB, the Gain knob changes it).
+A project made with one of the three plug-ins cannot be opened with another (Live knows them as different plug-ins). Use only one kind of Verdandi plug-in in one Live set.
 
 INSTALL (default, for all users)
   1. Unzip the whole zip to a folder (not inside the zip).

@@ -31,9 +31,13 @@ set(COMPANION_SOURCES
 
 # the variants table: name | target | aux buses | channels per aux bus | class id set (ids.h)
 # a third layout = one more line here and one more block in src/ids.h
+# channels "S" = the single plug-in (option A): COMPANION_SINGLE_STEREO_BUSES stereo buses, then COMPANION_SINGLE_MONO_BUSES mono buses (src/companion_config.h)
+set(COMPANION_SINGLE_STEREO_BUSES 3 CACHE STRING "the single plug-in: stereo aux buses (3). 0 = drop them and keep only the mono buses")
+set(COMPANION_SINGLE_MONO_BUSES 6 CACHE STRING "the single plug-in: mono aux buses (6)")
 set(COMPANION_VARIANTS
   "Verdandi Companion Test 6 mono|companion_6mono|6|1|1"
-  "Verdandi Companion Test 3 stereo|companion_3stereo|3|2|2")
+  "Verdandi Companion Test 3 stereo|companion_3stereo|3|2|2"
+  "Verdandi Companion Test SINGLE|companion_single|0|S|3")
 
 set(COMPANION_TARGETS "")
 foreach(v IN LISTS COMPANION_VARIANTS)
@@ -45,9 +49,15 @@ foreach(v IN LISTS COMPANION_VARIANTS)
   list(GET f 4 vid)
   smtg_add_vst3plugin(${vtarget} ${COMPANION_SOURCES})
   target_include_directories(${vtarget} PRIVATE src)
-  target_compile_definitions(${vtarget} PRIVATE
-    COMPANION_AUX_COUNT=${vaux} COMPANION_AUX_CHANNELS=${vch} COMPANION_VARIANT=${vid}
-    "COMPANION_PLUGIN_NAME=\"${vname}\"" "COMPANION_BUILD=\"${COMPANION_BUILD}\"")
+  if(vch STREQUAL "S")
+    target_compile_definitions(${vtarget} PRIVATE
+      COMPANION_SINGLE=1 COMPANION_SINGLE_STEREO_BUSES=${COMPANION_SINGLE_STEREO_BUSES} COMPANION_SINGLE_MONO_BUSES=${COMPANION_SINGLE_MONO_BUSES} COMPANION_VARIANT=${vid}
+      "COMPANION_PLUGIN_NAME=\"${vname}\"" "COMPANION_BUILD=\"${COMPANION_BUILD}\"")
+  else()
+    target_compile_definitions(${vtarget} PRIVATE
+      COMPANION_AUX_COUNT=${vaux} COMPANION_AUX_CHANNELS=${vch} COMPANION_VARIANT=${vid}
+      "COMPANION_PLUGIN_NAME=\"${vname}\"" "COMPANION_BUILD=\"${COMPANION_BUILD}\"")
+  endif()
   if(COMPANION_MIDI_SPIKE)
     target_compile_definitions(${vtarget} PRIVATE COMPANION_MIDI_SPIKE=1)
   endif()

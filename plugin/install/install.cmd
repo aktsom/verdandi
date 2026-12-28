@@ -3,11 +3,12 @@ setlocal EnableExtensions
 rem Verdandi Companion Test: installer.
 rem   install.cmd                 install for all users into  C:\Program Files\Common Files\VST3   (needs administrator rights)
 rem   install.cmd "D:\My VST3"    install into a folder of your own (no administrator rights needed); tell Ableton to use that folder
-rem The installer only copies the two folders  "Verdandi Companion Test ...vst3"  and writes a list of what it copied to
+rem The installer only copies the three folders  "Verdandi Companion Test ...vst3"  and writes a list of what it copied to
 rem   %ProgramData%\Verdandi Companion Test\installed.txt   (uninstall.cmd removes exactly that list and nothing else).
 set "HERE=%~dp0"
 set "SRC1=%HERE%Verdandi Companion Test 6 mono.vst3"
 set "SRC2=%HERE%Verdandi Companion Test 3 stereo.vst3"
+set "SRC3=%HERE%Verdandi Companion Test SINGLE.vst3"
 set "REC=%ProgramData%\Verdandi Companion Test"
 set "DEST=%~1"
 set "SYSTEM=0"
@@ -17,6 +18,7 @@ if "%DEST%"=="" (
 )
 if not exist "%SRC1%\Contents" ( echo ERROR: the folder "%SRC1%" is missing. Unzip the whole zip file first, then run install.cmd. & goto :fail )
 if not exist "%SRC2%\Contents" ( echo ERROR: the folder "%SRC2%" is missing. Unzip the whole zip file first, then run install.cmd. & goto :fail )
+if not exist "%SRC3%\Contents" ( echo ERROR: the folder "%SRC3%" is missing. Unzip the whole zip file first, then run install.cmd. & goto :fail )
 
 if "%SYSTEM%"=="1" (
   net session >nul 2>&1
@@ -48,6 +50,7 @@ if not exist "%REC%\installed.txt" type nul > "%REC%\installed.txt"
 
 call :copyone "%SRC1%" "Verdandi Companion Test 6 mono.vst3" || goto :fail
 call :copyone "%SRC2%" "Verdandi Companion Test 3 stereo.vst3" || goto :fail
+call :copyone "%SRC3%" "Verdandi Companion Test SINGLE.vst3" || goto :fail
 rem stage P1: the runtime (norns, SuperCollider ...) goes into a folder of its own below ProgramData, never into the folder of the standalone Verdandi; runtime.txt tells the plug-in where it is
 if exist "%HERE%runtime\norns-companion.exe" (
   echo Installing the Verdandi runtime into: %REC%\runtime  ^(this takes a minute^)
@@ -65,6 +68,7 @@ echo.
 echo Done. Installed:
 echo     %DEST%\Verdandi Companion Test 6 mono.vst3
 echo     %DEST%\Verdandi Companion Test 3 stereo.vst3
+echo     %DEST%\Verdandi Companion Test SINGLE.vst3
 if exist "%REC%\runtime.txt" echo     %REC%\runtime  ^(the Verdandi runtime^)
 echo List of what was installed: %REC%\installed.txt
 if "%SYSTEM%"=="1" echo Next: start Ableton Live and rescan plug-ins ^(Preferences - Plug-ins - Rescan^), or just restart Live.

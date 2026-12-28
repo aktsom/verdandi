@@ -22,6 +22,9 @@ static const Steinberg::FUID kControllerUID(0x2CA4104F, 0x6DAC4A38, 0x923DB699, 
 #elif COMPANION_VARIANT == 2
 static const Steinberg::FUID kProcessorUID(0xDE615785, 0xD6904068, 0xB40FAA83, 0x0D0C412B);
 static const Steinberg::FUID kControllerUID(0x2E76FE48, 0xEFAC4278, 0x90B9C65E, 0x6B3C186C);
+#elif COMPANION_VARIANT == 3
+static const Steinberg::FUID kProcessorUID(0x72FFC5CC, 0x9650B23C, 0x21A242E3, 0xC51A625E);
+static const Steinberg::FUID kControllerUID(0xFB7EB069, 0xB693D9BB, 0x2CC74DF3, 0x29B19D87);
 #else
 #error "add the class ids of the new variant here (random numbers, never reused)"
 #endif

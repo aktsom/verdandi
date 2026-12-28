@@ -1,3 +1,6 @@
+## S3 PASSED (owner test on build 34cdca0, Live 12.4.17, 6 mono, buffer 128)
+- Sidechain track -> MIX "in" meter, heard with the monitor up, "No Input" silent, track switch clean, monitor level and chosen track kept after save/close/reopen. Details: `plugin/docs/phase-s3.md` (last section). Hardware checklist item marked passed.
+
 ## S3 fix 1: the input was switched off again by norns' start-up (docs: `plugin/docs/phase-s3.md`, last section)
 - Owner result of 8f2ed0f: "in" flat although "a track feeds it". Cause [code]: `menu.lua check_mic` asks for input OFF when norns is up. Fix: in the plug-in build `verdandi_audio_input()` keeps the Sidechain input on and logs the first five requests. Standalone/macOS/Linux unchanged (identical object code without the define). Test extended; Live part is the owner test. The single-plug-in layout (option A) waits until this passes.
 

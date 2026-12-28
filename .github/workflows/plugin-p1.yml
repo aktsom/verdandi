@@ -33,7 +33,7 @@ jobs:
       - name: build
         run: |
           cmake -S plugin -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVST3_SDK_ROOT="$RUNNER_TEMP/vst3sdk" -DCOMPANION_BUILD="${GITHUB_SHA:0:7}"
-          cmake --build build --target companion_6mono companion_3stereo validator companion_test_host norns-companion
+          cmake --build build --target companion_6mono companion_3stereo companion_single validator companion_test_host norns-companion
       - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
         run: |
           gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
@@ -124,7 +124,7 @@ jobs:
       - name: Steinberg validator
         run: |
           set -o pipefail
-          for v in companion_6mono companion_3stereo; do
+          for v in companion_6mono companion_3stereo companion_single; do
             build/bin/Release/validator "build/VST3/Release/$v.vst3" | tail -4 | tee "$RUNNER_TEMP/val-$v.txt"
             grep -q ' 0 tests failed' "$RUNNER_TEMP/val-$v.txt"
           done
@@ -134,6 +134,7 @@ jobs:
         run: |
           build/bin/Release/companion_test_host build/VST3/Release/companion_6mono.vst3 6 1 "$RUNNER_TEMP/l6.log" "$PWD/build/stub"
           build/bin/Release/companion_test_host build/VST3/Release/companion_3stereo.vst3 3 2 "$RUNNER_TEMP/l3.log" "$PWD/build/stub"
+          build/bin/Release/companion_test_host build/VST3/Release/companion_single.vst3 3+6 mixed "$RUNNER_TEMP/ls.log" "$PWD/build/stub"
 
   windows:
     runs-on: windows-2022
@@ -160,7 +161,7 @@ jobs:
         run: |
           SHORT="${GITHUB_SHA:0:7}"
           cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_ROOT="$(cygpath -m "$RUNNER_TEMP/vst3sdk")" -DCOMPANION_BUILD="$SHORT"
-          cmake --build build --config Release --target companion_6mono companion_3stereo validator companion_test_host norns-companion
+          cmake --build build --config Release --target companion_6mono companion_3stereo companion_single validator companion_test_host norns-companion
       - name: the plug-ins need no extra runtime (imports of the DLLs)
         run: |
           find build/VST3/Release -name '*.vst3' -type f
@@ -172,6 +173,7 @@ jobs:
           B=build/VST3/Release
           build/bin/Release/companion_test_host.exe "$B/companion_6mono.vst3" 6 1 "$(cygpath -w "$RUNNER_TEMP/l6.log")" "$(cygpath -w "$PWD/build/stub")"
           build/bin/Release/companion_test_host.exe "$B/companion_3stereo.vst3" 3 2 "$(cygpath -w "$RUNNER_TEMP/l3.log")" "$(cygpath -w "$PWD/build/stub")"
+          build/bin/Release/companion_test_host.exe "$B/companion_single.vst3" 3+6 mixed "$(cygpath -w "$RUNNER_TEMP/ls.log")" "$(cygpath -w "$PWD/build/stub")"
       - name: logs of the test host (for the record)
         if: always()
         run: head -c 6000 "$RUNNER_TEMP/l6.log" || true
@@ -180,9 +182,10 @@ jobs:
         run: |
           SHORT="${GITHUB_SHA:0:7}"
           cmake -S plugin -B build-spike -G "Visual Studio 17 2022" -A x64 -DVST3_SDK_ROOT="$(cygpath -m "$RUNNER_TEMP/vst3sdk")" -DCOMPANION_BUILD="$SHORT" -DCOMPANION_MIDI_SPIKE=ON
-          cmake --build build-spike --config Release --target companion_6mono companion_3stereo companion_test_host norns-companion validator
+          cmake --build build-spike --config Release --target companion_6mono companion_3stereo companion_single companion_test_host norns-companion validator
           build-spike/bin/Release/companion_test_host.exe "build-spike/VST3/Release/companion_6mono.vst3" 6 1 "$(cygpath -w "$RUNNER_TEMP/s6.log")" "$(cygpath -w "$PWD/build-spike/stub")" spike 0
           build-spike/bin/Release/companion_test_host.exe "build-spike/VST3/Release/companion_3stereo.vst3" 3 2 "$(cygpath -w "$RUNNER_TEMP/s3.log")" "$(cygpath -w "$PWD/build-spike/stub")" spike 0
+          build-spike/bin/Release/companion_test_host.exe "build-spike/VST3/Release/companion_single.vst3" 3+6 mixed "$(cygpath -w "$RUNNER_TEMP/ss.log")" "$(cygpath -w "$PWD/build-spike/stub")" spike 0
           # the Steinberg validator on the probe build (the event output bus must not upset it)
           VERDANDI_MIDI_SPIKE=cc build-spike/bin/Release/validator.exe "build-spike/VST3/Release/companion_6mono.vst3" > "$RUNNER_TEMP/sval.txt" 2>&1 || true
           tail -4 "$RUNNER_TEMP/sval.txt"
@@ -330,7 +333,7 @@ jobs:
         run: |
           set -o pipefail
           P="$RUNNER_TEMP/unz/Verdandi-Companion-Test"
-          for n in "Verdandi Companion Test 6 mono" "Verdandi Companion Test 3 stereo"; do
+          for n in "Verdandi Companion Test 6 mono" "Verdandi Companion Test 3 stereo" "Verdandi Companion Test SINGLE"; do
             $PW/bin/Release/validator.exe "$P/$n.vst3" > "$RUNNER_TEMP/val.txt" 2>&1 || true
             tail -4 "$RUNNER_TEMP/val.txt"
             grep -q ' 0 tests failed' "$RUNNER_TEMP/val.txt"

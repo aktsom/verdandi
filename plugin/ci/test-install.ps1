@@ -5,6 +5,7 @@ $ErrorActionPreference = 'Stop'
 $env:COMPANION_NO_PAUSE = '1'
 $n6 = 'Verdandi Companion Test 6 mono.vst3'
 $n3 = 'Verdandi Companion Test 3 stereo.vst3'
+$n1 = 'Verdandi Companion Test SINGLE.vst3'
 $sys = Join-Path $env:CommonProgramFiles 'VST3'
 $rec = Join-Path $env:ProgramData 'Verdandi Companion Test'
 function Fail($m) { Write-Host "FAIL: $m"; exit 1 }
@@ -27,7 +28,7 @@ Set-Content -Path $otherFile -Value 'keep'
 
 Write-Host '--- install to the shared folder'
 Run 'install.cmd' $null
-foreach ($n in @($n6, $n3)) {
+foreach ($n in @($n6, $n3, $n1)) {
     $dll = Join-Path $sys "$n\Contents\x86_64-win\$n"
     if (-not (Test-Path $dll)) { Fail "missing $dll" }
 }
@@ -47,7 +48,7 @@ $lines = @(Get-Content (Join-Path $rec 'installed.txt') | Where-Object { $_ -lik
 Write-Host "record has $($lines.Count) vst3 lines"
 Write-Host '--- uninstall'
 Run 'uninstall.cmd' $null
-foreach ($n in @($n6, $n3)) { if (Test-Path (Join-Path $sys $n)) { Fail "still there: $n" } }
+foreach ($n in @($n6, $n3, $n1)) { if (Test-Path (Join-Path $sys $n)) { Fail "still there: $n" } }
 if (Test-Path $rec) { Fail 'record folder still there (runtime not removed?)' }
 if (-not (Test-Path (Join-Path $other 'keep.txt'))) { Fail 'unrelated plug-in folder was touched' }
 if (-not (Test-Path $otherFile)) { Fail 'unrelated file was touched' }
@@ -56,11 +57,11 @@ Write-Host '--- install to a folder of its own (names with a space)'
 $custom = Join-Path $env:RUNNER_TEMP 'my plugins\VST3'
 if (Test-Path $custom) { Remove-Item -Recurse -Force $custom }
 Run 'install.cmd' $custom
-foreach ($n in @($n6, $n3)) {
+foreach ($n in @($n6, $n3, $n1)) {
     if (-not (Test-Path (Join-Path $custom "$n\Contents\x86_64-win\$n"))) { Fail "missing custom $n" }
 }
 Run 'uninstall.cmd' $null
-foreach ($n in @($n6, $n3)) { if (Test-Path (Join-Path $custom $n)) { Fail "still there (custom): $n" } }
+foreach ($n in @($n6, $n3, $n1)) { if (Test-Path (Join-Path $custom $n)) { Fail "still there (custom): $n" } }
 if (Test-Path (Join-Path $env:RUNNER_TEMP 'my plugins\VST3')) { Fail 'the folder that install.cmd made was not removed' }
 if (-not (Test-Path (Join-Path $other 'keep.txt'))) { Fail 'unrelated plug-in folder was touched (custom run)' }
 Remove-Item -Recurse -Force $other, $otherFile

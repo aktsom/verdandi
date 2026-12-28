@@ -23,6 +23,7 @@ swap() { # <target> <name>
 }
 swap companion_6mono "Verdandi Companion Test 6 mono"
 swap companion_3stereo "Verdandi Companion Test 3 stereo"
+swap companion_single "Verdandi Companion Test SINGLE"
 sed "s/@COMMIT@/$SHORT/g" "$HERE/../install/README-spike.txt" > "$STAGE/README.txt"
 sed -i 's/\r$//; s/$/\r/' "$STAGE/README.txt"
 ZIP="Verdandi-Companion-Spike-$SHORT.zip"
