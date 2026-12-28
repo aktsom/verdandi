@@ -99,7 +99,20 @@ void verdandi_audio_shutdown(void) { vaud_stop(); }
 
 int verdandi_audio_devices_text(char *out, size_t n) { return vaud_list_text(&VAUD_BACKEND, out, n); }
 
+#ifdef VERDANDI_COMPANION
+/* S3 (plug-in only): the input IS the host's Sidechain bus and stays on. norns' Lua switches the input OFF once it is up (lua/core/menu.lua check_mic: "Windows: always OFF at the start", and the MIC button), which would cut
+ * the Sidechain after the audio start switched it on. Here every request is answered by keeping it on; the first few requests that would have changed it are logged. The standalone's build (no VERDANDI_COMPANION) is below. */
+int verdandi_audio_input(int mic_on, int sys_on) {
+    static int told;
+    if ((!mic_on || sys_on) && told < 5) {
+        told++;
+        fprintf(stderr, "audio: something asked for the input to be %s; in the plug-in the input is the host's Sidechain bus and stays on\n", sys_on ? "SYS" : "OFF");
+    }
+    return vaud_input_set(1, 0);
+}
+#else
 int verdandi_audio_input(int mic_on, int sys_on) { return vaud_input_set(mic_on, sys_on); }
+#endif
 
 void verdandi_audio_measure(void) { vaud_measure_start(); }
 

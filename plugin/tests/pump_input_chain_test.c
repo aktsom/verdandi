@@ -54,6 +54,12 @@ int main(void) {
     feed(&host, 60, 1, 0.5f, &done);
     CHECK(s->in_peak_db > -12.0 && s->in_peak_db < -3.0, "a track on the Sidechain: the input meter moves (%.1f dB, a 0.5 tone is -6 dB)", s->in_peak_db);
     CHECK(cipc_load(&host.sh->comp_in_live) == 1, "the AUDIO page's state says the Sidechain is in use");
+    /* the real start-up order: norns' Lua asks for the input OFF once it is up (menu.lua check_mic) and the MIC button / SYS are asked for: the plug-in keeps the Sidechain input on */
+    CHECK(verdandi_audio_input(0, 0) == 0, "the start-up OFF request is answered");
+    CHECK(s->input == VAUD_IN_MIC, "after the start-up OFF request the input is still ON: input %d", (int)s->input);
+    CHECK(verdandi_audio_input(0, 1) == 0 && s->input == VAUD_IN_MIC, "a SYS request does not take the input away either: input %d", (int)s->input);
+    feed(&host, 60, 1, 0.5f, &done);
+    CHECK(s->in_peak_db > -12.0 && s->in_peak_db < -3.0, "after the OFF request a track on the Sidechain still moves the meter (%.1f dB)", s->in_peak_db);
     feed(&host, 250, 0, 0.f, &done);
     CHECK(s->in_peak_db < -30.0, "track removed: the input meter falls back (%.1f dB)", s->in_peak_db);
     CHECK(cipc_load(&host.sh->comp_in_live) == 0, "and the state says silent");
