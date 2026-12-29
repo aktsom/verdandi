@@ -84,6 +84,7 @@ static const bool g_spikeBuild = false; // (the CC probe build is tested with th
     } while (0)
 
 static std::string g_logPath;
+static std::string g_oldLog; // what an earlier host session left in the log (test of the log's session rule)
 static std::string readLog() {
     std::ifstream f(g_logPath, std::ios::binary);
     std::stringstream ss;
@@ -1423,7 +1424,13 @@ int main(int argc, char **argv) {
         setenv("VERDANDI_COMPANION_DIR", argv[5], 1);
 #endif
     }
-    std::remove(g_logPath.c_str());
+    // the log of an earlier host session: it must be kept as .previous when this session writes its first line (checked at the end), and must not be in this session's log
+    for (const char *sfx : {"", ".1", ".previous", ".previous2", ".previous3"}) std::remove((g_logPath + sfx).c_str());
+    g_oldLog = "1999-01-01 00:00:00.000 OLD-SESSION-MARKER (a log from before this host session started)\r\n";
+    {
+        std::ofstream old(g_logPath, std::ios::binary);
+        old << g_oldLog;
+    }
 #ifdef _WIN32
     _putenv_s("VERDANDI_COMPANION_LOG", g_logPath.c_str());
 #else
@@ -1455,7 +1462,7 @@ int main(int argc, char **argv) {
     CHECK(!mod->getFactory().classInfos().empty(), "no classes");
     if (!found) return 1;
     // nothing may have been written or started by a scan
-    CHECK(readLog().empty(), "the log was written during load (it must stay quiet while scanning)");
+    CHECK(readLog() == g_oldLog, "the log was written during load (it must stay quiet while scanning: only the old session's line is in it, and it was not moved)");
 
     HostApplication host;
     if (argc > 6 && std::string(argv[6]) == "spike") {
@@ -2309,6 +2316,20 @@ int main(int argc, char **argv) {
     shutdown(B);
     shutdown(A);
     mod.reset();
+    {   // the log (plugin/src/log_policy.h): the session before is kept, and the heartbeat line does not bury the others
+        std::this_thread::sleep_for(std::chrono::milliseconds(400));
+        std::ifstream pf(g_logPath + ".previous", std::ios::binary);
+        std::stringstream ps;
+        ps << pf.rdbuf();
+        const std::string cur = readLog();
+        CHECK(ps.str().find("OLD-SESSION-MARKER") != std::string::npos, "log: the log of the session before is kept as .previous");
+        CHECK(cur.find("OLD-SESSION-MARKER") == std::string::npos && cur.find("---- ") != std::string::npos, "log: this session's log starts new (and does not hold the old lines)");
+        size_t hb = 0, lines = 0;
+        for (size_t p = 0; (p = cur.find("heartbeat:", p)) != std::string::npos; p += 10) hb++;
+        for (char c : cur) if (c == '\n') lines++;
+        CHECK(hb >= 1, "log: a heartbeat line is written");
+        CHECK(hb * 10 < lines, "log: heartbeat lines are a small part of the log (%zu of %zu lines)", hb, lines);
+    }
     std::printf("\n%d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

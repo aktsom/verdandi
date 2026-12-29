@@ -1146,3 +1146,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## Voice outputs (SINGLE plug-in, owner, Live; docs: plugin/docs/phase-voice-outputs.md)
 - With mlre (or any softcut script) running: PARAMS > SOFTCUT > `voice outputs` = `separate`, a track with "Audio From" = SINGLE / "Voice 1 (mono)": voice 1 plays on that track and is gone from the main mix; choose another input or none: voice 1 comes back in the main mix. `main + out`: both. `main mix`: nothing on the extra tracks (round 2: they were not silent in 766e36d). A stopped mlre track (level 0) is silent on its output too. Save, close, reopen: the setting is kept. The window line and the AUDIO page say which voices are out of main. The Monitor Off case: the track plays nothing in `separate` (the plug-in cannot tell).
+
+## Log files (owner, once)
+- [ ] Install the build, open a set, play a few seconds, close Live, open it again: in `%USERPROFILE%\Verdandi\logs` there are `companion-test.log` (new) and `companion-test.log.previous` (the first session). The new log has few "heartbeat" lines (at play/stop, tempo change, and one every five minutes).

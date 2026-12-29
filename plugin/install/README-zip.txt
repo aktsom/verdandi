@@ -121,7 +121,10 @@ SUPERCOLLIDER EXTENSIONS (mi-UGens such as MiPlaits, sc3-plugins, NamAmp)
 
 THE LOG
   The plug-in writes what the host does to   %USERPROFILE%\Verdandi\logs\companion-test.log
-  (the file is cut at 2 MB; the older part is kept as companion-test.log.1). Paste the relevant lines back when asked.
+  Every time Live (the host program) is started again, the log of the session before is kept: companion-test.log is this session's, companion-test.log.previous the session before,
+  .previous2 and .previous3 the ones before that (nothing older is kept). A file is cut at 2 MB (the older part of the session is then companion-test.log.1). At most five files,
+  about 10 MB in all, normally far less. The "heartbeat" line (what the transport does) is written when play/stop, the tempo or the block size changes, and once in five minutes otherwise.
+  If something went wrong, do not reinstall first: the lines that tell what happened are in these files. Paste the relevant lines back when asked.
   The companion's own logs: %USERPROFILE%\Verdandi\companion\instances\norns NN\logs\   (NN: the working folder this instance has borrowed; the newest log is the one of the instance you just used. Builds before P2e used id-<id>\logs)
     norns.log (every line starts with the seconds since the start), sclang.log (SuperCollider's own output), norns-out.log,
     engine-diagnosis.txt (only when the engine was slow or failed: what sclang was doing), engine-reason.txt (why, in plain words, only when it failed).
@@ -176,7 +179,7 @@ PUSH 2 AND THE MIDI MAP PRESET "push 2" (build of P2g)
   Ctrl+S (and other Live shortcuts) in the norns window do not reach Live: click on Live first. The norns window is a program of its own.
 
 LOG SIZE
-  The logs of the plug-in and of the program next to it never grow without limit: at 5 MB a log moves to name.1.log (the older one is replaced). At most 26 log files, about 130 MB in all. You do not have to delete anything.
+  The logs of the program next to the plug-in never grow without limit: at 5 MB a log moves to name.1.log (the older one is replaced). At most 26 of them, about 120 MB in all. The plug-in's own log (companion-test.log and its four siblings) is at most about 10 MB. You do not have to delete anything.
 
 THE STANDALONE WITH PUSH 2 (Verdandi-Standalone-P2g-<commit>.zip, same release)
   The Windows standalone built from the same commit. Unpack it into a NEW empty folder (it holds a folder called Verdandi: never unpack over your 0.10.22 folder). Do not use update-and-run.cmd of this build (it fetches the older windows-latest).

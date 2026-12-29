@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "log_policy.h"
 #include "version.h"
 #include "shared_info.h"
 
@@ -40,6 +41,7 @@ struct State {
     fs::path path;
     bool pathDone = false;
     bool announced = false;
+    bool sessionRotated = false; // once per host process (the log thread stops and starts again when the last instance goes and a new one comes): the log of the sessions before is kept
 };
 
 State &S() {
@@ -185,7 +187,7 @@ std::string describe(const LogRecord &r) {
 
 std::uintmax_t capBytes() {
     static const std::uintmax_t cap = [] {
-        std::uintmax_t c = 5u << 20;
+        std::uintmax_t c = 2u << 20; // per file; at most five files (this session, its older half, three sessions before): about 10 MB in all
         if (const char *e = std::getenv("VERDANDI_LOG_CAP_BYTES")) {
             char *end = nullptr;
             unsigned long long v = std::strtoull(e, &end, 10);
@@ -205,7 +207,11 @@ bool writeLines(State &st, std::vector<std::string> &lines) {
     }
     std::error_code ec;
     fs::create_directories(st.path.parent_path(), ec);
-    // a log that grew past the cap (5 MB; VERDANDI_LOG_CAP_BYTES for the CI test) is kept as .1 (the older .1 is replaced) and a new one is started
+    if (!st.sessionRotated) { // the first line of this host session: the log of the session before is kept as .previous (and the ones before it as .previous2, .previous3)
+        st.sessionRotated = true;
+        rotateForNewSession(st.path);
+    }
+    // a log that grew past the cap (2 MB; VERDANDI_LOG_CAP_BYTES for the CI test) is kept as .1 (the older .1 is replaced) and a new one is started
     if (fs::exists(st.path, ec) && fs::file_size(st.path, ec) > capBytes()) {
         fs::path old = st.path;
         old += ".1";

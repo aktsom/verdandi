@@ -9,6 +9,7 @@
 #include "companion_config.h"
 #include "link.h"
 #include "log.h"
+#include "log_policy.h"
 #include "midi_out.h"
 #include "shared_info.h"
 
@@ -72,6 +73,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     bool lastPlaying_ = false;
     int64_t sinceBeat_ = 0, winSamples_ = 0;
     std::chrono::steady_clock::time_point lastHbAt_{};
+    HeartbeatGate hbGate_; // when the log gets a heartbeat line (log_policy.h)
     int32_t minBlock_ = 0x7fffffff, maxBlock_ = 0;
     std::chrono::steady_clock::time_point winStart_;
     bool speedWarned_ = false;

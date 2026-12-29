@@ -1082,14 +1082,17 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         auto nowHb = std::chrono::steady_clock::now();
         if (std::chrono::duration<double>(nowHb - lastHbAt_).count() < 2.0) return kResultOk;
         lastHbAt_ = nowHb;
-        LogRecord r;
-        r.type = LT_HEARTBEAT;
-        r.v[0] = tempo; r.v[1] = ppq; r.v[2] = I.speed.load(std::memory_order_relaxed); r.v[3] = (double)I.blocks.load(std::memory_order_relaxed);
-        r.a = playing ? 1 : 0;
-        r.i = proj;
-        r.b = (uint16_t)minBlock_;
-        r.c = (uint16_t)maxBlock_;
-        push(r);
+        // the line is written when play / stop, the tempo or the range of block sizes changed, and otherwise once in five minutes (log_policy.h); the numbers below are kept every two seconds as before
+        if (hbGate_.due(playing, tempo, (unsigned)minBlock_, (unsigned)maxBlock_, std::chrono::duration<double>(nowHb.time_since_epoch()).count())) {
+            LogRecord r;
+            r.type = LT_HEARTBEAT;
+            r.v[0] = tempo; r.v[1] = ppq; r.v[2] = I.speed.load(std::memory_order_relaxed); r.v[3] = (double)I.blocks.load(std::memory_order_relaxed);
+            r.a = playing ? 1 : 0;
+            r.i = proj;
+            r.b = (uint16_t)minBlock_;
+            r.c = (uint16_t)maxBlock_;
+            push(r);
+        }
         I.minSeen.store(minBlock_, std::memory_order_relaxed);
         I.maxSeen.store(maxBlock_, std::memory_order_relaxed);
         minBlock_ = 0x7fffffff;

@@ -54,6 +54,9 @@ jobs:
           g++ -std=c++14 -Wall -Icrone/src plugin/tests/crone_voice_test.cc -o "$RUNNER_TEMP/crone_voice_test"
           "$RUNNER_TEMP/crone_voice_test"
           lua5.3 plugin/tests/voice_params_test.lua
+          # the plug-in's log: the heartbeat line only when something changed (and every five minutes), and the logs of the earlier host sessions kept (three), nothing older
+          g++ -std=c++17 -Wall -Iplugin/src plugin/tests/log_policy_test.cc -o "$RUNNER_TEMP/log_policy_test"
+          "$RUNNER_TEMP/log_policy_test"
           # P2a (and round 3's clock generator): the per-instance device table and the MIDI clock generator, plain C
           gcc -std=gnu11 -O1 -Wall -Wextra plugin/tests/devices_test.c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/devices_test"
           "$RUNNER_TEMP/devices_test"

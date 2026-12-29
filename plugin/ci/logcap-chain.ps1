@@ -34,7 +34,7 @@ $env:VERDANDI_P2D_ID = $id
 $env:VERDANDI_LOG_CAP_BYTES = "$cap"
 $env:VERDANDI_COMPANION_TEST_SCRIPT = '/home/we/dust/code/logcap_probe/logcap_probe.lua'
 $plog = Join-Path $env:RUNNER_TEMP 'logcap-plugin.log'
-Remove-Item $plog, "$plog.1" -ErrorAction SilentlyContinue
+Remove-Item $plog, "$plog.1", "$plog.previous", "$plog.previous2", "$plog.previous3" -ErrorAction SilentlyContinue
 $q = { param($x) '"' + $x + '"' }
 $args2 = @((& $q $mod), '6', '1', (& $q $plog), (& $q $runtime), 'p2c', 'session', '45', '-', '-')
 $p = Start-Process -FilePath $TestHost -ArgumentList $args2 -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'logcap-host.out') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'logcap-host.err')
