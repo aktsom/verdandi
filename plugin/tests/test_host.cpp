@@ -1792,9 +1792,20 @@ int main(int argc, char **argv) {
         CHECK(logHas("as the project will keep them: v1;grid1=monome 128 m1000123;arc2=monome arc 4 m1000444", 8000), "the companion's choice is logged by the plug-in");
         uint32_t idD = 0, cntD = 0;
         int32_t testD = 0;
+        // The two log lines above can come from ANOTHER instance (an earlier one whose companion was restarted while this env variable was set), and the companion's text reaches THIS instance's state on the
+        // plug-in's supervisor thread. So wait for the record in D's own state (up to 8 s) instead of taking the state at once; if it never comes, say what the log held (the CI failed this twice on a slow runner)
         std::string stD = stateBytes(D, idD, cntD, testD);
+        for (int t = 0; t < 8000 && stD.find(choice) == std::string::npos; t += 50) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            stD = stateBytes(D, idD, cntD, testD);
+        }
         CHECK(stD.size() == 40 + 12 + choice.size(), "the state carries the record (%zu bytes)", stD.size());
         CHECK(stD.find(choice) != std::string::npos, "the record is in the saved state");
+        if (stD.find(choice) == std::string::npos) {
+            const std::string lg = readLog();
+            size_t from = lg.size() > 6000 ? lg.size() - 6000 : 0;
+            std::printf("--- the last of the log (instance D, id %08x) ---\n%s\n--- end ---\n", idD, lg.c_str() + from);
+        }
         shutdown(D);
         setEnvVar("STUB_DEV_CHOICE", nullptr);
         Inst E;
