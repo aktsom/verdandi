@@ -39,7 +39,7 @@ jobs:
           gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Icrone/src -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
           # P2i: the timing of the host's controller messages (norns' time-based encoder acceleration): the delay each one gets from the host's block timeline, steady and bursty hosts, a stall, the off switch
-          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pace_test.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pace_test"
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Icrone/src -Imatron/src/platform/windows/audio plugin/tests/pace_test.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pace_test"
           "$RUNNER_TEMP/pace_test"
           # S3 (display only): the AUDIO page and the plug-in window say the hand-over from one function
           gcc -std=gnu11 -O1 -Wall -Iplugin/ipc plugin/tests/handover_test.c -o "$RUNNER_TEMP/handover_test"
