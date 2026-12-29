@@ -453,15 +453,11 @@ unsigned vcomp_handover(char *range, size_t n, int *sidechain_live) {
     if (sidechain_live) *sidechain_live = cipc_load(&C.sh->comp_in_live) ? 1 : 0;
     return cipc_handover_chunk(ef);
 }
-/* version 11: norns' choice of "voice outputs" (mode 0 main mix, 1 separate, 2 main + out) and pre/post (1 = post). Called from Lua when the params change; harmless in a plug-in without voice outputs */
-void vcomp_voice_set(int mode, int post) {
+/* version 11, 12: norns' choice of "voice outputs" (mode 0 main mix, 1 separate, 2 main + out). Called from Lua when the param changes; harmless in a plug-in without voice outputs */
+void vcomp_voice_set(int mode) {
     if (mode < 0 || mode > 2) mode = 0;
     g_vtap.mode = mode;
-    g_vtap.post = post ? 1 : 0;
-    if (mapped) {
-        cipc_store(&C.sh->comp_voice_mode, (uint64_t)mode);
-        cipc_store(&C.sh->comp_voice_post, post ? 1 : 0);
-    }
+    if (mapped) cipc_store(&C.sh->comp_voice_mode, (uint64_t)mode);
 }
 /* what the AUDIO page says: 1 if this plug-in has voice outputs, which voices are in use (bits 0..5) and which are taken out of the main mix now */
 int vcomp_voice_status(unsigned *inuse, unsigned *taken, int *mode) {

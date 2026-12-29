@@ -32,6 +32,7 @@ static inline void clamp(float &x, const float min, const float max) {
 #include "VoiceTapMix.h"
 #include "voice_tap.h"
 static float s_voiceGain[VTAP_VOICES] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f}; /* each voice's gain into the main mix: 0 while it is taken out (ramped in about 10 ms: no click) */
+static float s_tapGain[VTAP_VOICES] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};   /* each voice's gain onto its extra output: 0 in "main mix", 1 otherwise (ramped in about 10 ms: no click when the setting changes) */
 static float s_voiceSr = 48000.f;
 static_assert((int)crone::SoftcutClient::NumVoices == VTAP_VOICES, "the tap carries one channel per softcut voice");
 #endif
@@ -127,13 +128,14 @@ void crone::SoftcutClient::mixOutput(size_t numFrames) {
     }
 }
 #ifdef VERDANDI_COMPANION
-/* the plug-in's norns only: the tap. Each voice's block (pre = as softcut plays it, post = times the voice's own level), and which voices leave the main mix now:
+/* the plug-in's norns only: the tap. Each voice's block (times the voice's own level; silent in the mode "main mix", with a ramp of about 10 ms), and which voices leave the main mix now:
  * mode 1 ("separate") and the voice's output in use in the host. Pan, reverb, compressor and the MIX page's levels are on the sum, not here */
 void crone::SoftcutClient::voiceTap(size_t numFrames) {
-    const int post = g_vtap.post;
     size_t n = numFrames > VTAP_MAX ? VTAP_MAX : numFrames;
+    const float tapTarget = crone::voicetap::sends(g_vtap.mode) ? 1.f : 0.f;
     for (int v = 0; v < NumVoices; ++v) {
-        crone::voicetap::fill(g_vtap.buf[v], output[v].buf[0], n, cut.getPlayFlag(v) && enabled[v], post != 0, outLevel[v]);
+        crone::voicetap::fill(g_vtap.buf[v], output[v].buf[0], n, cut.getPlayFlag(v) && enabled[v], outLevel[v]);
+        crone::voicetap::scale(g_vtap.buf[v], g_vtap.buf[v], n, s_tapGain[v], tapTarget, 1.f / (0.01f * s_voiceSr));
     }
     const unsigned taken = crone::voicetap::taken(g_vtap.mode, g_vtap.inuse, NumVoices);
     g_vtap.taken = taken;

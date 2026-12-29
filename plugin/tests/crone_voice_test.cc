@@ -1,6 +1,6 @@
-// crone_voice_test.cc (version 11): the arithmetic of the voice tap (crone/src/VoiceTapMix.h) that SoftcutClient uses in the plug-in's companion. softcut itself is not built here (its source
-// is a submodule that this checkout does not have): what is tested is the code the client calls, with the client's own LogRamp. Checks: pre / post, a voice that does not play, the taken mask,
-// the ramp of the main-mix gain (about 10 ms, no jump, steady at 1 the voice is NOT touched: the old code path), and that "post" uses the same level values as the mix.
+// crone_voice_test.cc (version 11, 12): the arithmetic of the voice tap (crone/src/VoiceTapMix.h) that SoftcutClient uses in the plug-in's companion. softcut itself is not built here (its source
+// is a submodule that this checkout does not have): what is tested is the code the client calls, with the client's own LogRamp. Checks: the voice is sent with its own level, a voice that does not play, the taken mask,
+// the ramp of the main-mix gain (about 10 ms, no jump, steady at 1 the voice is NOT touched: the old code path), that "main mix" sends nothing to the extra outputs (a 10 ms ramp, in place), and that the tap uses the same level values as the mix.
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -17,33 +17,64 @@ int main() {
     std::vector<float> src(n), dst(n), mix(n);
     for (size_t i = 0; i < n; ++i) src[i] = 0.5f * std::sin(0.1f * (float)i);
 
-    // pre: as softcut plays it
+    // the voice times its own level, with the SAME level values the real ramp produces in the mix (the tap works on a copy of the ramp)
     LogRamp lv(sr, 0.05f);
     lv.setTarget(0.5f);
-    voicetap::fill(dst.data(), src.data(), n, true, false, lv);
-    bool same = true;
-    for (size_t i = 0; i < n; ++i) if (dst[i] != src[i]) same = false;
-    CHECK(same, "pre: the voice as it is");
-    // post: times the voice's own level, with the SAME level values the real ramp produces in the mix (the tap works on a copy of the ramp)
     LogRamp real(sr, 0.05f), copy(sr, 0.05f);
     real.setTarget(0.5f);
     copy = real;
-    voicetap::fill(dst.data(), src.data(), n, true, true, copy);
+    voicetap::fill(dst.data(), src.data(), n, true, copy);
     double maxdiff = 0;
     for (size_t i = 0; i < n; ++i) { float l = real.update(); maxdiff = std::fmax(maxdiff, std::fabs(dst[i] - src[i] * l)); }
-    CHECK(maxdiff == 0.0, "post: the tap uses exactly the level values of the mix (max difference %g)", maxdiff);
+    CHECK(maxdiff == 0.0, "the tap uses exactly the level values of the mix (max difference %g)", maxdiff);
     LogRamp r2(sr, 0.05f), r3(sr, 0.05f);
     r2.setTarget(0.25f);
     r3 = r2;
-    voicetap::fill(dst.data(), src.data(), n, true, true, r2);
+    voicetap::fill(dst.data(), src.data(), n, true, r2);
     CHECK(true, "(the copy was taken by value: the original ramp stays where it was)");
     float a = r3.update(), b = r2.update(); // r2 was passed by value, so it is still at its start, as r3 is
     CHECK(a == b, "the ramp that was passed in did not move (%g %g)", a, b);
     // a voice that does not play: silence, whatever the buffer holds
-    voicetap::fill(dst.data(), src.data(), n, false, true, lv);
+    voicetap::fill(dst.data(), src.data(), n, false, lv);
     bool zero = true;
     for (size_t i = 0; i < n; ++i) if (dst[i] != 0.f) zero = false;
     CHECK(zero, "a voice that does not play is silence");
+
+    // a script that stops a voice by setting its level to 0 (mlre does): the output is silent too (it carries the voice's level)
+    {
+        LogRamp zl(sr, 0.0f);
+        zl.setTarget(0.f);
+        zl.update();
+        std::vector<float> o(n, 1.f);
+        voicetap::fill(o.data(), src.data(), n, true, zl);
+        bool z0 = true;
+        for (size_t i = 0; i < n; ++i) if (o[i] != 0.f) z0 = false;
+        CHECK(z0, "a voice at level 0 is silent on its output (mlre stops a track that way)");
+    }
+    // which modes send to the extra outputs
+    CHECK(!voicetap::sends(0) && voicetap::sends(1) && voicetap::sends(2) && !voicetap::sends(7), "main mix sends nothing; separate and main + out send");
+    // the tap's own ramp, in place (SoftcutClient::voiceTap): main mix -> silent on the output in about 10 ms, no jump; back in the same way
+    {
+        const float st2 = 1.f / (0.01f * sr);
+        std::vector<float> buf(n);
+        float tg = 1.f; // steady "send": the buffer is not touched
+        for (size_t i = 0; i < n; ++i) buf[i] = src[i];
+        CHECK(!voicetap::scale(buf.data(), buf.data(), n, tg, voicetap::sends(2) ? 1.f : 0.f, st2) && buf[5] == src[5], "separate / main + out, steady: the output is the voice, untouched");
+        int bl = 0;
+        double lastRatioJump = 0;
+        while (tg > 0.f && bl < 20) {
+            for (size_t i = 0; i < n; ++i) buf[i] = 1.f;
+            voicetap::scale(buf.data(), buf.data(), n, tg, voicetap::sends(0) ? 1.f : 0.f, st2);
+            for (size_t i = 1; i < n; ++i) lastRatioJump = std::fmax(lastRatioJump, std::fabs(buf[i] - buf[i - 1]));
+            bl++;
+        }
+        CHECK(tg == 0.f && bl * n >= 480 && bl * n <= 480 + 256 && lastRatioJump <= st2 * 1.01, "to main mix: the output goes to silence in about 10 ms with no step larger than one ramp step (%d blocks, %.5f)", bl, lastRatioJump);
+        for (size_t i = 0; i < n; ++i) buf[i] = 1.f;
+        voicetap::scale(buf.data(), buf.data(), n, tg, 0.f, st2);
+        bool allz2 = true;
+        for (size_t i = 0; i < n; ++i) if (buf[i] != 0.f) allz2 = false;
+        CHECK(allz2, "main mix, steady: the output is exactly silent");
+    }
 
     // the taken mask: only in "separate", only voices whose output is in use
     CHECK(voicetap::taken(0, 0x3f, 6) == 0, "main mix: nothing is taken out");

@@ -1,4 +1,4 @@
-# Softcut voices on the extra outputs: discussion note (built: see phase-voice-outputs.md, which also corrects the "post" wording below)
+# Softcut voices on the extra outputs: discussion note (built: see phase-voice-outputs.md, which also corrects the "post" wording below; the pre/post setting discussed here was removed after the owner's test, only "post" is left)
 
 Owner's wish: the six softcut voices on the SINGLE plug-in's extra outputs, easy to use: one switch "voice outputs" (main mix / separate / main + out), a voice leaves the main mix only when its own output is in use in Live, a second setting pre / post for the level, engines stay on main, and how a voice appears on both a mono bus and a stereo pair.
 

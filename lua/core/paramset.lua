@@ -78,7 +78,6 @@ local system_param_ids  =  {
   SOFTCUT = true,
   monitor_mode = true,
   voice_outputs = true,
-  voice_out_level = true,
   headphone_gain = true,
   comp_ratio = true
 }

@@ -3,7 +3,7 @@
  * (audio_device.c, jack_null.c) and the real verdandi_audio_boot(). A JACK client stands in for crone: in every block it writes the main pair and fills g_vtap the way SoftcutClient::voiceTap does
  * (the real SoftcutClient is tested separately: crone_voice_test.cc). Checks: voice v arrives on the plug-in's side in step with the main pair, sample by sample, for host blocks that are not
  * a multiple of the engine chunk (the carry); the mask of voice outputs in use reaches crone (g_vtap.inuse); what crone says is taken out of the main mix is visible to the plug-in (comp_voice_out);
- * the mode and pre/post reach the shared memory; and a plug-in WITHOUT voice outputs (the two older ones: plug_voice_cap 0) gets exactly the old path (no voice data, g_vtap untouched). Linux only.
+ * the mode reaches the shared memory; and a plug-in WITHOUT voice outputs (the two older ones: plug_voice_cap 0) gets exactly the old path (no voice data, g_vtap untouched). Linux only.
  */
 #define _GNU_SOURCE 1
 #include <jack/jack.h>
@@ -21,7 +21,7 @@
 #include "../../crone/src/voice_tap.h"
 
 extern void vcomp_set_exit(int (*fn)(int));
-void vcomp_voice_set(int mode, int post);
+void vcomp_voice_set(int mode);
 int vcomp_voice_status(unsigned *inuse, unsigned *taken, int *mode);
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL "); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -109,11 +109,11 @@ int main(void) {
     CHECK(compared > 20000 && bad_alignment == 0, "... and 97 frames: %d of %d samples out of step", bad_alignment, compared);
     CHECK(seen_inuse == 0x2D && seen_active == 1, "crone sees the plug-in's mask of outputs in use (0x%x) and that voice outputs exist (%u)", seen_inuse, seen_active);
     CHECK(cipc_load(&host.sh->comp_voice_out) == 0x05, "the plug-in is told which voices are out of the main mix (0x%llx)", (unsigned long long)cipc_load(&host.sh->comp_voice_out));
-    vcomp_voice_set(1, 1); /* separate, post */
-    CHECK(g_vtap.mode == 1 && g_vtap.post == 1 && cipc_load(&host.sh->comp_voice_mode) == 1 && cipc_load(&host.sh->comp_voice_post) == 1, "mode and post reach crone and the shared memory");
-    vcomp_voice_set(2, 0); /* main + out, pre */
-    CHECK(g_vtap.mode == 2 && g_vtap.post == 0 && cipc_load(&host.sh->comp_voice_mode) == 2 && cipc_load(&host.sh->comp_voice_post) == 0, "main + out, pre: the same");
-    vcomp_voice_set(7, 1);
+    vcomp_voice_set(1); /* separate */
+    CHECK(g_vtap.mode == 1 && cipc_load(&host.sh->comp_voice_mode) == 1, "the mode reaches crone and the shared memory");
+    vcomp_voice_set(2); /* main + out */
+    CHECK(g_vtap.mode == 2 && cipc_load(&host.sh->comp_voice_mode) == 2, "main + out: the same");
+    vcomp_voice_set(7);
     CHECK(g_vtap.mode == 0, "a mode out of range means main mix");
     /* a plug-in without voice outputs (the two older ones): no voice data, crone's tap is switched off, the main pair is as before */
     cipc_store(&host.sh->plug_voice_cap, 0);

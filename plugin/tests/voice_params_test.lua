@@ -1,4 +1,4 @@
--- version 11 (voice outputs of the SINGLE plug-in): the two PARAMS ("voice outputs", "voice out level"), their place in the SOFTCUT group, what their actions send to C, that they are saved with the
+-- version 11 (voice outputs of the SINGLE plug-in): the PARAM "voice outputs", their place in the SOFTCUT group, what their actions send to C, that they are saved with the
 -- instance like the MIX levels (norns.state.mix, system.state), and that every other build (no _norns.companion_voice_status) and the two older plug-ins (it says false) get the params and the file as before.
 -- run from the repo root: lua5.3 plugin/tests/voice_params_test.lua
 package.path = "lua/?.lua;lua/lib/?.lua;lua/core/?.lua;" .. package.path
@@ -54,38 +54,41 @@ st.save_state()
 check(not read(_path.system .. "system.state"):find("voice", 1, true), "older plug-ins: system.state has no voice line")
 -- the SINGLE plug-in
 P, sent, st = run(true)
-check(P.groups.SOFTCUT == 5, "SINGLE: the SOFTCUT group has 5 params (%s)", tostring(P.groups.SOFTCUT))
+check(P.groups.SOFTCUT == 4 and not P.byid.voice_out_level, "SINGLE: the SOFTCUT group has 4 params, and no pre/post param (%s)", tostring(P.groups.SOFTCUT))
 local i1
 for i, id in ipairs(P.order) do if id == "SOFTCUT" then i1 = i end end
-check(P.order[i1 + 1] == "cut_input_adc" and P.order[i1 + 3] == "cut_input_tape" and P.order[i1 + 4] == "voice_outputs" and P.order[i1 + 5] == "voice_out_level", "SINGLE: voice outputs and voice out level come after the three softcut inputs, in this order")
-local vo, vl = P.byid.voice_outputs, P.byid.voice_out_level
+check(P.order[i1 + 1] == "cut_input_adc" and P.order[i1 + 3] == "cut_input_tape" and P.order[i1 + 4] == "voice_outputs" and P.order[i1 + 5] ~= "voice_out_level", "SINGLE: voice outputs comes after the three softcut inputs")
+local vo = P.byid.voice_outputs
 check(vo.name == "voice outputs" and vo.options[1] == "main mix" and vo.options[2] == "separate" and vo.options[3] == "main + out" and #vo.options == 3, "SINGLE: 'voice outputs': main mix, separate, main + out")
 check(vo.default == 1, "SINGLE: the default is 'main mix' (nothing changes for anyone who does not touch it)")
-check(vl.options[1] == "pre" and vl.options[2] == "post" and #vl.options == 2 and vl.default == 2, "SINGLE: pre, post; the default is post")
-check(vo.save == false and vl.save == false, "SINGLE: not saved with a script's pset (like the MIX levels): they live in the instance's state")
-check(#sent == 1 and sent[1][1] == 1 and sent[1][2] == 2, "SINGLE: the start values (main mix, post) are sent to C once at start-up")
+check(vo.save == false, "SINGLE: not saved with a script's pset (like the MIX levels): it lives in the instance's state")
+check(#sent == 1 and sent[1][1] == 1 and sent[1][2] == nil, "SINGLE: the start value (main mix) is sent to C once at start-up")
 vo.action(2)
-check(sent[#sent][1] == 2 and sent[#sent][2] == 2, "separate -> C gets (2, 2)")
+check(sent[#sent][1] == 2 and sent[#sent][2] == nil, "separate -> C gets 2")
 vo.action(3)
 check(sent[#sent][1] == 3, "main + out -> C gets 3")
-vl.action(1)
-check(sent[#sent][1] == 3 and sent[#sent][2] == 1, "pre -> C gets (3, 1)")
 st.save_state()
 local txt = read(_path.system .. "system.state")
-check(txt:find("norns.state.mix.voice_out = 3\n", 1, true) and txt:find("norns.state.mix.voice_post = 1\n", 1, true), "SINGLE: the choice is written with the instance")
+check(txt:find("norns.state.mix.voice_out = 3\n", 1, true) and not txt:find("voice_post", 1, true), "SINGLE: the choice is written with the instance (and no pre/post line)")
 -- ... and read back by the next start (system.state is a Lua file that sets the keys)
 P, sent, st = run(true)
 local chunk = load(txt, "state", "t", setmetatable({norns = norns}, {__index = _G}))
 check(chunk ~= nil, "the saved state loads")
 local env = setmetatable({}, {__index = _G}); env.norns = {state = st}
 local ch2 = load(txt, "state", "t", env); ch2()
-check(st.mix.voice_out == 3 and st.mix.voice_post == 1, "SINGLE: read back: separate-mode values come back (%s, %s)", tostring(st.mix.voice_out), tostring(st.mix.voice_post))
+check(st.mix.voice_out == 3, "SINGLE: read back: main + out comes back (%s)", tostring(st.mix.voice_out))
 -- a state file from before this version (no voice lines) leaves the defaults
 P, sent, st = run(true)
 local old = txt:gsub("norns%.state%.mix%.voice_[a-z]+ = %d\n", "")
 local env2 = setmetatable({}, {__index = _G}); env2.norns = {state = st}
 load(old, "state", "t", env2)()
-check(st.mix.voice_out == 1 and st.mix.voice_post == 2, "SINGLE: a state file without the voice lines keeps main mix / post")
+check(st.mix.voice_out == 1, "SINGLE: a state file without the voice lines keeps main mix")
+-- a state file saved by build 766e36d has a voice_post line: it is read and ignored, and not written again
+P, sent, st = run(true)
+local env3 = setmetatable({}, {__index = _G}); env3.norns = {state = st}
+load(txt .. "norns.state.mix.voice_post = 1\n", "state", "t", env3)()
+st.save_state()
+check(st.mix.voice_out == 3 and not read(_path.system .. "system.state"):find("voice_post", 1, true), "SINGLE: an older state file with voice_post loads and the line is not written again")
 -- the project's snapshot writes system.state as soon as the choice changes (it watches norns.state.mix every second), so the project carries it without waiting for a script load
 do
   P, sent, st = run(true)
@@ -99,11 +102,8 @@ do
   st.mix.voice_out = 2
   snap.mix_check()
   check(saves == 1, "snapshot: a changed 'voice outputs' is written at once")
-  st.mix.voice_post = 1
   snap.mix_check()
-  check(saves == 2, "snapshot: a changed pre/post is written at once")
-  snap.mix_check()
-  check(saves == 2, "snapshot: and only once")
+  check(saves == 1, "snapshot: and only once")
 end
 if fails > 0 then print(fails .. " failed"); os.exit(1) end
 print("voice params: all passed")

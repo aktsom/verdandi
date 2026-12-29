@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 11u
+#define CIPC_VERSION 12u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
@@ -150,12 +150,11 @@ typedef struct {
     volatile uint64_t comp_in_blocks;    /* blocks the companion took input from */
     volatile uint64_t comp_in_short;     /* blocks whose input was shorter than announced (should stay 0) */
     volatile uint64_t comp_in_live;      /* 1 while the last block carried input, 0 when it did not (for the AUDIO page and the log) */
-    /* version 11 (voice outputs of the SINGLE plug-in): softcut's six voices on the extra outputs. The voices travel in vfifo with the SAME indices as the main pair (pushed and popped together, so they have exactly the main output's latency) */
+    /* version 11, 12 (voice outputs of the SINGLE plug-in; 12 took the pre/post field out): softcut's six voices on the extra outputs. The voices travel in vfifo with the SAME indices as the main pair (pushed and popped together, so they have exactly the main output's latency) */
     volatile uint64_t plug_voice_cap;    /* 1: this plug-in has voice outputs (the SINGLE plug-in); 0: the two older variants (nothing below is used) */
     volatile uint64_t plug_voice_mask;   /* bit v (0..5): the output of voice v+1 is in use in the host (its mono bus or its stereo pair is switched on); written by the plug-in when the host switches buses */
     volatile uint64_t comp_voice_out;    /* bit v: voice v+1 is taken out of the main mix right now (for the window and the AUDIO page) */
-    volatile uint64_t comp_voice_mode;   /* 0 main mix, 1 separate, 2 main + out (as norns' setting says; for the window) */
-    volatile uint64_t comp_voice_post;   /* 1 = post (after the voice's level), 0 = pre */
+    volatile uint64_t comp_voice_mode;   /* 0 main mix (nothing on the extra outputs), 1 separate, 2 main + out (as norns' setting says; for the window) */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */

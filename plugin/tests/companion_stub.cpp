@@ -256,7 +256,6 @@ int main(int argc, char **argv) {
             }
             const uint64_t mask = cipc_load(&s->plug_voice_mask);
             cipc_store(&s->comp_voice_mode, 1);   // as if norns were on "separate": the window shows what the plug-in reads back
-            cipc_store(&s->comp_voice_post, 1);
             cipc_store(&s->comp_voice_out, mask);
             if (const char *vr = std::getenv("STUB_VOICE_REPORT")) {
                 if (FILE *f = std::fopen(vr, "wb")) { std::fprintf(f, "mask=%llu\n", (unsigned long long)mask); std::fclose(f); }

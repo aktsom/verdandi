@@ -58,7 +58,6 @@ struct SharedInfo {
     std::atomic<uint32_t> latencyFrames{0};   // what the plug-in tells the host (the FIFO prime)
     std::atomic<uint32_t> voiceOut{0};        // version 11 (SINGLE): bit v = voice v+1 is out of the main mix now (from the companion)
     std::atomic<uint32_t> voiceMode{0};       // 0 main mix, 1 separate, 2 main + out (norns' setting "voice outputs")
-    std::atomic<uint32_t> voicePost{1};       // 1 post, 0 pre
     std::atomic<uint32_t> sidechainLive{0};   // S3: 1 while the last block carried Sidechain input (from the companion)
     std::atomic<uint32_t> engineFrames{0};    // what the engine adds (from the companion)
     std::atomic<uint64_t> midiPreDropped{0}; // MIDI that came while Verdandi was not running (starting, offline)
