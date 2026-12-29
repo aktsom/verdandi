@@ -1141,5 +1141,5 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - Choose a track in the Sidechain chooser of the Verdandi device: norns' MIX input meter moves; a looper or delay script hears it. "No Input": silent. Another track while playing: no crash, no noise. The monitor starts at -inf in the plug-in (D-S3-1 b): turn it up on the MIX page to hear the input.
 
 
-## Single plug-in (option A, owner, Live)
+## Single plug-in (option A, owner, Live) - PASSED by the owner on build 7f706a1 (Windows 11, Live 12.4.17)
 - Install the zip, rescan, add "Verdandi Companion Test SINGLE" to a MIDI track. On another audio track, "Audio From": the plug-in's outputs are listed as written ("Voices 1+2 (stereo)" ..., "Voice 1 (mono)" ...). With the test-tone button on, a mono bus and a stereo bus carry what the names say (mono voice n = the pitch of voice n in the stereo pair). Sidechain input and MIDI still work. If Live handles the 10 buses badly: tell the owner of the repo; the stereo buses can be dropped by a build setting.
