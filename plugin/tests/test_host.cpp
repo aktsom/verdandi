@@ -2194,6 +2194,9 @@ int main(int argc, char **argv) {
     // ---- stage P1: the companion path, against the stand-in norns-companion (tests/companion_stub.cpp)
     if (argc > 5) {
         Inst D;
+        const std::string voiceRep = g_logPath + ".voices";
+        std::remove(voiceRep.c_str());
+        if (tagged) setEnvVar("STUB_VOICE_REPORT", voiceRep.c_str()); // version 11: the stand-in (it sees plug_voice_cap) reports the mask of voice outputs in use
         CHECK(createInst(mod, host, D, audio, nullptr), "create instance D");
         CHECK(prepare(D, kRealtime, 1), "prepare D (starts the companion)");
         CHECK(D.proc->getLatencySamples() > 0, "latency is reported (%u)", D.proc->getLatencySamples());
@@ -2217,11 +2220,86 @@ int main(int argc, char **argv) {
         for (float v : r2[0]) sumL += (double)v * v;
         CHECK(sumL > 0.0, "still playing");
         CHECK(logHas("Verdandi companion", 3000) || logHas("companion", 3000), "the log mentions the companion");
-        // aux buses stay silent (stems are P2)
-        for (size_t ch = 2; ch < r2.size(); ch++) {
+        // aux buses stay silent (stems are P2) in the two older plug-ins; in the single plug-in they carry softcut's voices (version 11), tested below
+        for (size_t ch = 2; ch < r2.size() && !tagged; ch++) {
             double mx = 0;
             for (float v : r2[ch]) mx = std::max(mx, (double)std::fabs(v));
             CHECK(mx == 0.0, "aux channel %zu is silent (%g)", ch, mx);
+        }
+        if (tagged) {
+            // ---- version 11: voice outputs. The stand-in companion sends voice v as (150 + 110 v) Hz at 0.10 + 0.05 v. "Voice n (mono)" must carry voice n; "Voices 1+2 (stereo)" voice 1 left and voice 2 right
+            // (and so on); nothing else on them; an inactive bus stays silent; the plug-in tells the companion which voices' outputs are in use (a voice counts when its mono bus OR its pair is on)
+            auto voiceCheck = [&](const char *what, const std::vector<bool> &chanOn) {
+                std::vector<std::vector<float>> rv(D.bufs.size());
+                for (int k = 0; k < 24; k++) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    std::vector<std::vector<float>> t;
+                    record(D, 512, t);
+                    for (size_t c = 0; c < t.size(); c++) rv[c].insert(rv[c].end(), t[c].begin(), t[c].end());
+                }
+                const int N = 8192;
+                const int nst = g_stereoAux;
+                for (size_t ch = 2; ch < rv.size(); ch++) {
+                    const int a = (int)ch - 2;
+                    const int v = a < 2 * nst ? a : a - 2 * nst; // the voice this channel carries
+                    const float *x = rv[ch].data() + (rv[ch].size() - N);
+                    if (!chanOn[ch]) {
+                        double mx = 0;
+                        for (int i = 0; i < N; i++) mx = std::max(mx, (double)std::fabs(x[i]));
+                        CHECK(mx == 0.0, "voices (%s): channel %zu (bus off) is silent (%g)", what, ch, mx);
+                        continue;
+                    }
+                    const double want = 0.10 + 0.05 * v;
+                    const double got = toneLevel(x, N, 150.0 + 110.0 * v);
+                    CHECK(std::fabs(got - want) < 0.15 * want, "voices (%s): channel %zu carries voice %d (level %.4f, want %.4f)", what, ch, v + 1, got, want);
+                    for (int o = 0; o < 6; o++) {
+                        if (o == v) continue;
+                        const double leak = toneLevel(x, N, 150.0 + 110.0 * o);
+                        CHECK(leak < 0.05 * want, "voices (%s): channel %zu has %.4f of voice %d", what, ch, leak, o + 1);
+                    }
+                }
+            };
+            auto readMask = [&]() { int m = -1; std::ifstream f(voiceRep); std::string l; std::getline(f, l); std::sscanf(l.c_str(), "mask=%d", &m); return m; };
+            std::vector<bool> allOn(D.bufs.size(), true);
+            voiceCheck("all buses on", allOn);
+            CHECK(readMask() == 63, "voices: with every bus on, the companion is told that all six voices' outputs are in use (mask %d)", readMask());
+            // the main output is untouched by all this (the stand-in's own 440 Hz left / 880 Hz right)
+            {
+                std::vector<std::vector<float>> rm(D.bufs.size());
+                for (int k = 0; k < 24; k++) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    std::vector<std::vector<float>> t;
+                    record(D, 512, t);
+                    for (size_t c = 0; c < 2; c++) rm[c].insert(rm[c].end(), t[c].begin(), t[c].end());
+                }
+                const size_t N = 8192;
+                CHECK(toneLevel(rm[0].data() + rm[0].size() - N, (int)N, 440.0) > 0.3 && toneLevel(rm[1].data() + rm[1].size() - N, (int)N, 880.0) > 0.15, "voices: the main output still carries norns' own sound");
+            }
+            // the mono bus of voice 1 (bus 1 + stereo buses + 0) is switched off: the pair still carries voice 1, so the voice stays "in use"
+            const int monoBus1 = 1 + g_stereoAux + 0, pairBus1 = 1 + 0, monoBus2 = 1 + g_stereoAux + 1;
+            auto setBus = [&](int b, bool on) { D.comp->activateBus(kAudio, kOutput, b, on); D.busOn[b] = on; };
+            auto chanMask = [&]() { std::vector<bool> m(D.bufs.size(), false); int ch = 0; for (int b = 0; b < D.nBus; b++) for (int c = 0; c < D.busCh[b]; c++, ch++) m[ch] = D.busOn[b] && b != 0; return m; };
+            setBus(monoBus1, false);
+            voiceCheck("mono bus of voice 1 off", chanMask());
+            CHECK(readMask() == 63, "voices: voice 1 is still in use while its stereo pair is on (mask %d)", readMask());
+            setBus(pairBus1, false); // now neither the pair nor the mono bus of voices 1 is on: voice 1 is not in use; voice 2 still is (its mono bus)
+            voiceCheck("voice 1's buses off", chanMask());
+            CHECK(readMask() == 62, "voices: no output of voice 1 is on: bit 0 is clear, the others stay (mask %d)", readMask());
+            setBus(monoBus2, false); // voice 2 now has no bus either (its pair is off)
+            voiceCheck("voices 1 and 2 off", chanMask());
+            CHECK(readMask() == 60, "voices: voices 1 and 2 have no output on (mask %d)", readMask());
+            setBus(monoBus1, true); setBus(pairBus1, true); setBus(monoBus2, true);
+            // the test tones own the extra outputs while they are on (a tone is the test of what a bus carries)
+            sendParam(D, kParamTones, 1.0);
+            {
+                std::vector<std::vector<float>> t;
+                for (int k = 0; k < 8; k++) { std::this_thread::sleep_for(std::chrono::milliseconds(20)); record(D, 1024, t); }
+                std::vector<std::vector<float>> u;
+                record(D, 8192, u);
+                const float *x = u[2].data() + 4096;
+                CHECK(toneLevel(x, 4096, channelHz(2)) > 0.01 && toneLevel(x, 4096, 150.0) < 0.2 * toneLevel(x, 4096, channelHz(2)), "voices: with the tones on, the extra outputs carry the test tones, not the voices");
+            }
+            sendParam(D, kParamTones, 0.0);
         }
         shutdown(D);
         CHECK(logHas("stopped", 3000) || logHas("stop", 3000), "the log reports the companion stopped");

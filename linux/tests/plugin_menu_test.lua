@@ -68,6 +68,28 @@ _norns.audio_info = function() return {rate = 44100, frames = 1024, engine_ms = 
 _norns.companion_handover = function() return 1024, "23-46 ms", true end
 audio.redraw()
 check(#tooWide == 0, "every line fits at the widest numbers: " .. table.concat(tooWide, "; "))
+-- voice outputs (the SINGLE plug-in, protocol 11): without the C function the page is drawn as before; with it the footer tells which voices are out of the main mix
+check(audio.voice_lines() == nil and shown("host owns sound card") and shown("sidechain: in use"), "other plug-ins: no voice lines, the footer as before")
+local vs = {true, 63, 0, 0}
+_norns.companion_voice_status = function() return table.unpack(vs) end
+local function page() audio.redraw(); return table.concat(drawn, "|") end
+local p = page()
+check(p:find("voices: in main mix", 1, true) and p:find("host owns sound card", 1, true), "main mix: says the voices are in the main mix")
+vs = {true, 3, 0, 1}
+p = page()
+check(p:find("voices: none out", 1, true) and not p:find("Monitor Off", 1, true), "separate, no output in use: none out, no Monitor Off warning")
+vs = {true, 3, 3, 1}
+p = page()
+check(p:find("out of main: 1 2", 1, true) and p:find("Monitor Off = silent", 1, true), "separate, voices 1 and 2 in use: 'out of main: 1 2' and the Monitor Off limit")
+vs = {true, 63, 63, 1}
+check(page():find("out of main: all", 1, true) ~= nil, "separate, all six: 'out of main: all'")
+vs = {true, 4, 0, 2}
+p = page()
+check(p:find("voices: main + out", 1, true) and not p:find("Monitor Off", 1, true), "main + out: says so")
+vs = {true, 4, 36, 1}
+check(page():find("out of main: 3 6", 1, true) ~= nil, "separate, voices 3 and 6: 'out of main: 3 6'")
+check(#tooWide == 0, "the voice lines fit the screen: " .. table.concat(tooWide, "; "))
+_norns.companion_voice_status = nil
 check(audio.forget_exclusive() == false, "forget_exclusive does nothing here")
 audio.key(2, 1)
 check(pages[#pages] == "SYSTEM", "K2 goes back to SYSTEM")

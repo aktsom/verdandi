@@ -160,6 +160,9 @@ class SoftcutClient : public Client<2, 2> {
     void clearBusses(size_t numFrames);
     void mixInput(size_t numFrames);
     void mixOutput(size_t numFrames);
+#ifdef VERDANDI_COMPANION
+    void voiceTap(size_t numFrames); // the plug-in's norns only (crone/src/voice_tap.h)
+#endif
 };
 } // namespace crone
 

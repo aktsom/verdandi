@@ -1143,3 +1143,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## Single plug-in (option A, owner, Live) - PASSED by the owner on build 7f706a1 (Windows 11, Live 12.4.17)
 - Install the zip, rescan, add "Verdandi Companion Test SINGLE" to a MIDI track. On another audio track, "Audio From": the plug-in's outputs are listed as written ("Voices 1+2 (stereo)" ..., "Voice 1 (mono)" ...). With the test-tone button on, a mono bus and a stereo bus carry what the names say (mono voice n = the pitch of voice n in the stereo pair). Sidechain input and MIDI still work. If Live handles the 10 buses badly: tell the owner of the repo; the stereo buses can be dropped by a build setting.
+
+## Voice outputs (SINGLE plug-in, owner, Live; docs: plugin/docs/phase-voice-outputs.md)
+- With mlre (or any softcut script) running: PARAMS > SOFTCUT > `voice outputs` = `separate`, a track with "Audio From" = SINGLE / "Voice 1 (mono)": voice 1 plays on that track and is gone from the main mix; choose another input or none: voice 1 comes back in the main mix. `main + out`: both. `pre` against `post` (move the voice's level). Save, close, reopen: both settings are kept. The window line and the AUDIO page say which voices are out of main. The Monitor Off case: the track plays nothing in `separate` (the plug-in cannot tell).

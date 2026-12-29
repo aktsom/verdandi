@@ -231,6 +231,8 @@ static int _host_midi_allow(lua_State *l);
 static int _host_midi_flush(lua_State *l);
 static int _companion_audio_host(lua_State *l);
 static int _companion_handover(lua_State *l);
+static int _companion_voice_outputs(lua_State *l);
+static int _companion_voice_status(lua_State *l);
 static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
@@ -823,6 +825,8 @@ void w_init(void) {
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
     lua_register_norns("host_midi_ports", &_host_midi_ports);   // P2k: the MIDI input ports of the system (the plug-in's companion opens only the ones a mapping names)
     lua_register_norns("host_midi_allow", &_host_midi_allow);
+    lua_register_norns("companion_voice_outputs", &_companion_voice_outputs); // version 11: "voice outputs" and pre/post (the SINGLE plug-in's softcut voices on the extra outputs)
+    lua_register_norns("companion_voice_status", &_companion_voice_status);
     lua_register_norns("companion_handover", &_companion_handover); // S3: chunk, delay text and the Sidechain state for the AUDIO page
     lua_register_norns("companion_audio_host", &_companion_audio_host); // P2y: the host's block size (frames), for the read-only AUDIO page; only in the companion
     lua_register_norns("host_midi_flush", &_host_midi_flush);   // P2v: lets go of the notes that hang on the device "Verdandi host" (a script stopped); only in the companion
@@ -1993,6 +1997,8 @@ int vcomp_dev_wanted(char *buf, size_t n);
 unsigned vcomp_host_midi_flush(void);
 unsigned vcomp_host_block_frames(void);
 unsigned vcomp_handover(char *range, size_t n, int *sidechain_live); // S3 (audio_backend_pump.c)
+void vcomp_voice_set(int mode, int post); // version 11: voice outputs (audio_backend_pump.c)
+int vcomp_voice_status(unsigned *inuse, unsigned *taken, int *mode);
 void vcomp_dev_set_choice(const char *text);
 void vcomp_snap_put(const char *text);
 void ccg_set_wanted(const char *kind, const char *names);
@@ -2058,6 +2064,25 @@ int _companion_handover(lua_State *l) {
     lua_pushstring(l, range);
     lua_pushboolean(l, live);
     return 3;
+}
+
+/*** version 11: the choice of "voice outputs" (1 main mix, 2 separate, 3 main + out) and pre/post (1 = pre, 2 = post), from PARAMS
+ * @function companion_voice_outputs */
+int _companion_voice_outputs(lua_State *l) {
+    vcomp_voice_set((int)luaL_checkinteger(l, 1) - 1, (int)luaL_checkinteger(l, 2) == 2);
+    return 0;
+}
+/*** version 11: returns has_voice_outputs, the voices whose output is in use (bits 0..5), the voices that are out of the main mix now (bits 0..5), the mode (0..2)
+ * @function companion_voice_status */
+int _companion_voice_status(lua_State *l) {
+    unsigned inuse = 0, taken = 0;
+    int mode = 0;
+    int cap = vcomp_voice_status(&inuse, &taken, &mode);
+    lua_pushboolean(l, cap);
+    lua_pushinteger(l, (lua_Integer)inuse);
+    lua_pushinteger(l, (lua_Integer)taken);
+    lua_pushinteger(l, (lua_Integer)mode);
+    return 4;
 }
 
 int _host_midi_flush(lua_State *l) {

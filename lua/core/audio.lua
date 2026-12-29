@@ -874,7 +874,9 @@ function Audio.add_params()
   end)
 
 
-  params:add_group("SOFTCUT",3)
+  -- the SINGLE plug-in only (protocol 11): _norns.companion_voice_status exists in the plug-in's norns, and says true only for the SINGLE plug-in
+  local voice_outputs = _norns.companion_voice_status ~= nil and (_norns.companion_voice_status()) and true or false
+  params:add_group("SOFTCUT", voice_outputs and 5 or 3)
 
   params:add_control("cut_input_adc", "input adc",
     cs.new(-math.huge,18,'db',0,norns.state.mix.cut_input_adc,"dB"))
@@ -899,6 +901,29 @@ function Audio.add_params()
       audio.level_tape_cut(util.dbamp(x))
       norns.state.mix.cut_input_tape = x
     end)
+
+  if voice_outputs then
+    -- softcut's six voices on the plug-in's extra outputs ("Voice 1 (mono)" ... and the stereo pairs). main mix: as always. separate: a voice whose output is in use in the host leaves the
+    -- main mix. main + out: it is in both. A voice whose output is not in use stays in the main mix. Both settings are saved with the instance (system.state) like the MIX levels.
+    local function voice_send()
+      _norns.companion_voice_outputs(norns.state.mix.voice_out, norns.state.mix.voice_post)
+    end
+    params:add_option("voice_outputs", "voice outputs", {"main mix", "separate", "main + out"}, norns.state.mix.voice_out)
+    params:set_action("voice_outputs",
+      function(x)
+        norns.state.mix.voice_out = x
+        voice_send()
+      end)
+    params:set_save("voice_outputs", false)
+    params:add_option("voice_out_level", "voice out level", {"pre", "post"}, norns.state.mix.voice_post)
+    params:set_action("voice_out_level",
+      function(x)
+        norns.state.mix.voice_post = x
+        voice_send()
+      end)
+    params:set_save("voice_out_level", false)
+    voice_send()
+  end
 
 end
 

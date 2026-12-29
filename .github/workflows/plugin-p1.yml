@@ -36,7 +36,7 @@ jobs:
           cmake --build build --target companion_6mono companion_3stereo companion_single validator companion_test_host norns-companion
       - name: norns side on Linux (pump backend with the plug-in's protocol, host clock source)
         run: |
-          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
+          gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Icrone/src -Imatron/src/platform/windows/audio plugin/tests/pump_test.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_test"
           "$RUNNER_TEMP/pump_test"
           # P2i: the timing of the host's controller messages (norns' time-based encoder acceleration): the delay each one gets from the host's block timeline, steady and bursty hosts, a stall, the off switch
           gcc -std=gnu11 -O1 -Wall -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio plugin/tests/pace_test.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pace_test"
@@ -45,8 +45,15 @@ jobs:
           gcc -std=gnu11 -O1 -Wall -Iplugin/ipc plugin/tests/handover_test.c -o "$RUNNER_TEMP/handover_test"
           "$RUNNER_TEMP/handover_test"
           # S3: the companion's real audio start (audio_win.c with VERDANDI_COMPANION, audio_device.c, the pump): the input is on by itself, silent while nothing is chosen, the meter moves with the Sidechain
-          gcc -std=gnu11 -O1 -Wall -DVERDANDI_COMPANION -Iplugin/tests -Iplugin/ipc -Imatron/src/platform/windows/audio -Imatron/src/platform/windows/jack_null/include -Imatron/src/platform/windows -Imatron/src plugin/tests/pump_input_chain_test.c matron/src/platform/windows/audio/audio_win.c matron/src/platform/windows/audio/audio_device.c matron/src/platform/windows/audio/audio_bridge_host.c matron/src/platform/windows/audio/exit_win.c matron/src/platform/windows/jack_null/jack_null.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_input_chain_test"
+          gcc -std=gnu11 -O1 -Wall -DVERDANDI_COMPANION -Iplugin/tests -Iplugin/ipc -Icrone/src -Imatron/src/platform/windows/audio -Imatron/src/platform/windows/jack_null/include -Imatron/src/platform/windows -Imatron/src plugin/tests/pump_input_chain_test.c matron/src/platform/windows/audio/audio_win.c matron/src/platform/windows/audio/audio_device.c matron/src/platform/windows/audio/audio_bridge_host.c matron/src/platform/windows/audio/exit_win.c matron/src/platform/windows/jack_null/jack_null.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_input_chain_test"
           "$RUNNER_TEMP/pump_input_chain_test"
+          # version 11 (voice outputs of the SINGLE plug-in): softcut's six voices through the REAL pump and card layer, in step with the main pair, for host blocks that are not a multiple of the engine block and for
+          # engine blocks that are not a divisor of the pump's chunk (the card layer's priming); a plug-in without voice outputs gets the old path. Then the arithmetic of the tap (crone's own LogRamp)
+          gcc -std=gnu11 -O1 -Wall -DVERDANDI_COMPANION -Iplugin/tests -Iplugin/ipc -Icrone/src -Imatron/src/platform/windows/audio -Imatron/src/platform/windows/jack_null/include -Imatron/src/platform/windows -Imatron/src plugin/tests/pump_voice_test.c matron/src/platform/windows/audio/audio_win.c matron/src/platform/windows/audio/audio_device.c matron/src/platform/windows/audio/audio_bridge_host.c matron/src/platform/windows/audio/exit_win.c matron/src/platform/windows/jack_null/jack_null.c matron/src/platform/windows/audio/audio_backend_pump.c matron/src/platform/windows/audio/vcomp_clockgen.c matron/src/platform/windows/companion/comp_devices.c -lpthread -lm -lrt -o "$RUNNER_TEMP/pump_voice_test"
+          for pr in 128 192 64; do VERDANDI_AUDIO_PERIOD=$pr "$RUNNER_TEMP/pump_voice_test"; done
+          g++ -std=c++14 -Wall -Icrone/src plugin/tests/crone_voice_test.cc -o "$RUNNER_TEMP/crone_voice_test"
+          "$RUNNER_TEMP/crone_voice_test"
+          lua5.3 plugin/tests/voice_params_test.lua
           # P2a (and round 3's clock generator): the per-instance device table and the MIDI clock generator, plain C
           gcc -std=gnu11 -O1 -Wall -Wextra plugin/tests/devices_test.c matron/src/platform/windows/companion/comp_devices.c -o "$RUNNER_TEMP/devices_test"
           "$RUNNER_TEMP/devices_test"

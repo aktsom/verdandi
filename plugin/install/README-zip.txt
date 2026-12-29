@@ -18,8 +18,11 @@ Three plug-ins are in this zip (use whichever you want, all can be installed tog
                                      ("Voice 1 (mono)" ... "Voice 6 (mono)"). All extra outputs are off until you choose them in another track's "Audio From".
   Verdandi Companion Test 6 mono     a stereo main output + SIX mono extra outputs
   Verdandi Companion Test 3 stereo   a stereo main output + THREE stereo extra outputs
-The extra outputs are silent today (nothing from Verdandi is sent to them yet); with the test-tone button on, each has its own pitch, and "Voice n (mono)" has the
+In the SINGLE plug-in the extra outputs carry softcut's six voices (see below); in the two older plug-ins they are silent. With the test-tone button on, each extra output has its own pitch, and "Voice n (mono)" has the
 same pitch as voice n in the stereo pairs. Level is low (-24 dB, the Gain knob changes it).
+Voice outputs (SINGLE only): in norns, PARAMS > SOFTCUT > "voice outputs": main mix (as always), separate (a voice whose output a Live track has chosen leaves the main mix and goes only to that output), main + out (both).
+"voice out level": pre or post (post = after the voice's own level, without pan, reverb and compressor). A voice whose output nobody has chosen stays in the main mix.
+Limit: Live counts an output as chosen even when that track is on Monitor Off: in "separate" that voice is then silent. The status window and the AUDIO page say which voices are out of the main mix.
 A project made with one of the three plug-ins cannot be opened with another (Live knows them as different plug-ins). Use only one kind of Verdandi plug-in in one Live set.
 
 INSTALL (default, for all users)

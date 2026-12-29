@@ -403,7 +403,7 @@ M.ticks = 0
 local function mix_key()
   local m = norns and norns.state and norns.state.mix
   if not m then return nil end
-  return table.concat({tostring(m.output), tostring(m.input), tostring(m.monitor), tostring(m.engine), tostring(m.cut), tostring(m.tape)}, ",")
+  return table.concat({tostring(m.output), tostring(m.input), tostring(m.monitor), tostring(m.engine), tostring(m.cut), tostring(m.tape), tostring(m.voice_out), tostring(m.voice_post)}, ",") -- (version 11: the SINGLE plug-in's "voice outputs" and its pre/post live here too; in every other plug-in these two stay nil: the key never changes for them)
 end
 function M.mix_check()
   local k = mix_key()

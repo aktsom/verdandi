@@ -12,6 +12,7 @@
 #include "pluginterfaces/vst/ivstprocesscontext.h"
 #include "public.sdk/source/common/pluginview.h"
 
+#include "companion_config.h"
 #include "controller.h"
 #include "ids.h"
 #include "../ipc/companion_ipc.h"
@@ -164,6 +165,12 @@ class CompanionView : public CPluginView {
                     cipc_handover_range_text(ho, sizeof ho, si->engineFrames.load(), (uint32_t)si->sampleRate.load());
                     n += std::snprintf(buf + n, sizeof buf - n, "Latency %u frames (plug-in), hand-over chunk %u frames, delay %s (up to %u frames = %.1f ms; not added to the latency)   Underruns %llu   Dropped blocks %llu   Restarts %llu\r\n", si->latencyFrames.load(), (unsigned)cipc_handover_chunk(si->engineFrames.load()), ho, si->engineFrames.load(), si->sampleRate.load() > 0 ? 1000.0 * si->engineFrames.load() / si->sampleRate.load() : 0.0, (unsigned long long)si->linkUnderruns.load(), (unsigned long long)si->linkDropped.load(), (unsigned long long)si->linkRestarts.load());
                     n += std::snprintf(buf + n, sizeof buf - n, "Sidechain into norns' input: %s\r\n", si->sidechainLive.load() ? "a track feeds it" : "nothing (silent)");
+                    if (kVoiceOutputs) { // version 11: softcut's voices on the extra outputs (norns PARAMS > SOFTCUT > voice outputs)
+                        const uint32_t vm = si->voiceMode.load(), vo = si->voiceOut.load();
+                        std::string list;
+                        for (int v = 0; v < 6; v++) if ((vo >> v) & 1u) list += (list.empty() ? "" : " ") + std::to_string(v + 1);
+                        n += std::snprintf(buf + n, sizeof buf - n, "Voice outputs (norns PARAMS > SOFTCUT): %s, level %s   Voices out of the main mix now: %s%s\r\n", vm == 1 ? "separate" : vm == 2 ? "main + out" : "main mix", si->voicePost.load() ? "post" : "pre", list.empty() ? "none" : list.c_str(), list.empty() ? "" : "   (a track on Monitor Off still counts as in use: that voice is then silent)");
+                    }
                 }
                 n += std::snprintf(buf + n, sizeof buf - n, "Companion: blocks %llu   MIDI in %llu   MIDI not played: while starting %llu, during offline passes %llu   lost %llu   Verdandi sees tempo %.3f ppq %.4f jumps %llu\r\n", (unsigned long long)si->linkCompBlocks.load(), (unsigned long long)si->linkCompMidi.load(), (unsigned long long)si->midiDropStarting.load(), (unsigned long long)si->midiDropOffline.load(), (unsigned long long)si->linkMidiLost.load(), si->compTempo.load(), si->compPpq.load(), (unsigned long long)si->compJumps.load());
             }

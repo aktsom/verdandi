@@ -34,6 +34,33 @@ local function lines()
 end
 m.lines = lines
 
+-- the SINGLE plug-in only (voice outputs, protocol 11): the two lines about softcut's voices (21 characters at most each). nil in the other plug-ins and builds (the page is then drawn as before).
+-- The second line is the known limit: Live counts a bus as in use as soon as a track has it chosen, even a track on Monitor Off (nothing reaches it): the voice is then out of the main mix and silent.
+local function voice_lines()
+  if not _norns.companion_voice_status then return nil end
+  local cap, inuse, taken, mode = _norns.companion_voice_status()
+  if not cap then return nil end
+  local first
+  if mode == 1 then
+    if (taken or 0) == 0 then
+      first = "voices: none out"
+    elseif taken == 63 then
+      first = "out of main: all"
+    else
+      local l = {}
+      for v = 0, 5 do if (taken >> v) & 1 == 1 then l[#l + 1] = tostring(v + 1) end end
+      first = "out of main: " .. table.concat(l, " ")
+    end
+  elseif mode == 2 then
+    first = "voices: main + out"
+  else
+    first = "voices: in main mix"
+  end
+  local second = (mode == 1 and (taken or 0) ~= 0) and "Monitor Off = silent" or "host owns sound card"
+  return first, second
+end
+m.voice_lines = voice_lines
+
 m.key = function(n, z)
   if n == 2 and z == 1 then _menu.set_page("SYSTEM") end
 end
@@ -45,21 +72,32 @@ m.redraw = winui.wrap(function()
   screen.level(15)
   screen.move(0, 10)
   screen.text("AUDIO (read only)")
-  local y = 19
+  local v1, v2 = voice_lines()
+  local pitch = v1 and 7 or 8 -- the SINGLE plug-in has one more line: the rows and footer lines are 7 px apart there (still 8 px everywhere else)
+  local y = v1 and 18 or 19
   for _, row in ipairs(lines()) do
     screen.level(10)
     screen.move(0, y)
     screen.text(row[1])
     screen.move(52, y)
     screen.text(row[2])
-    y = y + 8
+    y = y + pitch
   end
   screen.level(4)
-  screen.move(0, 56)
   local _, _, live = handover()
-  screen.text(live and "sidechain: in use" or "sidechain: silent")
-  screen.move(0, 64)
-  screen.text("host owns sound card")
+  if v1 then
+    screen.move(0, 50)
+    screen.text(live and "sidechain: in use" or "sidechain: silent")
+    screen.move(0, 57)
+    screen.text(v1)
+    screen.move(0, 64)
+    screen.text(v2)
+  else
+    screen.move(0, 56)
+    screen.text(live and "sidechain: in use" or "sidechain: silent")
+    screen.move(0, 64)
+    screen.text("host owns sound card")
+  end
   screen.update()
 end)
 

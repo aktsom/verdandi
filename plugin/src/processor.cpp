@@ -86,6 +86,7 @@ CompanionProcessor::CompanionProcessor() {
         phase_[i] = 0.0;
         inc_[i] = 0.0;
     }
+    if (kVoiceOutputs) voiceBuf_.assign((size_t)CIPC_VOICES * CIPC_MAX_BLOCK, 0.f);
     ++gInstanceCounter; // (only for randomId())
     takeNumber();
     tag_.id.store(randomId());
@@ -489,6 +490,42 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
 }
 
 // ---- audio. nothing here allocates, locks or waits
+uint32_t CompanionProcessor::voiceMask() const {
+    if (!kVoiceOutputs) return 0;
+    const uint32_t act = info_->busActiveMask.load(std::memory_order_relaxed);
+    uint32_t m = 0;
+    for (int v = 0; v < CIPC_VOICES; v++) {
+        const int mono = voiceMonoAux(v), pair = voicePairAux(v);
+        if ((mono >= 0 && ((act >> (1 + mono)) & 1u)) || (pair >= 0 && ((act >> (1 + pair)) & 1u))) m |= 1u << v;
+    }
+    return m;
+}
+
+// version 11: voice v (0..5) goes to its mono bus "Voice v+1 (mono)" and to channel (v & 1) of its pair "Voices ..(stereo)", when those buses are on. The same signal on both when both are on (nothing is doubled in the
+// main mix: the companion takes the voice out of it once). Not while the test tones are on (the tones are the test of what a bus carries), and not while there is no sound from norns (the buses stay silent, as renderTones left them)
+void CompanionProcessor::renderVoices(ProcessData &data) {
+    if (!kVoiceOutputs || voiceFrames_ == 0) return;
+    const uint32_t n = voiceFrames_;
+    const uint32_t total = data.numSamples > 0 ? (uint32_t)data.numSamples : n;
+    for (int b = 1; b < data.numOutputs && b < kBusCount; b++) {
+        AudioBusBuffers &out = data.outputs[b];
+        if (out.numChannels <= 0 || !out.channelBuffers32) continue;
+        if (!((info_->busActiveMask.load(std::memory_order_relaxed) >> b) & 1u)) continue;
+        const int aux = b - 1;
+        for (int32 c = 0; c < out.numChannels && c < auxChannelsOf(aux); c++) {
+            float *buf = out.channelBuffers32[c];
+            if (!buf) continue;
+            const int v = aux < kStereoAux ? 2 * aux + c : aux - kStereoAux;
+            if (v < 0 || v >= CIPC_VOICES) continue;
+            const float *src = voiceBuf_.data() + (size_t)v * CIPC_MAX_BLOCK;
+            const uint32_t k = n < total ? n : total;
+            for (uint32_t i = 0; i < k; i++) buf[i] = src[i];
+            for (uint32_t i = k; i < total; i++) buf[i] = 0.f;
+        }
+        out.silenceFlags = 0;
+    }
+}
+
 void CompanionProcessor::renderTones(ProcessData &data) {
     const int32 n = data.numSamples;
     const float targetGain = (float)dbToLin(info_->gainDb.load(std::memory_order_relaxed));
@@ -500,6 +537,7 @@ void CompanionProcessor::renderTones(ProcessData &data) {
     const float step = n > 0 ? (a1 - a0) / (float)n : 0.f;
     int ch0 = 0;
     const bool silent = a0 == 0.f && a1 == 0.f;
+    tonesAudible_ = !silent;
     for (int32 b = 0; b < data.numOutputs && b < kBusCount; b++) {
         AudioBusBuffers &out = data.outputs[b];
         const int busCh = b == 0 ? kMainChannels : auxChannelsOf(b - 1);
@@ -669,6 +707,8 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
     const uint32_t n = desc.frames > CIPC_MAX_BLOCK ? CIPC_MAX_BLOCK : desc.frames;
     CompanionLink &lk = *link_;
     bool sound = false;
+    voiceFrames_ = 0;
+    if (kVoiceOutputs && lk.active()) cipc_store(&lk.ipc()->sh->plug_voice_mask, voiceMask()); // the companion reads which voices' outputs are in use (written every block: one store, and a restarted companion needs no resend)
     if (offline) {
         info_->offlineSilence.store(true, std::memory_order_relaxed);
         if (lk.active()) cipc_store(&lk.ipc()->sh->plug_offline, 1);
@@ -726,7 +766,15 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
             cipc_plugin_push_block_in(ipc, &desc, mbuf_, nMidi_, inL, inR, nin);
             if (priming_ && cipc_plugin_fifo_level(ipc) >= lk.prime()) priming_ = false;
             if (!priming_) {
-                uint32_t got = cipc_plugin_pop_audio(ipc, L, R, n);
+                uint32_t got;
+                if (kVoiceOutputs) { // version 11: the six voices of the same frames, popped together with the main pair (the same latency); renderVoices puts them on the buses that are on
+                    float *vp[CIPC_VOICES];
+                    for (int j = 0; j < CIPC_VOICES; j++) vp[j] = voiceBuf_.data() + (size_t)j * CIPC_MAX_BLOCK;
+                    got = cipc_plugin_pop_audio_v(ipc, L, R, vp, n);
+                    voiceFrames_ = n;
+                } else {
+                    got = cipc_plugin_pop_audio(ipc, L, R, n);
+                }
                 if (got < n) {
                     cipc_add(&ipc->sh->plug_underruns, 1);
                     priming_ = true;
@@ -990,6 +1038,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         renderMain(data, desc, data.processMode == kOffline || fastRender_);
     }
     renderTones(data);
+    if (kVoiceOutputs && !tonesAudible_) renderVoices(data);
 
     // 5. speed (audio time per wall clock time) and the heartbeat of the log
     winSamples_ += n;

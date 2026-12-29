@@ -2,6 +2,7 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <vector>
 
 #include "public.sdk/source/vst/vstaudioeffect.h"
 
@@ -39,6 +40,11 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     void sendDirty(); // P2m: tells the controller that the project needs saving (it calls the host)
     void push(const LogRecord &r) { ring_.push(r); }
     void renderTones(Steinberg::Vst::ProcessData &data);
+    void renderVoices(Steinberg::Vst::ProcessData &data); // version 11: the SINGLE plug-in's softcut voices on the extra outputs (companion_config.h: kVoiceOutputs)
+    std::vector<float> voiceBuf_;       // 6 voices x CIPC_MAX_BLOCK, made once (the constructor): the last block's voices as the companion sent them
+    bool tonesAudible_ = false;         // this block's test tones are on (they own the extra outputs then)
+    uint32_t voiceFrames_ = 0;          // frames of them that are valid this block (0 = the voices are silence)
+    uint32_t voiceMask() const;         // bit v: the output of voice v+1 is switched on in the host (its mono bus or its stereo pair)
     void renderMain(Steinberg::Vst::ProcessData &data, const cipc_desc &desc, bool offline);
     void queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset);
     void emitMidiOut(Steinberg::Vst::ProcessData &data); // P2v: what norns sent to the device "Verdandi host" goes into this block as VST3 events

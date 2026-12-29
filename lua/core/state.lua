@@ -48,6 +48,11 @@ state.mix.comp_post_gain = 9
 state.mix.cut_input_adc = 0
 state.mix.cut_input_eng = 0
 state.mix.cut_input_tape = -math.huge
+-- the SINGLE plug-in's norns only (voice outputs; the two older plug-ins and every other build get no such key): 1 main mix, 2 separate, 3 main + out / 1 pre, 2 post. Nothing is added to other builds' state or file
+if _norns and _norns.companion_voice_status and (_norns.companion_voice_status()) then
+  state.mix.voice_out = 1
+  state.mix.voice_post = 2
+end
 
 state.clock = {}
 state.clock.source = 1
@@ -172,6 +177,10 @@ state.save_state = function()
   io.write("norns.state.mix.cut_input_adc = " .. norns.state.mix.cut_input_adc .. "\n")
   io.write("norns.state.mix.cut_input_eng = " .. norns.state.mix.cut_input_eng .. "\n")
   io.write("norns.state.mix.cut_input_tape = " .. norns.state.mix.cut_input_tape .. "\n")
+  if norns.state.mix.voice_out then -- the plug-in's norns only (the other builds never have it)
+    io.write("norns.state.mix.voice_out = " .. norns.state.mix.voice_out .. "\n")
+    io.write("norns.state.mix.voice_post = " .. norns.state.mix.voice_post .. "\n")
+  end
   io.write("norns.state.clock.source = " .. norns.state.clock.source .. "\n")
   io.write("norns.state.clock.tempo = " .. norns.state.clock.tempo .. "\n")
   io.write("norns.state.clock.link_quantum = " .. norns.state.clock.link_quantum .. "\n")

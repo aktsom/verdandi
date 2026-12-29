@@ -26,6 +26,8 @@
 #endif
 
 #define CHUNK_MAX 4096
+#include "voice_tap.h" /* crone/src (version 11): the voices tap */
+vtap_t g_vtap;          /* (the one definition: crone's SoftcutClient.cpp, audio_device.c and this file share it; all of them in the plug-in's companion only) */
 
 static cipc_t C;
 static int is_companion, mapped;
@@ -211,6 +213,8 @@ static HANDLE thread;
 static pthread_t thread;
 #endif
 
+/* version 11 (voice outputs of the SINGLE plug-in): softcut's six voices, in step with `carry` (the same frames, so they leave with exactly the main output's latency) */
+static float vcarry[VTAP_VOICES][CHUNK_MAX + 8192];
 static float carry[2 * (CHUNK_MAX + 8192)]; /* interleaved: what crone made but the host has not asked for yet */
 static unsigned carry_n;
 /* S3: the Sidechain's frames, interleaved, in the order of the host blocks. The engine runs ahead of the host by up to one chunk (it makes `carry`), so the input is read one chunk late: the queue starts with one
@@ -449,6 +453,23 @@ unsigned vcomp_handover(char *range, size_t n, int *sidechain_live) {
     if (sidechain_live) *sidechain_live = cipc_load(&C.sh->comp_in_live) ? 1 : 0;
     return cipc_handover_chunk(ef);
 }
+/* version 11: norns' choice of "voice outputs" (mode 0 main mix, 1 separate, 2 main + out) and pre/post (1 = post). Called from Lua when the params change; harmless in a plug-in without voice outputs */
+void vcomp_voice_set(int mode, int post) {
+    if (mode < 0 || mode > 2) mode = 0;
+    g_vtap.mode = mode;
+    g_vtap.post = post ? 1 : 0;
+    if (mapped) {
+        cipc_store(&C.sh->comp_voice_mode, (uint64_t)mode);
+        cipc_store(&C.sh->comp_voice_post, post ? 1 : 0);
+    }
+}
+/* what the AUDIO page says: 1 if this plug-in has voice outputs, which voices are in use (bits 0..5) and which are taken out of the main mix now */
+int vcomp_voice_status(unsigned *inuse, unsigned *taken, int *mode) {
+    if (inuse) *inuse = g_vtap.inuse;
+    if (taken) *taken = g_vtap.taken;
+    if (mode) *mode = g_vtap.mode;
+    return (mapped && cipc_load(&C.sh->plug_voice_cap)) ? 1 : 0; /* (the plug-in sets it when it makes the memory, before the companion starts: it is known before Lua loads) */
+}
 unsigned vcomp_host_block_frames(void) { return __atomic_load_n(&last_host_frames, __ATOMIC_RELAXED); }
 
 static void run_block(const cipc_desc *d, const cipc_midi *ev) {
@@ -553,6 +574,9 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     C.sh->obs_ppq = d->ppq;
     cipc_store(&C.sh->obs_flags, d->flags);
     if (d->flags & CIPC_F_JUMP) cipc_add(&C.sh->obs_jumps, 1);
+    /* version 11: voice outputs: does this plug-in have them, and which voices' outputs are in use in the host (the plug-in writes the mask when Live switches buses) */
+    g_vtap.active = cipc_load(&C.sh->plug_voice_cap) ? 1 : 0;
+    g_vtap.inuse = (unsigned)cipc_load(&C.sh->plug_voice_mask) & 0x3Fu;
     /* S3: this block's Sidechain frames (CIPC_F_INPUT) or silence, appended to the queue in the order of the blocks */
     {
         static float inL[CIPC_MAX_BLOCK], inR[CIPC_MAX_BLOCK];
@@ -580,6 +604,13 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
         }
         if (cb) cb(inp, tmp, k, cb_user);
         memcpy(carry + 2 * (size_t)carry_n, tmp, sizeof(float) * 2 * k);
+        if (g_vtap.active) { /* the voices of this chunk, in step with the main pair: audio_device.c re-blocked them through the same fifo, or silence if it did not */
+            for (int j = 0; j < VTAP_VOICES; j++) {
+                if (g_vtap.out_frames == k) memcpy(vcarry[j] + carry_n, g_vtap.out[j], sizeof(float) * k);
+                else memset(vcarry[j] + carry_n, 0, sizeof(float) * k);
+            }
+            g_vtap.out_frames = 0;
+        }
         carry_n += k;
     }
     for (unsigned i = 0; i < n; i++) {
@@ -588,7 +619,19 @@ static void run_block(const cipc_desc *d, const cipc_midi *ev) {
     }
     carry_n -= n;
     memmove(carry, carry + 2 * (size_t)n, sizeof(float) * 2 * (size_t)carry_n);
-    cipc_comp_push_audio(&C, outL, outR, n);
+    if (g_vtap.active) {
+        static float vout[VTAP_VOICES][CIPC_MAX_BLOCK];
+        const float *vp[VTAP_VOICES];
+        for (int j = 0; j < VTAP_VOICES; j++) {
+            memcpy(vout[j], vcarry[j], sizeof(float) * n);
+            memmove(vcarry[j], vcarry[j] + n, sizeof(float) * carry_n);
+            vp[j] = vout[j];
+        }
+        cipc_store(&C.sh->comp_voice_out, g_vtap.taken);
+        cipc_comp_push_audio_v(&C, outL, outR, vp, n);
+    } else {
+        cipc_comp_push_audio(&C, outL, outR, n);
+    }
     if (cipc_add(&C.sh->comp_blocks, 1) == 1) { /* the first host block: from here on the plug-in shows RUNNING */
         cipc_set_text(&C, "Verdandi is running");
         cipc_store(&C.sh->comp_state, CIPC_ST_RUNNING);

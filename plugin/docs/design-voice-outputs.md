@@ -1,4 +1,4 @@
-# Softcut voices on the extra outputs: discussion note (nothing is built)
+# Softcut voices on the extra outputs: discussion note (built: see phase-voice-outputs.md, which also corrects the "post" wording below)
 
 Owner's wish: the six softcut voices on the SINGLE plug-in's extra outputs, easy to use: one switch "voice outputs" (main mix / separate / main + out), a voice leaves the main mix only when its own output is in use in Live, a second setting pre / post for the level, engines stay on main, and how a voice appears on both a mono bus and a stereo pair.
 
@@ -25,7 +25,7 @@ Total about 3 days. CPU: six copies of one block, far below 0.1 % of a core. Mem
 ## Your five points
 1. **The switch (main mix / separate / main + out):** all three are cheap; "main + out" costs nothing, so I would keep it as the last entry. One setting for all voices, saved with the project; default "main mix" (as today).
 2. **A voice leaves the main mix only when its output is in use:** cheap, as proposed: no connected bus, the voice stays in main. **Known limit:** Live reports a bus as in use as soon as a track has it chosen, whatever that track's Monitor or Arm state. The VST3 interface tells the plug-in nothing about the consumer, so **the plug-in cannot detect a silent track**. What I can add cheaply: the window and the AUDIO page say which voices are currently taken out of main ("voices 1, 2 on their own outputs"), so a silent track is easy to explain; and "main + out" is the safe setting. Also: a voice that has left main is also missing from the norns tape recording and from the reverb send and compressor, which work on the main mix.
-3. **pre / post:** cheap. Honest wording: "pre" = the voice as softcut plays it (before the script's level for that voice); "post" = after the voice's level and the MIX page's softcut level, **without pan, reverb and compressor**, which only exist on the sum. "Post" is therefore close to, not identical with, what the main output carries. Default post.
+3. **pre / post:** cheap. Honest wording: "pre" = the voice as softcut plays it (before the script's level for that voice); "post" = after the voice's own level, **without pan, reverb, compressor and (corrected when it was built) without the MIX page's softcut level either**, which only exist on the sum. "Post" is therefore close to, not identical with, what the main output carries. Default post.
 4. **Engines stay on main:** nothing to build.
 5. **A voice on a mono bus and in a stereo pair:** the mono bus "Voice n (mono)" carries voice n. The pair "Voices 1+2 (stereo)" carries voice 1 on the left and voice 2 on the right (as the test tones do), a convenience for recording two voices on one stereo track; it is not a panned stereo image. A voice counts as "in use" when its mono bus or its pair is active; if both are active both carry the same signal (a copy, nothing is doubled in main, because the voice is removed from main once). No extra setting.
 

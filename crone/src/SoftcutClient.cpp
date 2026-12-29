@@ -27,6 +27,14 @@ static inline void clamp(float &x, const float min, const float max) {
     x = std::max(min, std::min(max, x));
 }
 
+#ifdef VERDANDI_COMPANION
+/* the plug-in's norns only: softcut's voices for the SINGLE plug-in's extra outputs (crone/src/voice_tap.h; g_vtap is defined in audio_backend_pump.c). Not compiled anywhere else */
+#include "VoiceTapMix.h"
+#include "voice_tap.h"
+static float s_voiceGain[VTAP_VOICES] = {1.f, 1.f, 1.f, 1.f, 1.f, 1.f}; /* each voice's gain into the main mix: 0 while it is taken out (ramped in about 10 ms: no click) */
+static float s_voiceSr = 48000.f;
+static_assert((int)crone::SoftcutClient::NumVoices == VTAP_VOICES, "the tap carries one channel per softcut voice");
+#endif
 crone::SoftcutClient::SoftcutClient()
     : Client<2, 2>("softcut") {
     for (unsigned int i = 0; i < NumVoices; ++i) {
@@ -56,6 +64,11 @@ void crone::SoftcutClient::process(jack_nframes_t numFrames) {
             cut.processBlock(v, input[v].buf[0], output[v].buf[0], static_cast<int>(numFrames));
         }
     }
+#ifdef VERDANDI_COMPANION
+    if (g_vtap.active) {
+        voiceTap(numFrames);
+    }
+#endif
     mixOutput(numFrames);
     mix.copyTo(sink[0], numFrames);
 }
@@ -63,6 +76,9 @@ void crone::SoftcutClient::process(jack_nframes_t numFrames) {
 void crone::SoftcutClient::setSampleRate(jack_nframes_t sr) {
     bufDur = (float)BufFrames / sr;
     cut.setSampleRate(sr);
+#ifdef VERDANDI_COMPANION
+    s_voiceSr = (float)sr;
+#endif
 }
 
 void crone::SoftcutClient::clearBusses(size_t numFrames) {
@@ -90,10 +106,40 @@ void crone::SoftcutClient::mixInput(size_t numFrames) {
 void crone::SoftcutClient::mixOutput(size_t numFrames) {
     for (int v = 0; v < NumVoices; ++v) {
         if (cut.getPlayFlag(v) && enabled[v]) {
+#ifdef VERDANDI_COMPANION
+            if (g_vtap.active) {
+                /* the plug-in's norns: a voice that is taken out of the main mix goes in with a gain that moves to 0 (and back to 1) in about 10 ms. Steady at 1 (the normal case): the line below, as before */
+                const float target = (g_vtap.taken >> v) & 1u ? 0.f : 1.f;
+                static MonoBus scaled;
+                if (crone::voicetap::scale(scaled.buf[0], output[v].buf[0], numFrames, s_voiceGain[v], target, 1.f / (0.01f * s_voiceSr))) {
+                    mix.panMixEpFrom(scaled, numFrames, outLevel[v], outPan[v]); /* (the level and pan ramps move on as always) */
+                    continue;
+                }
+            }
+#endif
             mix.panMixEpFrom(output[v], numFrames, outLevel[v], outPan[v]);
         }
+#ifdef VERDANDI_COMPANION
+        else if (g_vtap.active) {
+            s_voiceGain[v] = (g_vtap.taken >> v) & 1u ? 0.f : 1.f; /* a voice that does not play has nothing to ramp: its gain is where it is going (it comes in at full level when it starts) */
+        }
+#endif
     }
 }
+#ifdef VERDANDI_COMPANION
+/* the plug-in's norns only: the tap. Each voice's block (pre = as softcut plays it, post = times the voice's own level), and which voices leave the main mix now:
+ * mode 1 ("separate") and the voice's output in use in the host. Pan, reverb, compressor and the MIX page's levels are on the sum, not here */
+void crone::SoftcutClient::voiceTap(size_t numFrames) {
+    const int post = g_vtap.post;
+    size_t n = numFrames > VTAP_MAX ? VTAP_MAX : numFrames;
+    for (int v = 0; v < NumVoices; ++v) {
+        crone::voicetap::fill(g_vtap.buf[v], output[v].buf[0], n, cut.getPlayFlag(v) && enabled[v], post != 0, outLevel[v]);
+    }
+    const unsigned taken = crone::voicetap::taken(g_vtap.mode, g_vtap.inuse, NumVoices);
+    g_vtap.taken = taken;
+    g_vtap.frames = (unsigned)n;
+}
+#endif
 
 void crone::SoftcutClient::handleCommand(Commands::CommandPacket *p) {
     size_t idx_0 = p->idx_0;

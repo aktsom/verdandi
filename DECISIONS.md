@@ -267,3 +267,6 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## Single plug-in (option A)
 - **D-A-1 (decided by the owner, built):** one plug-in "Verdandi Companion Test SINGLE" with main stereo + 3 stereo buses + 6 mono buses, extra buses inactive by default, new class id, the old two variants kept until it is tested, no shared-memory tag, nothing routed to the extra outputs. The stereo buses can be dropped with one build setting. See `plugin/docs/phase-single.md`.
+
+## Voice outputs (SINGLE plug-in)
+- **D-V-1 (decided by the owner, built):** softcut's six voices on the SINGLE plug-in's extra outputs. Switch "voice outputs": main mix (default), separate, main + out (last). "pre" / "post" (default post), "post" without pan, reverb and compressor. A voice leaves the main mix only when its own output is in use in the host (no setting for that). The Monitor Off case cannot be detected (documented). Engines stay on main. Saved per project like the MIX levels. The status window and the AUDIO page show which voices are out of main. SINGLE only; the two older variants unchanged. Protocol 11.

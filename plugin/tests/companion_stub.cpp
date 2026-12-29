@@ -244,7 +244,27 @@ int main(int argc, char **argv) {
             phase += inc;
         }
         if (phase > 2 * M_PI) phase = std::fmod(phase, 2 * M_PI);
-        cipc_comp_push_audio(&c, L, R, n);
+        if (cipc_load(&s->plug_voice_cap)) { // version 11 (the SINGLE plug-in): the six voices, each its own tone: voice v = (150 + 110 v) Hz at amplitude 0.10 + 0.05 v (the test host finds a voice by its pitch and level)
+            static double vph[CIPC_VOICES];
+            static float vb[CIPC_VOICES][CIPC_MAX_BLOCK];
+            const float *vp[CIPC_VOICES];
+            for (int v = 0; v < CIPC_VOICES; v++) {
+                const double vinc = 2.0 * M_PI * (150.0 + 110.0 * v) / rate;
+                for (unsigned i = 0; i < n; i++) { vb[v][i] = (float)((0.10 + 0.05 * v) * std::sin(vph[v])); vph[v] += vinc; }
+                if (vph[v] > 2 * M_PI) vph[v] = std::fmod(vph[v], 2 * M_PI);
+                vp[v] = vb[v];
+            }
+            const uint64_t mask = cipc_load(&s->plug_voice_mask);
+            cipc_store(&s->comp_voice_mode, 1);   // as if norns were on "separate": the window shows what the plug-in reads back
+            cipc_store(&s->comp_voice_post, 1);
+            cipc_store(&s->comp_voice_out, mask);
+            if (const char *vr = std::getenv("STUB_VOICE_REPORT")) {
+                if (FILE *f = std::fopen(vr, "wb")) { std::fprintf(f, "mask=%llu\n", (unsigned long long)mask); std::fclose(f); }
+            }
+            cipc_comp_push_audio_v(&c, L, R, vp, n);
+        } else {
+            cipc_comp_push_audio(&c, L, R, n);
+        }
         s->obs_tempo = d.tempo;
         s->obs_ppq = d.ppq;
         cipc_store(&s->obs_flags, d.flags);

@@ -63,6 +63,11 @@ static_assert(kBusCount <= 32, "busActiveMask is 32 bits");
 constexpr int auxChannelsOf(int aux) { return aux < kStereoAux ? 2 : 1; } // channels of aux bus `aux` (0 based)
 // the voice a test tone belongs to, from the position `p` of a channel among the aux channels (0 based, buses in order) and the number of stereo aux buses: voice 1 = left of the first stereo bus. In the single plug-in
 // the mono bus "Voice n" has the same pitch as voice n in the stereo pairs, so the two kinds can be compared by ear.
+// version 11: softcut's voices go on the extra outputs (the SINGLE plug-in only; the two older plug-ins and the standalone know nothing of it)
+constexpr bool kVoiceOutputs = COMPANION_SINGLE != 0;
+// the bus (aux index, 0 = the first extra bus) and channel that carry voice v (0..5) as a mono bus, and the stereo bus that carries it in a pair; -1 = this plug-in has no such bus
+constexpr int voiceMonoAux(int v) { return v < kMonoAux ? kStereoAux + v : -1; }
+constexpr int voicePairAux(int v) { return v / 2 < kStereoAux ? v / 2 : -1; }
 constexpr int toneVoice(int p, int stereoAux) { return p < 2 * stereoAux ? p : p - 2 * stereoAux; }
 
 // the test tones. main left and right: C3 and E3. aux channel k (0 based over all aux channels, so with 3 stereo buses the left channel of

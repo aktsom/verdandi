@@ -106,6 +106,8 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
         return false;
     }
     cipc_store(&ipc_.sh->plugin_pid, pidNow());
+    cipc_store(&ipc_.sh->plug_voice_cap, kVoiceOutputs ? 1 : 0); // version 11: only the SINGLE plug-in has voice outputs (the companion reads this before its Lua loads)
+    cipc_store(&ipc_.sh->plug_voice_mask, 0);
     // P2o: this instance's flag "may read the Push's port" is written by the plug-in's active-instance logic (push_active.h) from now on; the current value is written at once
     pushSeen_ = pushActive().lastSeq();
     attachedNo_ = inst;
@@ -308,6 +310,9 @@ void CompanionLink::publishStats() {
     info_->linkMidiLost.store(cipc_load(&s->comp_midi_dropped), std::memory_order_relaxed);
     info_->engineFrames.store((uint32_t)cipc_load(&s->comp_engine_frames), std::memory_order_relaxed);
     info_->sidechainLive.store((uint32_t)cipc_load(&s->comp_in_live), std::memory_order_relaxed);
+    info_->voiceOut.store((uint32_t)cipc_load(&s->comp_voice_out), std::memory_order_relaxed);
+    info_->voiceMode.store((uint32_t)cipc_load(&s->comp_voice_mode), std::memory_order_relaxed);
+    info_->voicePost.store((uint32_t)cipc_load(&s->comp_voice_post), std::memory_order_relaxed);
     info_->compTempo.store(s->obs_tempo, std::memory_order_relaxed);
     info_->compPpq.store(s->obs_ppq, std::memory_order_relaxed);
     info_->compFlags.store(cipc_load(&s->obs_flags), std::memory_order_relaxed);

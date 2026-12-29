@@ -7,7 +7,7 @@ receive the track's MIDI, and save its state in the Ableton project.
 **Stage P0 (passed in Ableton Live 12.4.17): a tone-only test plug-in.** It answered the questions that only Ableton can answer (outputs, tempo and transport, MIDI, saving, two instances, freezing).
 
 **Stage P1 (this folder today): Verdandi runs inside the plug-in.** Loading the plug-in starts a companion Verdandi (`norns-companion.exe`, its own runtime folder); its sound comes out of the
-stereo main output, the track's MIDI reaches it and it follows Live's tempo and transport. The six mono / three stereo extra outputs are present and silent (stems are stage P2). The P0 tones are a switch in
+stereo main output, the track's MIDI reaches it and it follows Live's tempo and transport. The six mono / three stereo extra outputs are silent in the two older plug-ins; in the SINGLE plug-in they carry softcut's six voices (PARAMS > SOFTCUT > voice outputs, `plugin/docs/phase-voice-outputs.md`). The P0 tones are a switch in
 the window (off by default). Details: `docs/phase-p1.md`, decisions: `DECISIONS.md`, state: `STATUS.md`.
 
 ## Separation (hard rules)

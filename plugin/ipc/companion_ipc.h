@@ -33,12 +33,13 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 10u
+#define CIPC_VERSION 11u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
 #define CIPC_FIFO 16384u /* frames of the audio FIFO (power of two) */
 #define CIPC_MAX_BLOCK 8192u
+#define CIPC_VOICES 6 /* version 11: softcut voices that can leave on their own outputs */
 #define CIPC_TEXT 160
 #define CIPC_DEVTEXT 640 /* P2b: the device record and the window lines about real grids and arcs */
 #define CIPC_SNAP 196608 /* P2c: the snapshot of an instance's settings (text, at most this many bytes with its end) */
@@ -149,6 +150,12 @@ typedef struct {
     volatile uint64_t comp_in_blocks;    /* blocks the companion took input from */
     volatile uint64_t comp_in_short;     /* blocks whose input was shorter than announced (should stay 0) */
     volatile uint64_t comp_in_live;      /* 1 while the last block carried input, 0 when it did not (for the AUDIO page and the log) */
+    /* version 11 (voice outputs of the SINGLE plug-in): softcut's six voices on the extra outputs. The voices travel in vfifo with the SAME indices as the main pair (pushed and popped together, so they have exactly the main output's latency) */
+    volatile uint64_t plug_voice_cap;    /* 1: this plug-in has voice outputs (the SINGLE plug-in); 0: the two older variants (nothing below is used) */
+    volatile uint64_t plug_voice_mask;   /* bit v (0..5): the output of voice v+1 is in use in the host (its mono bus or its stereo pair is switched on); written by the plug-in when the host switches buses */
+    volatile uint64_t comp_voice_out;    /* bit v: voice v+1 is taken out of the main mix right now (for the window and the AUDIO page) */
+    volatile uint64_t comp_voice_mode;   /* 0 main mix, 1 separate, 2 main + out (as norns' setting says; for the window) */
+    volatile uint64_t comp_voice_post;   /* 1 = post (after the voice's level), 0 = pre */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
@@ -160,6 +167,7 @@ typedef struct {
     cipc_midi_out out[CIPC_MIDI_OUT];
     float fifo[2][CIPC_FIFO];
     float in_fifo[2][CIPC_FIFO];         /* S3: the Sidechain's frames */
+    float vfifo[CIPC_VOICES][CIPC_FIFO]; /* version 11: the six voices, one mono channel each, same indices as fifo */
 } cipc_shared;
 
 /* why cipc_guest_open failed (cipc_t.why) */
@@ -363,7 +371,8 @@ static inline void cipc_handover_range_text(char *buf, size_t n, uint64_t engine
 }
 
 /* audio thread: `frames` frames into l / r. returns the frames that were really there (the rest of l / r is zeroed). never waits */
-static inline uint32_t cipc_plugin_pop_audio(cipc_t *b, float *l, float *r, uint32_t frames) {
+/* version 11: like cipc_plugin_pop_audio, and the six voices of the same frames go to v[0..5] (a NULL v, or a NULL v[i], takes nothing; what was not there is zeroed) */
+static inline uint32_t cipc_plugin_pop_audio_v(cipc_t *b, float *l, float *r, float *const *v, uint32_t frames) {
     cipc_shared *s = b->sh;
     uint64_t rd = cipc_load(&s->fifo_r), wr = cipc_load(&s->fifo_w);
     uint64_t have = wr - rd;
@@ -374,9 +383,17 @@ static inline uint32_t cipc_plugin_pop_audio(cipc_t *b, float *l, float *r, uint
         r[i] = s->fifo[1][k];
     }
     for (uint32_t i = n; i < frames; i++) l[i] = r[i] = 0.f;
+    if (v) {
+        for (int j = 0; j < CIPC_VOICES; j++) {
+            if (!v[j]) continue;
+            for (uint32_t i = 0; i < n; i++) v[j][i] = s->vfifo[j][(uint32_t)((rd + i) % CIPC_FIFO)];
+            for (uint32_t i = n; i < frames; i++) v[j][i] = 0.f;
+        }
+    }
     cipc_store(&s->fifo_r, rd + n);
     return n;
 }
+static inline uint32_t cipc_plugin_pop_audio(cipc_t *b, float *l, float *r, uint32_t frames) { return cipc_plugin_pop_audio_v(b, l, r, NULL, frames); }
 static inline uint32_t cipc_plugin_fifo_level(cipc_t *b) { return (uint32_t)(cipc_load(&b->sh->fifo_w) - cipc_load(&b->sh->fifo_r)); }
 
 /* ---- the companion side ---- */
@@ -464,7 +481,8 @@ static inline uint32_t cipc_plugin_pop_out(cipc_t *b, cipc_midi_out *dst, uint32
 }
 
 /* writes frames to the FIFO. false when it is full (counted as an overrun) */
-static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r, uint32_t frames) {
+/* version 11: the main pair and, with it, the six voices (v[0..5], one mono block each; NULL = the voices of these frames are silence) */
+static inline int cipc_comp_push_audio_v(cipc_t *b, const float *l, const float *r, const float *const *v, uint32_t frames) {
     cipc_shared *s = b->sh;
     uint64_t wr = cipc_load(&s->fifo_w), rd = cipc_load(&s->fifo_r);
     if (wr - rd + frames > CIPC_FIFO) {
@@ -476,10 +494,14 @@ static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r
         s->fifo[0][k] = l[i];
         s->fifo[1][k] = r[i];
     }
+    for (int j = 0; j < CIPC_VOICES; j++) {
+        for (uint32_t i = 0; i < frames; i++) s->vfifo[j][(uint32_t)((wr + i) % CIPC_FIFO)] = (v && v[j]) ? v[j][i] : 0.f;
+    }
     cipc_store(&s->fifo_w, wr + frames);
     cipc_add(&b->sh->comp_frames, frames);
     return 1;
 }
+static inline int cipc_comp_push_audio(cipc_t *b, const float *l, const float *r, uint32_t frames) { return cipc_comp_push_audio_v(b, l, r, NULL, frames); }
 
 static inline void cipc_set_text(cipc_t *b, const char *text) {
     if (!b->sh) return;

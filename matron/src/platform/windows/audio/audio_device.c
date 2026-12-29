@@ -253,6 +253,26 @@ typedef struct {
 } vfifo;
 static vfifo fi, fo;
 static int fifos_primed;
+#ifdef VERDANDI_COMPANION
+/* version 11 (voice outputs of the SINGLE plug-in): softcut's six voices (crone/src/voice_tap.h) go through a fifo that is pushed and popped in step with `fo`, so they leave with exactly the main pair's delay
+ * and re-blocking. Used only while g_vtap.active (the plug-in has voice outputs); not compiled anywhere else */
+#include "voice_tap.h"
+typedef struct {
+    float v[VTAP_VOICES][FIFO_FRAMES];
+    unsigned head, n;
+} vvfifo;
+static vvfifo vo;
+static void vo_reset(void) { vo.head = vo.n = 0; }
+static void vo_push_block(unsigned E, int have) { /* E frames of the voices of one engine block (silence if crone did not write them) */
+    for (unsigned i = 0; i < E; i++) {
+        if (vo.n >= FIFO_FRAMES) { vo.head = (vo.head + 1) % FIFO_FRAMES; vo.n--; }
+        unsigned k = (vo.head + vo.n) % FIFO_FRAMES;
+        for (int j = 0; j < VTAP_VOICES; j++) vo.v[j][k] = have ? g_vtap.buf[j][i] : 0.f;
+        vo.n++;
+    }
+}
+static void vo_push_silence(unsigned n) { vo_push_block(n, 0); }
+#endif
 static void fifo_reset(vfifo *f) { f->head = f->n = 0; }
 static void fifo_push1(vfifo *f, float l, float r) {
     if (f->n >= FIFO_FRAMES) { /* cannot happen with blocks up to CARDMAX and 1024; if it does, the oldest frame goes */
@@ -563,6 +583,10 @@ static void card_callback(const float *in, float *out, unsigned frames, void *us
         for (unsigned i = 0; i < prime; i++) {
             fifo_push1(&fo, 0.f, 0.f);
         }
+#ifdef VERDANDI_COMPANION
+        vo_reset();
+        vo_push_silence(prime);
+#endif
         S.card_frames = frames;
         S.engine_prime = prime;
         unsigned hf = S.opened.host_frames > frames ? S.opened.host_frames : frames;
@@ -596,6 +620,12 @@ static void card_callback(const float *in, float *out, unsigned frames, void *us
         for (unsigned i = 0; i < E; i++) {
             fifo_push1(&fo, scratch_l[i], scratch_r[i]);
         }
+#ifdef VERDANDI_COMPANION
+        if (g_vtap.active) { /* the voices of this engine block follow the main pair into their fifo; crone wrote them this block or not (then silence) */
+            vo_push_block(E, g_vtap.frames == E);
+            g_vtap.frames = 0;
+        }
+#endif
     }
     if (fo.n < frames) {
         S.card_xruns += 1; /* the engine did not deliver in time: silence for the missing part (counted as a glitch) */
@@ -603,12 +633,24 @@ static void card_callback(const float *in, float *out, unsigned frames, void *us
     }
     for (unsigned i = 0; i < frames; i++) {
         float l = 0.f, r = 0.f;
+#ifdef VERDANDI_COMPANION
+        if (g_vtap.active) { /* the voices of this frame come out of their fifo exactly where the main pair comes out of its own (a missing frame is silence in both) */
+            const int vhave = vo.n > 0 && fo.n > 0;
+            if (frames <= VTAP_MAX) {
+                for (int j = 0; j < VTAP_VOICES; j++) g_vtap.out[j][i] = vhave ? vo.v[j][vo.head] : 0.f;
+            }
+            if (vhave) { vo.head = (vo.head + 1) % FIFO_FRAMES; vo.n--; }
+        }
+#endif
         if (fo.n > 0) {
             fifo_pop1(&fo, &l, &r);
         }
         out[2 * i] = l;
         out[2 * i + 1] = r;
     }
+#ifdef VERDANDI_COMPANION
+    if (g_vtap.active) g_vtap.out_frames = frames <= VTAP_MAX ? frames : 0;
+#endif
     /* the round trip: a click on the output, then the raw input is watched for it */
     if (measure_state == 1) {
         for (unsigned i = 0; i < 8 && i < frames; i++) {
