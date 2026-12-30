@@ -879,9 +879,9 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         loadState(D, bad);
         { MemoryStream ms((void *)bad.data(), (TSize)bad.size()); D.ctrl->setComponentState(&ms); }
         CHECK(lmTitle(D, kParamLiveBase) == "Slot 001", "LM-C: a cut chunk: no names, no crash");
-        std::string small(ms0.getData(), (size_t)ms0.getSize());
-        put32(small, 0x504d4c56u); put32(small, 3); small += "abc";
-        loadState(D, small);
+        std::string tiny(ms0.getData(), (size_t)ms0.getSize());
+        put32(tiny, 0x504d4c56u); put32(tiny, 3); tiny += "abc";
+        loadState(D, tiny);
         CHECK(prepare(D, kRealtime, 1), "LM-C: runs after the cut chunk"); lmPump(D, 10, 5);
         shutdown(D);
     }
