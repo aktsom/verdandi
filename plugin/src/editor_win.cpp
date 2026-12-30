@@ -27,8 +27,9 @@ namespace companion {
 namespace {
 
 constexpr UINT_PTR kTimerId = 1;
-constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203, kIdTones = 204, kIdShow = 205;
-constexpr int kW = 720, kH = 420;
+constexpr int kIdMinus = 201, kIdPlus = 202, kIdPlus10 = 203, kIdTones = 204, kIdShow = 205, kIdLmapTest = 206;
+constexpr int kExtraRow = kLiveMap ? 34 : 0; // version 13: the SINGLE plug-in has a second row of buttons (LIVE MAP); the other plug-ins' window is as it was
+constexpr int kW = 720, kH = 420 + kExtraRow;
 
 class CompanionView : public CPluginView {
   public:
@@ -91,16 +92,22 @@ class CompanionView : public CPluginView {
     void build(HWND h) {
         font_ = CreateFontA(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
         // (P2j) a read-only edit field with a scroll bar: the status text is longer than the window and was cut off in a plain label; long lines wrap, the mouse wheel and the bar scroll
-        text_ = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "starting", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 8, 6, kW - 16, kH - 50, h, nullptr, GetModuleHandleA(nullptr), nullptr);
+        text_ = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "starting", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, 8, 6, kW - 16, kH - 50 - kExtraRow, h, nullptr, GetModuleHandleA(nullptr), nullptr);
         SendMessageA(text_, WM_SETFONT, (WPARAM)font_, TRUE);
         struct B { const char *t; int id, x; } bs[] = {{"Test value -1", kIdMinus, 8}, {"Test value +1", kIdPlus, 150}, {"Test value +10", kIdPlus10, 292}, {"Test tones on/off", kIdTones, 434}, {"Show/hide norns", kIdShow, 576}};
-        for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
+        for (auto &b : bs) CreateWindowExA(0, "BUTTON", b.t, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, b.x, kH - 38 - kExtraRow, 135, 28, h, (HMENU)(INT_PTR)b.id, GetModuleHandleA(nullptr), nullptr);
+        if (kLiveMap) CreateWindowExA(0, "BUTTON", "LIVE MAP test: name and touch all 128 slots (again: end the test)", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 8, kH - 38, 703, 28, h, (HMENU)(INT_PTR)kIdLmapTest, GetModuleHandleA(nullptr), nullptr);
         SetTimer(h, kTimerId, 100, nullptr);
         refresh();
     }
     void button(int id) {
         if (id == kIdShow) { // P2h: the X of the norns window only hides it; this brings it back (and hides it again)
             if (auto si = ctl_->info()) si->showRequests.fetch_add(1);
+            return;
+        }
+        if (id == kIdLmapTest) { // version 13: the 128-slot check (names "test 001" .. "test 128", every slot touched; say how many Live took)
+            ctl_->lmapTestToggle();
+            refresh();
             return;
         }
         if (id == kIdTones) { // the P0 test tones, a fallback switch (off by default)
@@ -176,6 +183,10 @@ class CompanionView : public CPluginView {
             }
             std::string buses;
             for (int b = 0; b < kBusCount; b++) buses += (mask >> b & 1) ? "1" : "0";
+            if (kLiveMap) { // version 13: LIVE MAP
+                const std::string lm = ctl_->lmapStatus();
+                n += std::snprintf(buf + n, sizeof buf - n, "%s", lm.c_str());
+            }
             n += std::snprintf(buf + n, sizeof buf - n, "Output buses on (main first): %s   Active: %s   Blocks: %llu\r\n", buses.c_str(), si->active.load() ? "yes" : "no", (unsigned long long)si->blocks.load());
             n += std::snprintf(buf + n, sizeof buf - n, "Test value: %d   Gain: %.1f dB   Tones: %s   Saved %u times\r\n", si->testValue.load(), si->gainDb.load(), si->tonesOn.load() ? "on" : "off", si->saveCount.load());
             {

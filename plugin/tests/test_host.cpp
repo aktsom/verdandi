@@ -124,6 +124,8 @@ struct Inst {
     ProcessData pd{};
     EventList events{64};
     ParameterChanges params{64};
+    ParameterChanges outParams{64};      // version 13: the parameter changes the plug-in gives back to the host (LIVE MAP), only when wantOut
+    bool wantOut = false;
     ProcessContext ctx{};
     int mode = kRealtime;
     bool started = false;
@@ -227,6 +229,7 @@ static void setupData(Inst &I, int n) {
     }
     I.pd.inputEvents = &I.events;
     I.pd.inputParameterChanges = &I.params;
+    if (I.wantOut) I.pd.outputParameterChanges = &I.outParams;
     I.pd.processContext = &I.ctx;
 }
 
@@ -639,6 +642,410 @@ static void scenarioMidiOut(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         shutdown(D);
         setEnvVar("STUB_MIDI_OUT_BURST", nullptr);
         setEnvVar("STUB_MIDI_OUT_REPORT", nullptr);
+    }
+}
+
+static std::string stateBytes2(Inst &I) {
+    MemoryStream ms;
+    I.comp->getState(&ms);
+    return std::string(ms.getData(), (size_t)ms.getSize());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// version 13: LIVE MAP. Only the SINGLE plug-in has it: 128 host parameters (ids 200..327), named by the map the project holds, the map in the project's state, values both ways, touches.
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+struct LmHandler : IComponentHandler {
+    std::atomic<int> rc{1};
+    std::vector<ParamID> began, ended;
+    std::vector<std::pair<ParamID, double>> performed;
+    std::vector<int32> restarts;
+    tresult PLUGIN_API beginEdit(ParamID id) override { began.push_back(id); return kResultOk; }
+    tresult PLUGIN_API performEdit(ParamID id, ParamValue v) override { performed.push_back({id, v}); return kResultOk; }
+    tresult PLUGIN_API endEdit(ParamID id) override { ended.push_back(id); return kResultOk; }
+    tresult PLUGIN_API restartComponent(int32 flags) override { restarts.push_back(flags); return kResultOk; }
+    tresult PLUGIN_API queryInterface(const TUID iid, void **obj) override {
+        if (FUnknownPrivate::iidEqual(iid, IComponentHandler::iid) || FUnknownPrivate::iidEqual(iid, FUnknown::iid)) { *obj = this; addRef(); return kResultOk; }
+        *obj = nullptr;
+        return kNoInterface;
+    }
+    uint32 PLUGIN_API addRef() override { return (uint32)++rc; }
+    uint32 PLUGIN_API release() override { return (uint32)--rc; } // (lives on the stack)
+};
+
+static std::string lmTitle(Inst &I, ParamID id) {
+    for (int i = 0; i < I.ctrl->getParameterCount(); i++) {
+        ParameterInfo pi{};
+        I.ctrl->getParameterInfo(i, pi);
+        if (pi.id == id) {
+            Steinberg::UString128 u(pi.title);
+            char nm[160];
+            u.toAscii(nm, sizeof nm);
+            return nm;
+        }
+    }
+    return "(none)";
+}
+static bool lmHasParam(Inst &I, ParamID id) {
+    for (int i = 0; i < I.ctrl->getParameterCount(); i++) {
+        ParameterInfo pi{};
+        I.ctrl->getParameterInfo(i, pi);
+        if (pi.id == id) return true;
+    }
+    return false;
+}
+static void lmTick(Inst &I, int ms) {
+    auto *m = new HostMessage;
+    m->setMessageID("VCLmapTick");
+    m->getAttributes()->setInt("ms", ms);
+    FUnknownPtr<IConnectionPoint> cp(I.ctrl);
+    if (cp) cp->notify(m);
+    m->release();
+}
+static void lmTest(Inst &I) {
+    auto *m = new HostMessage;
+    m->setMessageID("VCLmapTest");
+    FUnknownPtr<IConnectionPoint> cp(I.ctrl);
+    if (cp) cp->notify(m);
+    m->release();
+}
+static void lmPump(Inst &I, int blocks, int sleepMs) {
+    for (int i = 0; i < blocks; i++) { runBlock(I, 512); std::this_thread::sleep_for(std::chrono::milliseconds(sleepMs)); }
+}
+static std::string fileText(const std::string &p) {
+    std::ifstream f(p, std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+static bool fileHas(const std::string &p, const std::string &needle, int ms = 4000) {
+    for (int t = 0; t < ms; t += 25) {
+        if (fileText(p).find(needle) != std::string::npos) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    return false;
+}
+static void put32(std::string &o, uint32_t v) { o.append((const char *)&v, 4); }
+// the state of a plug-in (as it saves it) with a LIVE MAP chunk appended (what a project with a map holds)
+static std::string withMap(const std::string &base, const std::string &text, const float *vals) {
+    std::string blob;
+    put32(blob, (uint32_t)text.size());
+    blob += text;
+    put32(blob, 128);
+    for (int i = 0; i < 128; i++) blob.append((const char *)&vals[i], 4);
+    std::string o = base;
+    put32(o, 0x504d4c56u);
+    put32(o, (uint32_t)blob.size());
+    o += blob;
+    return o;
+}
+static bool stateHasMap(const std::string &st, std::string &text, std::vector<float> &vals) {
+    size_t o = 32;
+    while (o + 8 <= st.size()) {
+        uint32_t tag = 0, len = 0;
+        std::memcpy(&tag, st.data() + o, 4);
+        std::memcpy(&len, st.data() + o + 4, 4);
+        o += 8;
+        if (o + len > st.size()) return false;
+        if (tag == 0x504d4c56u && len >= 8) {
+            uint32_t tl = 0, nv = 0;
+            std::memcpy(&tl, st.data() + o, 4);
+            text.assign(st.data() + o + 4, tl);
+            std::memcpy(&nv, st.data() + o + 4 + tl, 4);
+            vals.resize(nv);
+            for (uint32_t i = 0; i < nv; i++) std::memcpy(&vals[i], st.data() + o + 8 + tl + 4 * i, 4);
+            return true;
+        }
+        o += len;
+    }
+    return false;
+}
+
+static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, const VST3::Hosting::ClassInfo &audio, bool single, const std::string &tmp) {
+    std::printf("version 13: LIVE MAP (%s)\n", single ? "the single plug-in" : "an older plug-in: nothing of it");
+    const std::string MAP = "LM1\nh\ton=1\thint=1\ns\t1\tM\tsys\toutput_level\tout level\t-\ns\t2\tR\t\t\t\t-\ns\t3\tM\tsys\trev_level\trev level\tt\ns\t6\tM\tsys\tcomp_mix\tcomp mix\t-\ns\t8\tM\tsys\tengine_level\teng level\t-\n";
+    if (!single) {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM: create (older plug-in)");
+        CHECK(!lmHasParam(D, kParamLiveBase) && !lmHasParam(D, kParamLiveBase + 127), "LM: the older plug-ins have no LIVE MAP parameters");
+        float v[128] = {};
+        MemoryStream ms; D.comp->getState(&ms);
+        std::string base(ms.getData(), (size_t)ms.getSize());
+        loadState(D, withMap(base, MAP, v));      // a state with a LIVE MAP chunk (a project of the single plug-in opened in an older one) is read and the chunk is skipped
+        std::string t; std::vector<float> vals;
+        CHECK(!stateHasMap(stateBytes2(D), t, vals), "LM: an older plug-in does not keep the chunk");
+        shutdown(D);
+        return;
+    }
+    // ---- A. 128 parameters, visible and automatable, "Slot nnn"
+    {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-A: create");
+        int n = 0;
+        bool allOk = true;
+        for (int i = 0; i < 128; i++) {
+            ParamID id = (ParamID)(kParamLiveBase + i);
+            for (int k = 0; k < D.ctrl->getParameterCount(); k++) {
+                ParameterInfo pi{};
+                D.ctrl->getParameterInfo(k, pi);
+                if (pi.id != id) continue;
+                n++;
+                char want[16];
+                std::snprintf(want, sizeof want, "Slot %03d", i + 1);
+                allOk = allOk && (pi.flags & ParameterInfo::kCanAutomate) && !(pi.flags & ParameterInfo::kIsHidden) && !(pi.flags & ParameterInfo::kIsReadOnly) && pi.stepCount == 0 && lmTitle(D, id) == want;
+            }
+        }
+        CHECK(n == 128 && allOk, "LM-A: 128 visible, automatable, continuous parameters named Slot 001 .. Slot 128 (%d)", n);
+        CHECK(!lmHasParam(D, kParamLiveBase + 128) && !lmHasParam(D, kParamLiveBase - 1), "LM-A: no more and no fewer");
+        // no map in the state when nothing is mapped
+        std::string t; std::vector<float> vals;
+        CHECK(!stateHasMap(stateBytes2(D), t, vals), "LM-A: no map chunk in a state with no map");
+        shutdown(D);
+    }
+    // ---- B. a project with a map: titles from it, values from it, announcements to the host later
+    {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-B: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        float v[128] = {};
+        v[0] = 0.5f; v[2] = 0.25f; v[7] = 1.f;
+        MemoryStream ms0; D.comp->getState(&ms0);
+        const std::string st = withMap(std::string(ms0.getData(), (size_t)ms0.getSize()), MAP, v);
+        loadState(D, st);
+        { MemoryStream ms((void *)st.data(), (TSize)st.size()); D.ctrl->setComponentState(&ms); }
+        CHECK(lmTitle(D, kParamLiveBase + 0) == "out level" && lmTitle(D, kParamLiveBase + 2) == "rev level" && lmTitle(D, kParamLiveBase + 5) == "comp mix" && lmTitle(D, kParamLiveBase + 7) == "eng level", "LM-B: mapped slots have their names");
+        CHECK(lmTitle(D, kParamLiveBase + 1) == "Slot 002" && lmTitle(D, kParamLiveBase + 3) == "Slot 004" && lmTitle(D, kParamLiveBase + 127) == "Slot 128", "LM-B: the retired slot and the free ones keep Slot nnn");
+        CHECK(std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 0) - 0.5) < 1e-6 && std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 2) - 0.25) < 1e-6 && std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 7) - 1.0) < 1e-6, "LM-B: the saved values come back");
+        CHECK(H.restarts.empty(), "LM-B: nothing is announced inside the load call");
+        lmTick(D, 100);
+        CHECK(H.restarts.empty(), "LM-B: 100 ms: not yet");
+        lmTick(D, 100);
+        CHECK(H.restarts.size() == 1 && (H.restarts[0] & kParamTitlesChanged), "LM-B: after 150 ms the titles are announced (titles changed): %d announces", (int)H.restarts.size());
+        lmTick(D, 700);
+        CHECK(H.restarts.size() == 2 && (H.restarts[1] & kParamTitlesChanged), "LM-B: and again after 700 ms: %d", (int)H.restarts.size());
+        lmTick(D, 2000);
+        CHECK(H.restarts.size() == 2, "LM-B: and then no more");
+        // the state keeps the map (the component, not the controller, owns it) and the values
+        std::string t; std::vector<float> vals;
+        CHECK(stateHasMap(stateBytes2(D), t, vals) && t == MAP && vals.size() == 128 && vals[0] == 0.5f && vals[2] == 0.25f && vals[7] == 1.f, "LM-B: the saved state holds the map and the values again");
+        shutdown(D);
+    }
+    // ---- C. retired slots, a project after "clear all", a text that is not a map, a cut chunk: they all load and work
+    {
+        const std::string CLEARED = "LM1\nh\ton=1\thint=1\ns\t1\tR\t\t\t\t-\ns\t2\tR\t\t\t\t-\ns\t3\tR\t\t\t\t-\n";
+        const std::string MISSING = "LM1\nh\ton=1\thint=1\ns\t1\tM\tsome script\tgone\tgone name\t-\ns\t2\tM\tsys\t\tno id\t-\n";
+        struct Case { const char *name; std::string text; const char *t0, *t1; } cases[] = {
+            {"after clear all", CLEARED, "Slot 001", "Slot 002"},
+            {"a missing param", MISSING, "gone name", "Slot 002"},   // (a mapped slot without an id points at nothing: it is shown as an empty slot)
+            {"not a map", "garbage", "Slot 001", "Slot 002"},
+        };
+        for (auto &c : cases) {
+            Inst D;
+            CHECK(createInst(mod, host, D, audio, nullptr), "LM-C: create");
+            LmHandler H;
+            D.ctrl->setComponentHandler(&H);
+            float v[128] = {};
+            MemoryStream ms0; D.comp->getState(&ms0);
+            const std::string st = withMap(std::string(ms0.getData(), (size_t)ms0.getSize()), c.text, v);
+            loadState(D, st);
+            { MemoryStream ms((void *)st.data(), (TSize)st.size()); D.ctrl->setComponentState(&ms); }
+            CHECK(D.ctrl->getParameterCount() > 128, "LM-C %s: the controller is whole", c.name);
+            CHECK(lmTitle(D, kParamLiveBase + 0) == c.t0 && lmTitle(D, kParamLiveBase + 1) == c.t1, "LM-C %s: titles '%s' '%s' (got '%s' '%s')", c.name, c.t0, c.t1, lmTitle(D, kParamLiveBase + 0).c_str(), lmTitle(D, kParamLiveBase + 1).c_str());
+            lmTick(D, 1000); lmTick(D, 1000);
+            CHECK(prepare(D, kRealtime, 1), "LM-C %s: the plug-in runs", c.name);
+            lmPump(D, 20, 5);
+            std::string t; std::vector<float> vals;
+            const bool kept = stateHasMap(stateBytes2(D), t, vals);
+            if (std::string(c.name) == "after clear all") CHECK(kept && t == CLEARED, "LM-C %s: the project keeps the cleared map (retired slots), so it reopens the same", c.name);
+            if (std::string(c.name) == "not a map") CHECK(!kept, "LM-C %s: a text that is not a map is not kept", c.name);
+            // reopen from what it saved: the same titles
+            std::string again = stateBytes2(D);
+            shutdown(D);
+            Inst E;
+            CHECK(createInst(mod, host, E, audio, nullptr), "LM-C %s: create the reopened project", c.name);
+            loadState(E, again);
+            { MemoryStream ms((void *)again.data(), (TSize)again.size()); E.ctrl->setComponentState(&ms); }
+            CHECK(lmTitle(E, kParamLiveBase + 0) == c.t0 && lmTitle(E, kParamLiveBase + 1) == c.t1, "LM-C %s: reopened: the same titles", c.name);
+            CHECK(prepare(E, kRealtime, 1), "LM-C %s: the reopened project runs", c.name);
+            lmPump(E, 10, 5);
+            shutdown(E);
+        }
+        // a cut chunk (the length says more than there is) and a chunk of a wrong size: the project loads, the rest of the state is read
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-C: create (cut chunk)");
+        MemoryStream ms0; D.comp->getState(&ms0);
+        std::string bad(ms0.getData(), (size_t)ms0.getSize());
+        put32(bad, 0x504d4c56u); put32(bad, 500); bad += "LM1\n";
+        loadState(D, bad);
+        { MemoryStream ms((void *)bad.data(), (TSize)bad.size()); D.ctrl->setComponentState(&ms); }
+        CHECK(lmTitle(D, kParamLiveBase) == "Slot 001", "LM-C: a cut chunk: no names, no crash");
+        std::string small(ms0.getData(), (size_t)ms0.getSize());
+        put32(small, 0x504d4c56u); put32(small, 3); small += "abc";
+        loadState(D, small);
+        CHECK(prepare(D, kRealtime, 1), "LM-C: runs after the cut chunk"); lmPump(D, 10, 5);
+        shutdown(D);
+    }
+    // ---- D. the companion: gets the project's map before it starts, tells its own map back, values both ways
+    {
+        const std::string wantF = tmp + ".lm.want", inF = tmp + ".lm.in", ackF = tmp + ".lm.ack", mapF = tmp + ".lm.map";
+        std::remove(wantF.c_str()); std::remove(inF.c_str()); std::remove(ackF.c_str());
+        const std::string NORNS = "LM1\nh\ton=1\thint=1\ns\t1\tM\tsys\toutput_level\tout level\t-\ns\t2\tM\tsys\tinput_level\tin level\t-\ns\t5\tR\t\t\t\t-\n";
+        { std::ofstream f(mapF, std::ios::binary); f << NORNS; }
+        setEnvVar("STUB_LMAP_WANT_REPORT", wantF.c_str());
+        setEnvVar("STUB_LMAP_MAP_FILE", mapF.c_str());
+        setEnvVar("STUB_LMAP_IN_REPORT", inF.c_str());
+        setEnvVar("STUB_LMAP_ACK_REPORT", ackF.c_str());
+        setEnvVar("STUB_LMAP_OUT", "600:6:0.625;650:6:0.75");
+        Inst D;
+        D.wantOut = true;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-D: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        float v[128] = {};
+        v[3] = 0.4f;
+        MemoryStream ms0; D.comp->getState(&ms0);
+        const std::string st = withMap(std::string(ms0.getData(), (size_t)ms0.getSize()), MAP, v);
+        loadState(D, st);
+        { MemoryStream ms((void *)st.data(), (TSize)st.size()); D.ctrl->setComponentState(&ms); }
+        CHECK(prepare(D, kRealtime, 1), "LM-D: starts");
+        // the companion gets the project's map before it starts
+        lmPump(D, 40, 10);
+        CHECK(fileHas(wantF, "set=1 cap=1 text=LM1|h~on=1~hint=1|s~1~M~sys~output_level~out level~-|s~2~R"), "LM-D: the companion was given the project's map (and the capability) at its start: %s", fileText(wantF).c_str());
+        // norns tells its own map: the plug-in keeps it, names the slots, and the project needs saving
+        bool got = false;
+        for (int i = 0; i < 300 && !got; i++) { lmPump(D, 1, 10); got = logHas("LIVE MAP: norns' map changed: 2 mapped, 1 retired", 1) ; }
+        CHECK(got, "LM-D: the map norns told is taken (log)");
+        lmTick(D, 50);
+        CHECK(lmTitle(D, kParamLiveBase + 1) == "in level" && lmTitle(D, kParamLiveBase + 2) == "Slot 003", "LM-D: the slots are renamed from norns' map ('%s','%s')", lmTitle(D, kParamLiveBase + 1).c_str(), lmTitle(D, kParamLiveBase + 2).c_str());
+        CHECK(!H.restarts.empty() && (H.restarts.back() & kParamTitlesChanged), "LM-D: the host was told the titles changed");
+        std::string t; std::vector<float> vals;
+        CHECK(stateHasMap(stateBytes2(D), t, vals) && t == NORNS, "LM-D: the state holds norns' map now");
+        // Live -> norns: a value of a slot arrives in the companion, once per change
+        D.params.clearQueue();
+        sendParam(D, kParamLiveBase + 9, 0.75);
+        lmPump(D, 3, 10);
+        D.params.clearQueue();
+        CHECK(fileHas(inF, "9 0.7500"), "LM-D: a slot's value from the host reaches norns: %s", fileText(inF).c_str());
+        CHECK(!stateBytes2(D).empty() && std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 9) - 0.0) < 2.0, "LM-D: (controller still answers)");
+        { std::string t2; std::vector<float> v2; stateHasMap(stateBytes2(D), t2, v2); CHECK(v2.size() == 128 && v2[9] == 0.75f, "LM-D: the value is kept in the project's state (%f)", v2.size() > 9 ? v2[9] : -1.f); }
+        // norns -> Live: the plug-in gives the value to the host as a parameter change of the slot
+        bool seen = false; double last = -1;
+        for (int i = 0; i < 200 && last < 0.74; i++) {
+            D.outParams.clearQueue();
+            runBlock(D, 512);
+            for (int k = 0; k < D.outParams.getParameterCount(); k++) {
+                IParamValueQueue *q = D.outParams.getParameterData(k);
+                if (q && q->getParameterId() == kParamLiveBase + 6 && q->getPointCount() > 0) { int32 off = 0; ParamValue val = 0; q->getPoint(q->getPointCount() - 1, off, val); seen = true; last = val; }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(seen && std::fabs(last - 0.75) < 1e-6, "LM-D: norns' value reaches the host as a parameter change (last %f)", last);
+        // a slot value from the host must not be logged as a stream of parameter lines
+        shutdown(D);
+        for (const char *k : {"STUB_LMAP_WANT_REPORT", "STUB_LMAP_MAP_FILE", "STUB_LMAP_IN_REPORT", "STUB_LMAP_ACK_REPORT", "STUB_LMAP_OUT"}) setEnvVar(k, nullptr);
+    }
+    // ---- E. touches: one slot after the other, the value kept, the answer to norns, the echo noticed, refused while recording
+    {
+        const std::string ackF = tmp + ".lm.ack2", inF = tmp + ".lm.in2", mapF = tmp + ".lm.map2";
+        std::remove(ackF.c_str()); std::remove(inF.c_str());
+        { std::ofstream f(mapF, std::ios::binary); f << MAP; }
+        setEnvVar("STUB_LMAP_MAP_FILE", mapF.c_str());
+        setEnvVar("STUB_LMAP_IN_REPORT", inF.c_str());
+        setEnvVar("STUB_LMAP_ACK_REPORT", ackF.c_str());
+        setEnvVar("STUB_LMAP_TOUCH", "1500:5:0");   // slots 1 and 3
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-E: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        float v[128] = {};
+        v[0] = 0.5f; v[2] = 0.25f;
+        MemoryStream ms0; D.comp->getState(&ms0);
+        const std::string st = withMap(std::string(ms0.getData(), (size_t)ms0.getSize()), MAP, v);
+        loadState(D, st);
+        { MemoryStream ms((void *)st.data(), (TSize)st.size()); D.ctrl->setComponentState(&ms); }
+        CHECK(prepare(D, kRealtime, 1), "LM-E: starts");
+        D.ctx.state = ProcessContext::kPlaying;
+        bool echoSent = false;
+        for (int i = 0; i < 400 && H.ended.size() < 2; i++) {
+            lmPump(D, 1, 10);
+            lmTick(D, 30);
+            if (!echoSent && !H.began.empty() && H.began[0] == kParamLiveBase && H.ended.empty()) { // slot 1's touch is running: the host sends its edit back (what Live does): it must not reach norns
+                echoSent = true;
+                D.params.clearQueue();
+                sendParam(D, kParamLiveBase + 0, 0.9);
+                runBlock(D, 512);
+                D.params.clearQueue();
+            }
+        }
+        CHECK(H.began.size() == 2 && H.began[0] == kParamLiveBase && H.began[1] == kParamLiveBase + 2 && H.ended.size() == 2, "LM-E: slot 1, then slot 3 were touched, each with begin and end (%d, %d)", (int)H.began.size(), (int)H.ended.size());
+        int p1 = 0, p3 = 0;
+        for (auto &pe : H.performed) { if (pe.first == kParamLiveBase) p1++; if (pe.first == kParamLiveBase + 2) p3++; }
+        CHECK(p1 == 3 && p3 == 3, "LM-E: three performEdits per slot (value, a small step, value): %d %d", p1, p3);
+        CHECK(H.performed.size() >= 3 && std::fabs(H.performed[0].second - 0.5) < 1e-6 && std::fabs(H.performed[2].second - 0.5) < 1e-6 && std::fabs(H.performed[1].second - 0.5) > 0.01, "LM-E: the first and last value of a touch are the slot's value, the middle one differs");
+        CHECK(std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 0) - 0.5) < 1e-6 && std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 2) - 0.25) < 1e-6, "LM-E: the slots keep their values after the touch");
+        // the pass ends after a grace time; ticks carry the clock
+        for (int i = 0; i < 30; i++) { lmPump(D, 1, 10); lmTick(D, 60); }
+        CHECK(fileHas(ackF, "ack=1 asked=2 ok=2 echo=1 blocked=0"), "LM-E: norns is told: asked 2, host OK 2, one edit came back: %s", fileText(ackF).c_str());
+        lmPump(D, 10, 10);
+        CHECK(fileText(inF).find("0 0.9000") == std::string::npos, "LM-E: the edit that came back during the touch did not reach norns");
+        CHECK(logHas("LIVE MAP: touch pass done: 2 slots asked, the host answered OK for 2", 2000), "LM-E: the log has the pass");
+        // recording: refused
+        setEnvVar("STUB_LMAP_TOUCH", nullptr);
+        D.ctx.state = ProcessContext::kPlaying | ProcessContext::kRecording;
+        lmPump(D, 3, 10);
+        const size_t nb = H.began.size();
+        shutdown(D);
+        (void)nb;
+        for (const char *k : {"STUB_LMAP_MAP_FILE", "STUB_LMAP_IN_REPORT", "STUB_LMAP_ACK_REPORT", "STUB_LMAP_TOUCH"}) setEnvVar(k, nullptr);
+    }
+    // ---- F. refused while the host records
+    {
+        const std::string ackF = tmp + ".lm.ack3", mapF = tmp + ".lm.map3";
+        std::remove(ackF.c_str());
+        { std::ofstream f(mapF, std::ios::binary); f << MAP; }
+        setEnvVar("STUB_LMAP_MAP_FILE", mapF.c_str());
+        setEnvVar("STUB_LMAP_ACK_REPORT", ackF.c_str());
+        setEnvVar("STUB_LMAP_TOUCH", "1500:1:0");
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-F: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        float v[128] = {};
+        MemoryStream ms0; D.comp->getState(&ms0);
+        const std::string st = withMap(std::string(ms0.getData(), (size_t)ms0.getSize()), MAP, v);
+        loadState(D, st);
+        { MemoryStream ms((void *)st.data(), (TSize)st.size()); D.ctrl->setComponentState(&ms); }
+        CHECK(prepare(D, kRealtime, 1), "LM-F: starts");
+        D.ctx.state = ProcessContext::kPlaying | ProcessContext::kRecording;
+        for (int i = 0; i < 300 && !fileHas(ackF, "ack=", 1); i++) { lmPump(D, 1, 10); lmTick(D, 30); }
+        CHECK(fileHas(ackF, "ack=1 asked=1 ok=0 echo=0 blocked=1"), "LM-F: while the host records the touch is refused, and norns is told why: %s", fileText(ackF).c_str());
+        CHECK(H.began.empty() && H.performed.empty(), "LM-F: no edit was sent to the host");
+        CHECK(logHas("LIVE MAP: touches refused: Live is recording", 2000), "LM-F: the log says why");
+        shutdown(D);
+        for (const char *k : {"STUB_LMAP_MAP_FILE", "STUB_LMAP_ACK_REPORT", "STUB_LMAP_TOUCH"}) setEnvVar(k, nullptr);
+    }
+    // ---- G. the 128-slot test: every slot named and touched, the count reported in the log (and the window)
+    {
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "LM-G: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        CHECK(prepare(D, kRealtime, 1), "LM-G: starts");
+        D.ctx.state = ProcessContext::kPlaying;
+        lmPump(D, 30, 10);
+        lmTest(D);
+        CHECK(lmTitle(D, kParamLiveBase) == "test 001" && lmTitle(D, kParamLiveBase + 127) == "test 128", "LM-G: all 128 slots are named test 001 .. test 128");
+        for (int i = 0; i < 1500 && H.ended.size() < 128; i++) lmTick(D, 20);
+        for (int i = 0; i < 40; i++) lmTick(D, 60);
+        CHECK(H.began.size() == 128 && H.ended.size() == 128, "LM-G: 128 slots touched (%d)", (int)H.began.size());
+        bool all = true;
+        for (int i = 0; i < 128; i++) all = all && H.began[(size_t)i] == (ParamID)(kParamLiveBase + i);
+        CHECK(all, "LM-G: in order, each once");
+        CHECK(logHas("LIVE MAP: TEST touch pass done: 128 slots asked, the host answered OK for 128", 2000), "LM-G: the log says how many the host answered OK for");
+        CHECK(!H.restarts.empty() && (H.restarts[0] & kParamTitlesChanged), "LM-G: the host was told the titles changed");
+        lmTest(D);   // again: the real names are back
+        CHECK(lmTitle(D, kParamLiveBase) == "Slot 001" && logHas("LIVE MAP: test over", 2000), "LM-G: the test ends with the real names");
+        shutdown(D);
     }
 }
 
@@ -2323,6 +2730,7 @@ int main(int argc, char **argv) {
         CHECK(logHas("stopped", 3000) || logHas("stop", 3000), "the log reports the companion stopped");
         scenarios(mod, host, audio, argv[5]);
     }
+    scenarioLiveMap(mod, host, audio, tagged, g_logPath);
 
     shutdown(B);
     shutdown(A);

@@ -233,6 +233,13 @@ static int _companion_audio_host(lua_State *l);
 static int _companion_handover(lua_State *l);
 static int _companion_voice_outputs(lua_State *l);
 static int _companion_voice_status(lua_State *l);
+static int _companion_lmap_cap(lua_State *l);
+static int _companion_lmap_wanted(lua_State *l);
+static int _companion_lmap_put(lua_State *l);
+static int _companion_lmap_value(lua_State *l);
+static int _companion_lmap_poll(lua_State *l);
+static int _companion_lmap_touch(lua_State *l);
+static int _companion_lmap_touch_state(lua_State *l);
 static int _window_pin_get(lua_State *l);
 static int _companion_dev_slots(lua_State *l);
 static int _companion_dev_candidates(lua_State *l);
@@ -827,6 +834,13 @@ void w_init(void) {
     lua_register_norns("host_midi_allow", &_host_midi_allow);
     lua_register_norns("companion_voice_outputs", &_companion_voice_outputs); // version 11: "voice outputs" (the SINGLE plug-in's softcut voices on the extra outputs)
     lua_register_norns("companion_voice_status", &_companion_voice_status);
+    lua_register_norns("companion_lmap_cap", &_companion_lmap_cap);                 // version 13: LIVE MAP (the SINGLE plug-in's norns only; lua/core/livemap.lua)
+    lua_register_norns("companion_lmap_wanted", &_companion_lmap_wanted);
+    lua_register_norns("companion_lmap_put", &_companion_lmap_put);
+    lua_register_norns("companion_lmap_value", &_companion_lmap_value);
+    lua_register_norns("companion_lmap_poll", &_companion_lmap_poll);
+    lua_register_norns("companion_lmap_touch", &_companion_lmap_touch);
+    lua_register_norns("companion_lmap_touch_state", &_companion_lmap_touch_state);
     lua_register_norns("companion_handover", &_companion_handover); // S3: chunk, delay text and the Sidechain state for the AUDIO page
     lua_register_norns("companion_audio_host", &_companion_audio_host); // P2y: the host's block size (frames), for the read-only AUDIO page; only in the companion
     lua_register_norns("host_midi_flush", &_host_midi_flush);   // P2v: lets go of the notes that hang on the device "Verdandi host" (a script stopped); only in the companion
@@ -2001,6 +2015,13 @@ void vcomp_voice_set(int mode); // version 11: voice outputs (audio_backend_pump
 int vcomp_voice_status(unsigned *inuse, unsigned *taken, int *mode);
 void vcomp_dev_set_choice(const char *text);
 void vcomp_snap_put(const char *text);
+int vcomp_lmap_cap(void); // version 13: LIVE MAP (audio_backend_pump.c)
+const char *vcomp_lmap_wanted(void);
+void vcomp_lmap_put(const char *text);
+int vcomp_lmap_value(unsigned slot, float value);
+unsigned vcomp_lmap_poll(unsigned *slots, float *values, unsigned max);
+unsigned long long vcomp_lmap_touch(unsigned long long lo, unsigned long long hi);
+void vcomp_lmap_touch_state(unsigned long long *ack, unsigned long long *asked, unsigned long long *ok, unsigned long long *echo, unsigned long long *blocked);
 void ccg_set_wanted(const char *kind, const char *names);
 int ccg_candidates(char *buf, size_t n);
 int ccg_note_for(const char *name, char *buf, size_t n);
@@ -2083,6 +2104,69 @@ int _companion_voice_status(lua_State *l) {
     lua_pushinteger(l, (lua_Integer)taken);
     lua_pushinteger(l, (lua_Integer)mode);
     return 4;
+}
+
+/*** version 13, LIVE MAP: true in the SINGLE plug-in's norns (the plug-in has host parameters for norns parameters)
+ * @function companion_lmap_cap */
+int _companion_lmap_cap(lua_State *l) {
+    lua_pushboolean(l, vcomp_lmap_cap());
+    return 1;
+}
+/*** the project's map text (the plug-in keeps it in the Live project), or nil
+ * @function companion_lmap_wanted */
+int _companion_lmap_wanted(lua_State *l) {
+    const char *t = vcomp_lmap_wanted();
+    if (t) lua_pushstring(l, t);
+    else lua_pushnil(l);
+    return 1;
+}
+/*** norns' map text, for the plug-in to keep in the project
+ * @function companion_lmap_put */
+int _companion_lmap_put(lua_State *l) {
+    vcomp_lmap_put(luaL_checkstring(l, 1));
+    return 0;
+}
+/*** a mapped parameter changed in norns: slot (1..128), value (0..1); returns true when the plug-in could take it
+ * @function companion_lmap_value */
+int _companion_lmap_value(lua_State *l) {
+    int slot = (int)luaL_checkinteger(l, 1);
+    double v = luaL_checknumber(l, 2);
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    lua_pushboolean(l, slot >= 1 && slot <= 128 && vcomp_lmap_value((unsigned)(slot - 1), (float)v) == 0);
+    return 1;
+}
+/*** the values the host changed since the last call: a table {[slot] = value} (slot 1..128, the newest value of each)
+ * @function companion_lmap_poll */
+int _companion_lmap_poll(lua_State *l) {
+    unsigned slots[512];
+    float vals[512];
+    unsigned n = vcomp_lmap_poll(slots, vals, 512);
+    lua_newtable(l);
+    for (unsigned i = 0; i < n; i++) {
+        lua_pushnumber(l, (lua_Number)vals[i]);
+        lua_rawseti(l, -2, (lua_Integer)slots[i] + 1);
+    }
+    return 1;
+}
+/*** ask the plug-in to touch slots (the plug-in tells Live a slider was moved, so that Live lists it): two masks, slots 1..64 and 65..128; returns the request's number
+ * @function companion_lmap_touch */
+int _companion_lmap_touch(lua_State *l) {
+    unsigned long long lo = (unsigned long long)luaL_checkinteger(l, 1), hi = (unsigned long long)luaL_checkinteger(l, 2);
+    lua_pushinteger(l, (lua_Integer)vcomp_lmap_touch(lo, hi));
+    return 1;
+}
+/*** the plug-in's answer: the number of the last finished request, and what the last pass did (slots asked, answered OK by the host, edit came back from Live, blocked 0/1 Live is recording/2 no host handler)
+ * @function companion_lmap_touch_state */
+int _companion_lmap_touch_state(lua_State *l) {
+    unsigned long long ack, asked, ok, echo, blocked;
+    vcomp_lmap_touch_state(&ack, &asked, &ok, &echo, &blocked);
+    lua_pushinteger(l, (lua_Integer)ack);
+    lua_pushinteger(l, (lua_Integer)asked);
+    lua_pushinteger(l, (lua_Integer)ok);
+    lua_pushinteger(l, (lua_Integer)echo);
+    lua_pushinteger(l, (lua_Integer)blocked);
+    return 5;
 }
 
 int _host_midi_flush(lua_State *l) {

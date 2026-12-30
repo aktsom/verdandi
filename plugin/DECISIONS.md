@@ -410,3 +410,14 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **What it does not touch:** the log file is the only place these lines go (the log thread writes the file; nothing is sent to norns, Maiden or the companion: the shared memory has no text field from the plug-in to the companion). The counters, the window and every number the heartbeat code keeps (min/max block seen) are updated as before: only the push of the line into the log ring is conditional.
 - **Not changed:** the companion's own `norns.log` of an instance is still replaced at each start of that instance (one generation, `norns.1.log`); it is the file where the engine's own last words are. The owner decides whether it too should keep more generations (it grows the number of files).
 - Test: `plugin/tests/log_policy_test.cc` (gate, three generations), `test_host.cpp` (an old log is found as `.previous`, the heartbeat lines are a small part of the log).
+
+## D-LMAP-1 LIVE MAP, first build (owner's request; docs: plugin/docs/phase-livemap.md)
+- **SINGLE plug-in only.** `kLiveMap = COMPANION_SINGLE != 0`; the two older plug-ins keep their parameter list. The Lua side exists only when `_norns.companion_lmap_cap()` is true.
+- **A removed param retires its slot; nothing is reused silently.** The slot stays empty ("Slot nnn") until the owner frees it. Reason: automation in Live is bound to the slot, not to the param; reusing a slot would make old automation drive another param. Cost: 128 slots can be used up; "free retired" gives them back.
+- **Missing params are kept, not deleted** (a map saved with a script's params, opened without the script).
+- **Touches are manual** (SEND TOUCHES) and **refused while the host reports recording**: a touch is an edit and would be written into the automation. The recording flag is the transport's (`ProcessContext::kRecording`); whether Live sets it for automation arming is not verified.
+- **norns wins on load.** The project's saved slot values are only the starting values of the controller; norns' values are pushed to Live at start and twice after.
+- **norns -> Live values use the processor's output parameter changes** (audio thread, no allocation). Not verified in Live. Fallback if it does not work: the controller calls performEdit from its timer on the main thread (needs a new build).
+- **Map in the plug-in state (chunk "VLMP"), not in psets.** A pset keeps storing param values only.
+- **The map's `on` switch is part of the map** (saved per project). Off: nothing is followed in either direction; adding is blocked.
+- **Known, not fixed:** the instance number is not unique across different Verdandi plug-in kinds in one set; do not mix plug-in kinds in one set.

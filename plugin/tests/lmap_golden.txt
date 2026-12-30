@@ -1,0 +1,8 @@
+LM1
+h	on=1	hint=1
+s	1	M	sys	output_level	out level	t
+s	2	R				-
+s	3	M	sys	rev_level	rev level	-
+x	a line type this version does not know
+s	77	M	my script	cutoff\tid	cut\\off \n 2	t
+s	128	R				-

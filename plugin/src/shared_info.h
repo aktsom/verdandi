@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include "companion_config.h"
+#include "lmap.h"
 
 namespace companion {
 
@@ -47,6 +48,28 @@ struct SharedInfo {
     std::mutex hookMx;
     std::function<void()> dirtyHook;
     void raiseDirty() { std::function<void()> h; { std::lock_guard<std::mutex> g(hookMx); h = dirtyHook; } dirtyRaised.fetch_add(1); if (h) h(); }
+    // ---- version 13, LIVE MAP (the SINGLE plug-in only; nothing below is used by the other plug-ins). The map text is what the project keeps (state chunk "VLMP"); lmapGen counts its changes (the controller, on the host's
+    // main thread, gives the host parameters their names when it sees a new count). The slot values are the last ones known (from Live or from norns): they are saved in the project, and they are what a touch gives back to Live.
+    std::atomic<uint32_t> lmapGen{0};
+    std::atomic<float> lmValue[kLmapSlots];
+    std::atomic<uint64_t> lmTouching[2]{{0}, {0}};  // slots whose touch is running (and a moment after it): the audio thread drops what the host sends back for them (it is the touch's own movement, not the user's)
+    std::atomic<uint64_t> lmEcho[2]{{0}, {0}};      // slots the host sent a value back for while they were being touched (bit n of word n / 64): "Live took the edit"
+    std::atomic<uint64_t> lmTouchSeq{0}, lmTouchReq[2]{{0}, {0}}, lmTouchAck{0}; // the request from norns (copied by the supervisor from the shared memory), and the controller's answer
+    std::atomic<uint64_t> lmAsked{0}, lmOk{0}, lmEchoN{0}, lmBlocked{0};        // the last pass: slots asked for, slots the host answered OK for, slots whose edit came back, 1 = refused (Live is recording / no handler)
+    std::atomic<uint64_t> lmFromLive{0}, lmToLive{0}, lmToLiveDropped{0};        // values: Live -> norns, norns -> Live, and norns -> Live values the plug-in could not give to the host
+    std::atomic<uint32_t> lmTestState{0};            // the 128-slot test (window button): 0 off, 1 running, 2 finished
+    std::atomic<uint64_t> lmTestAsked{0}, lmTestOk{0}, lmTestEcho{0};
+    std::atomic<uint32_t> lmTitlesApplied{0};        // how often the controller gave the host parameters new titles (the window shows it)
+    std::string lmapText;                            // the map as the project keeps it (guarded by devMx)
+    std::string getLmap() const { std::lock_guard<std::mutex> g(devMx); return lmapText; }
+    // returns true when the (canonical) map changed
+    bool setLmap(const std::string &t) {
+        std::lock_guard<std::mutex> g(devMx);
+        const bool changed = lmapCanon(t) != lmapCanon(lmapText);
+        lmapText = t;
+        lmapGen.fetch_add(1);
+        return changed;
+    }
     std::atomic<uint64_t> midi[kMidiKeep];
     std::atomic<uint32_t> midiCount{0};
     std::atomic<uint32_t> midiCtrlReset{0}; // P2j: controller parameters put back to 0 after they were read (output parameter changes)
@@ -102,6 +125,7 @@ struct SharedInfo {
     std::atomic<bool> tonesWanted{false};     // the fallback switch
     SharedInfo() {
         for (auto &m : midi) m.store(0);
+        for (auto &v : lmValue) v.store(0.f);
     }
     void setLinkText(const char *t) {
         uint32_t q = linkTextSeq.load(std::memory_order_relaxed);

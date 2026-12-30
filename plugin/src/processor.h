@@ -48,6 +48,11 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     uint32_t voiceMask() const;         // bit v: the output of voice v+1 is switched on in the host (its mono bus or its stereo pair)
     void renderMain(Steinberg::Vst::ProcessData &data, const cipc_desc &desc, bool offline);
     void queueMidi(uint8_t status, uint8_t d1, uint8_t d2, int32_t offset);
+    // version 13, LIVE MAP (the SINGLE plug-in): a slot's value from the host goes to norns (a ring in the shared memory); norns' values go to the host as output parameter changes. Fixed size, the audio thread never waits
+    void lmapFromHost(int slot, double v);
+    void lmapToHost(Steinberg::Vst::ProcessData &data);
+    cipc_lm_ev lmBuf_[256];
+    float lmOutVal_[kLmapSlots];
     void emitMidiOut(Steinberg::Vst::ProcessData &data); // P2v: what norns sent to the device "Verdandi host" goes into this block as VST3 events
 
     std::shared_ptr<SharedInfo> info_;

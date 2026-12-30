@@ -108,6 +108,7 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     cipc_store(&ipc_.sh->plugin_pid, pidNow());
     cipc_store(&ipc_.sh->plug_voice_cap, kVoiceOutputs ? 1 : 0); // version 11: only the SINGLE plug-in has voice outputs (the companion reads this before its Lua loads)
     cipc_store(&ipc_.sh->plug_voice_mask, 0);
+    cipc_store(&ipc_.sh->plug_lmap_cap, kLiveMap ? 1 : 0);       // version 13: only the SINGLE plug-in has LIVE MAP (the companion reads this before its Lua loads)
     // P2o: this instance's flag "may read the Push's port" is written by the plug-in's active-instance logic (push_active.h) from now on; the current value is written at once
     pushSeen_ = pushActive().lastSeq();
     attachedNo_ = inst;
@@ -265,6 +266,23 @@ bool CompanionLink::spawn(std::string &err) {
         if (one.empty()) one = "v1";
         for (auto &c : one) if (c == '\n') c = ';';
         log("the project's record of real grids and arcs, handed to the companion: " + one);
+    }
+    if (kLiveMap) {   // version 13: the project's LIVE MAP map (an empty text is a map: nothing mapped), handed over before the companion starts; norns tells its map back whenever it changes
+        std::string lm = info_->getLmap();
+        if (lm.size() >= CIPC_LMAP) lm.clear();
+        std::snprintf(s->want_lmap, CIPC_LMAP, "%s", lm.c_str());
+        cipc_store(&s->want_lmap_set, 1);
+        s->have_lmap[0] = 0;
+        cipc_store(&s->have_lmap_seq, 0);
+        lmapSeq_ = 0;
+        lmTouchSeen_ = cipc_load(&s->lm_touch_seq);
+        info_->lmTouchSeq.store(0);
+        info_->lmTouchAck.store(0);
+        if (!lm.empty()) {
+            char lb[160];
+            std::snprintf(lb, sizeof lb, "LIVE MAP: the project's map handed to the companion: %u bytes", (unsigned)lm.size());
+            log(lb);
+        }
     }
     spawnedAtMs_ = nowMs();
     info_->dirty.companionStarted(spawnedAtMs_); // P2m: the first snapshots of a new companion only set the baseline
@@ -438,6 +456,41 @@ void CompanionLink::publishSnapshot() {
     }
 }
 
+// version 13 (LIVE MAP): norns' map text (kept in the project), the touch requests from norns (given to the controller, which runs them on the host's main thread), and the answers back
+void CompanionLink::publishLiveMap() {
+    if (!kLiveMap) return;
+    cipc_shared *s = ipc_.sh;
+    if (!s) return;
+    uint64_t q = cipc_load(&s->have_lmap_seq);
+    if (q != lmapSeq_ && !(q & 1u)) {
+        std::vector<char> b(CIPC_LMAP);
+        if (cipc_text_get(&s->have_lmap_seq, s->have_lmap, CIPC_LMAP, b.data(), b.size())) {
+            lmapSeq_ = q;
+            const std::string t = b.data();
+            LmapMap m;
+            if (lmapParse(t, m)) { // (a text that is not a map is not kept)
+                if (info_->setLmap(t)) {
+                    log("LIVE MAP: norns' map changed: " + std::to_string(m.mapped()) + " mapped, " + std::to_string(m.retired()) + " retired, " + std::to_string(m.touchedCount()) + " touched; the project needs saving");
+                    info_->raiseDirty();
+                }
+            } else log("LIVE MAP: norns sent a text that is not a map (ignored)");
+        }
+    }
+    const uint64_t tq = cipc_load(&s->lm_touch_seq);
+    if (tq != lmTouchSeen_) { // a request: the mask first, then the count (norns writes them in that order)
+        info_->lmTouchReq[0].store(cipc_load(&s->lm_touch_mask[0]));
+        info_->lmTouchReq[1].store(cipc_load(&s->lm_touch_mask[1]));
+        info_->lmTouchSeq.store(tq);
+        lmTouchSeen_ = tq;
+        log("LIVE MAP: norns asks for touches (request " + std::to_string((unsigned long long)tq) + ")");
+    }
+    cipc_store(&s->plug_lm_asked, info_->lmAsked.load());
+    cipc_store(&s->plug_lm_ok, info_->lmOk.load());
+    cipc_store(&s->plug_lm_echo, info_->lmEchoN.load());
+    cipc_store(&s->plug_lm_blocked, info_->lmBlocked.load());
+    cipc_store(&s->plug_lm_ack, info_->lmTouchAck.load()); // (the ack last: the numbers of the pass are in place when norns sees it)
+}
+
 // P2b: the companion's two texts about real grids and arcs: the choice (the record the project keeps) and the window's lines. Each change is one line in the log.
 void CompanionLink::publishDevices() {
     cipc_shared *s = ipc_.sh;
@@ -521,6 +574,7 @@ void CompanionLink::loop() {
         publishStats();
         publishDevices();
         publishSnapshot();
+        publishLiveMap();
         double secs = std::chrono::duration<double>(clock::now() - t0).count();
         logTrouble(secs);
         logMidiSummary(secs);

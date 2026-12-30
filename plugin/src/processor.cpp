@@ -351,6 +351,7 @@ void CompanionProcessor::sendToken() {
     }
 }
 
+
 // ---- state: the one small test value, the gain, the tones switch, the id of this instance, and how often the host saved it
 tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
     if (!state) return kResultFalse;
@@ -386,6 +387,17 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
             s.writeRaw(snap.data(), (int32)snap.size());
         }
     }
+    if (kLiveMap) {   // version 13: LIVE MAP: the map text (which norns parameter sits in which slot, the names) and the last value of each slot. Never the pset: the map belongs to the project
+        const std::string lm = info_->getLmap();
+        if (!lm.empty() && lm.size() <= kMaxLmapText) {
+            float vals[kLmapSlots];
+            for (int i = 0; i < kLmapSlots; i++) vals[i] = info_->lmValue[i].load(std::memory_order_relaxed);
+            const std::string chunk = lmapMakeChunk(lm, vals);
+            s.writeInt32u(kChunkLmap);
+            s.writeInt32u((uint32_t)chunk.size());
+            s.writeRaw(chunk.data(), (int32)chunk.size());
+        }
+    }
     info_->dirty.baseline(info_->getSnapshot()); // P2m: this is what the project holds now: the cross can come again for the next change
     char b[160];
     std::snprintf(b, sizeof b, "state SAVED by the host (save number %u): test value %d, gain %.1f dB, tones %s", n, (int)info_->testValue.load(), info_->gainDb.load(), info_->tonesOn.load() ? "on" : "off");
@@ -408,7 +420,10 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
         logText(&tag_, "state RESTORE failed: the state is cut short (ignored)");
         return kResultFalse;
     }
-    const std::string oldRec = info_->getDevRecord(), oldSnap = info_->getSnapshot();
+    const std::string oldRec = info_->getDevRecord(), oldSnap = info_->getSnapshot(), oldLmap = info_->getLmap();
+    std::string newLmap = oldLmap;
+    std::vector<float> newLmapVals;
+    bool haveLmap = false;
     const uint32_t oldId = info_->instanceId.load();
     std::string newRec = oldRec, newSnap = oldSnap;
     const bool wasStarted = link_ && link_->started(); // (true: the host gives the state after the companion started)
@@ -433,6 +448,12 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
                 std::string sn(len, '\0');
                 if (s.readRaw(&sn[0], (int32)len) != (int32)len) break;
                 newSnap = sn;
+                continue;
+            }
+            if (tag == kChunkLmap && kLiveMap && len >= 8 && len <= kMaxChunk) { // version 13: LIVE MAP (the chunk is read whole; a cut or foreign one is ignored: the project then simply has no map)
+                std::string blob(len, '\0');
+                if (s.readRaw(&blob[0], (int32)len) != (int32)len) break;
+                if (lmapParseChunk(blob, newLmap, newLmapVals)) haveLmap = true;
                 continue;
             }
             if (len && !s.skip((TSize)len)) break;
@@ -472,11 +493,20 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
         else std::snprintf(nb, sizeof nb, "instance number: %u (%s)", newNo ? newNo : oldNo, savedNo ? "as saved in the project" : "the project has no saved number: this one is kept and saved with the next save");
         logText(&tag_, nb);
     }
+    if (kLiveMap && haveLmap) {   // version 13: the map and the slot values the project holds (the map is parsed once so that a text that is not a map is not kept)
+        LmapMap lm;
+        if (!lmapParse(newLmap, lm)) newLmap.clear();
+        info_->setLmap(newLmap);
+        for (int i = 0; i < kLmapSlots; i++) {
+            float v = i < (int)newLmapVals.size() ? newLmapVals[(size_t)i] : 0.f;
+            info_->lmValue[i].store((v >= 0.f && v <= 1.f) ? v : 0.f, std::memory_order_relaxed);
+        }
+    }
     info_->setDevRecord(newRec);
     info_->setSnapshot(newSnap);
     info_->dirty.baseline(newSnap); // P2m: a project that was just opened is not a changed project
     info_->saveCount.store(count);
-    if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (id && id != oldId) || renumber)) link_->restartForState([&]() { if (renumber) applyNumber(); }); // P2c: the host gave the state after the start (P2p: a new number also needs a new companion: its ports and its window names carry the number)
+    if (wasStarted && (newRec != oldRec || newSnap != dropRestartOnly(oldSnap) || (kLiveMap && haveLmap && lmapCanon(newLmap) != lmapCanon(oldLmap)) || (id && id != oldId) || renumber)) link_->restartForState([&]() { if (renumber) applyNumber(); }); // P2c: the host gave the state after the start (P2p: a new number also needs a new companion: its ports and its window names carry the number)
     char b[200];
     std::snprintf(b, sizeof b, "state RESTORED from the host (it had been saved %u times): test value %d, gain %.1f dB, tones %s, this instance is %08x", count, (int)test, gain, tones ? "on" : "off", id);
     logText(&tag_, b);
@@ -794,6 +824,59 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
     mb.silenceFlags = sound ? 0 : 3;
 }
 
+// ---- version 13, LIVE MAP (audio thread; nothing here allocates, locks or waits)
+void CompanionProcessor::lmapFromHost(int slot, double v) {
+    SharedInfo &I = *info_;
+    if (slot < 0 || slot >= kLmapSlots) return;
+    if (v < 0.0) v = 0.0;
+    if (v > 1.0) v = 1.0;
+    const uint64_t bit = 1ull << (slot & 63);
+    if (I.lmTouching[slot >> 6].load(std::memory_order_relaxed) & bit) { // the touch's own movement (the controller gives the slot's value back at its end): not the user's edit, so norns never sees it
+        I.lmEcho[slot >> 6].fetch_or(bit, std::memory_order_relaxed);
+        return;
+    }
+    I.lmValue[slot].store((float)v, std::memory_order_relaxed);
+    I.lmFromLive.fetch_add(1, std::memory_order_relaxed);
+    CompanionLink &lk = *link_;
+    if (lk.active() && lk.running()) cipc_lm_push_in(lk.ipc(), (uint32_t)slot, (float)v);
+}
+
+void CompanionProcessor::lmapToHost(ProcessData &data) {
+    SharedInfo &I = *info_;
+    CompanionLink &lk = *link_;
+    if (!lk.active()) return;
+    cipc_t *ipc = lk.ipc();
+    uint64_t set[2] = {0, 0};
+    for (int k = 0; k < 4; k++) { // (at most 1024 values a block; the rest stays in the ring for the next one)
+        const uint32_t got = cipc_lm_pop_out(ipc, lmBuf_, 256);
+        for (uint32_t i = 0; i < got; i++) {
+            const uint32_t sl = lmBuf_[i].slot;
+            if (sl >= (uint32_t)kLmapSlots) continue;
+            float v = lmBuf_[i].value;
+            if (!(v >= 0.f)) v = 0.f;
+            if (v > 1.f) v = 1.f;
+            lmOutVal_[sl] = v;
+            set[sl >> 6] |= 1ull << (sl & 63);
+        }
+        if (got < 256) break;
+    }
+    if (!set[0] && !set[1]) return;
+    for (int sl = 0; sl < kLmapSlots; sl++) {
+        if (!((set[sl >> 6] >> (sl & 63)) & 1ull)) continue;
+        I.lmValue[sl].store(lmOutVal_[sl], std::memory_order_relaxed);
+        I.lmToLive.fetch_add(1, std::memory_order_relaxed);
+        bool given = false;
+        if (data.outputParameterChanges) {
+            int32 qi = 0;
+            if (IParamValueQueue *oq = data.outputParameterChanges->addParameterData((ParamID)(kParamLiveBase + sl), qi)) {
+                int32 pi = 0;
+                given = oq->addPoint(0, (ParamValue)lmOutVal_[sl], pi) == kResultOk;
+            }
+        }
+        if (!given) I.lmToLiveDropped.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
 tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     SharedInfo &I = *info_;
     nMidi_ = 0;
@@ -814,6 +897,12 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
             int32 pts = queue->getPointCount();
             if (pts <= 0) continue;
             ParamID id = queue->getParameterId();
+            if (kLiveMap && id >= (ParamID)kParamLiveBase && id < (ParamID)(kParamLiveBase + kLmapSlots)) { // version 13: a LIVE MAP slot (the value is the last point of the block)
+                int32 loff = 0;
+                ParamValue lv = 0;
+                if (queue->getPoint(pts - 1, loff, lv) == kResultTrue) lmapFromHost((int)(id - kParamLiveBase), lv);
+                continue;
+            }
             if (id >= kParamMidiBase) {
                 uint16_t ctrl = (uint16_t)(id - kParamMidiBase);
                 for (int32 p = 0; p < pts && p < 8; p++) {
@@ -928,6 +1017,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         }
     }
 
+    if (kLiveMap) lmapToHost(data); // version 13: what norns changed since the last block goes to the host (also in a block that only carries parameters)
     const int32 n = data.numSamples;
     if (n <= 0) return kResultOk; // a block that only carries parameters
     emitMidiOut(data); // P2v

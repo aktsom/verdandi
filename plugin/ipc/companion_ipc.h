@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 12u
+#define CIPC_VERSION 13u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
@@ -42,6 +42,9 @@ extern "C" {
 #define CIPC_VOICES 6 /* version 11: softcut voices that can leave on their own outputs */
 #define CIPC_TEXT 160
 #define CIPC_DEVTEXT 640 /* P2b: the device record and the window lines about real grids and arcs */
+#define CIPC_LMAP 16384 /* version 13 (LIVE MAP): the map text (slots, ids, names): at most this many bytes with its end */
+#define CIPC_LM_SLOTS 128 /* LIVE MAP: host parameters ("Slot 001" .. "Slot 128") */
+#define CIPC_LM_RING 1024u /* LIVE MAP: slot values in flight each way (power of two) */
 #define CIPC_SNAP 196608 /* P2c: the snapshot of an instance's settings (text, at most this many bytes with its end) */
 
 /* the companion's state, as it tells it */
@@ -67,6 +70,12 @@ typedef struct {
     uint32_t midi_count;
     uint64_t block_no;
 } cipc_desc;
+
+/* version 13 (LIVE MAP): one slot value. slot = 0..127 (the host parameter "Slot slot+1"), value = 0..1 (the host's normalised value) */
+typedef struct {
+    uint32_t slot;
+    float value;
+} cipc_lm_ev;
 
 typedef struct {
     uint8_t status, d1, d2, pad; /* MIDI bytes: 0x90 | channel ... (channel 0 based) */
@@ -155,6 +164,21 @@ typedef struct {
     volatile uint64_t plug_voice_mask;   /* bit v (0..5): the output of voice v+1 is in use in the host (its mono bus or its stereo pair is switched on); written by the plug-in when the host switches buses */
     volatile uint64_t comp_voice_out;    /* bit v: voice v+1 is taken out of the main mix right now (for the window and the AUDIO page) */
     volatile uint64_t comp_voice_mode;   /* 0 main mix (nothing on the extra outputs), 1 separate, 2 main + out (as norns' setting says; for the window) */
+    /* version 13 (LIVE MAP, the SINGLE plug-in only): norns parameters as host parameters. The map (which norns parameter sits in which slot, the names) is text; the plug-in keeps it in the project.
+       Values travel in two rings of cipc_lm_ev: Live -> norns (lm_in: written by the plug-in's audio thread) and norns -> Live (lm_out: read by the plug-in's audio thread, which gives them to the host as output parameter changes) */
+    volatile uint64_t plug_lmap_cap;     /* 1: this plug-in has LIVE MAP (the SINGLE plug-in); written when the memory is made, before the companion starts */
+    volatile uint64_t want_lmap_set;     /* plug-in -> companion: 1 once want_lmap holds the project's map (an empty text is a map: nothing mapped) */
+    char want_lmap[CIPC_LMAP];
+    volatile uint64_t have_lmap_seq;     /* companion -> plug-in: the map as norns has it now (cipc_text_put / cipc_text_get) */
+    char have_lmap[CIPC_LMAP];
+    volatile uint64_t lm_touch_seq;      /* companion -> plug-in: +1 per request "touch these slots" (bit n of lm_touch_mask[n / 64] = slot n + 1); written mask first, then the count */
+    volatile uint64_t lm_touch_mask[2];
+    volatile uint64_t plug_lm_ack;       /* plug-in -> companion: the request count it has finished */
+    volatile uint64_t plug_lm_asked, plug_lm_ok, plug_lm_echo, plug_lm_blocked; /* the last pass: slots asked for, slots the host answered OK for, slots whose edit came back to the plug-in, 1 = refused (Live is recording, or there is no host handler) */
+    volatile uint64_t lm_in_w, lm_in_r, lm_out_w, lm_out_r;
+    volatile uint64_t lm_in_dropped, lm_out_dropped; /* values that did not fit (counted) */
+    cipc_lm_ev lm_in[CIPC_LM_RING];
+    cipc_lm_ev lm_out[CIPC_LM_RING];
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */
@@ -476,6 +500,56 @@ static inline uint32_t cipc_plugin_pop_out(cipc_t *b, cipc_midi_out *dst, uint32
     uint32_t n = have < max ? (uint32_t)have : max;
     for (uint32_t i = 0; i < n; i++) dst[i] = s->out[(r + i) % CIPC_MIDI_OUT];
     cipc_store(&s->out_r, r + n);
+    return n;
+}
+
+
+/* version 13 (LIVE MAP). Live -> norns: the plug-in's audio thread pushes one slot value (never waits; a full ring drops the value and counts it) */
+static inline int cipc_lm_push_in(cipc_t *b, uint32_t slot, float value) {
+    cipc_shared *s = b->sh;
+    uint64_t w = cipc_load(&s->lm_in_w), r = cipc_load(&s->lm_in_r);
+    if (w - r >= CIPC_LM_RING) {
+        cipc_add(&s->lm_in_dropped, 1);
+        return -1;
+    }
+    cipc_lm_ev *e = &s->lm_in[w % CIPC_LM_RING];
+    e->slot = slot;
+    e->value = value;
+    cipc_store(&s->lm_in_w, w + 1);
+    return 0;
+}
+/* companion side: takes up to max queued values out (returns how many) */
+static inline uint32_t cipc_lm_pop_in(cipc_t *b, cipc_lm_ev *dst, uint32_t max) {
+    cipc_shared *s = b->sh;
+    uint64_t r = cipc_load(&s->lm_in_r), w = cipc_load(&s->lm_in_w);
+    uint64_t have = w - r;
+    uint32_t n = have < max ? (uint32_t)have : max;
+    for (uint32_t i = 0; i < n; i++) dst[i] = s->lm_in[(r + i) % CIPC_LM_RING];
+    cipc_store(&s->lm_in_r, r + n);
+    return n;
+}
+/* norns -> Live: the companion pushes one slot value (one writer at a time: the caller holds a lock or is one thread) */
+static inline int cipc_lm_push_out(cipc_t *b, uint32_t slot, float value) {
+    cipc_shared *s = b->sh;
+    uint64_t w = cipc_load(&s->lm_out_w), r = cipc_load(&s->lm_out_r);
+    if (w - r >= CIPC_LM_RING) {
+        cipc_add(&s->lm_out_dropped, 1);
+        return -1;
+    }
+    cipc_lm_ev *e = &s->lm_out[w % CIPC_LM_RING];
+    e->slot = slot;
+    e->value = value;
+    cipc_store(&s->lm_out_w, w + 1);
+    return 0;
+}
+/* plug-in side (audio thread, never waits): takes up to max queued values out */
+static inline uint32_t cipc_lm_pop_out(cipc_t *b, cipc_lm_ev *dst, uint32_t max) {
+    cipc_shared *s = b->sh;
+    uint64_t r = cipc_load(&s->lm_out_r), w = cipc_load(&s->lm_out_w);
+    uint64_t have = w - r;
+    uint32_t n = have < max ? (uint32_t)have : max;
+    for (uint32_t i = 0; i < n; i++) dst[i] = s->lm_out[(r + i) % CIPC_LM_RING];
+    cipc_store(&s->lm_out_r, r + n);
     return n;
 }
 

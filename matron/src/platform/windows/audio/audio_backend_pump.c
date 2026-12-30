@@ -161,6 +161,54 @@ const char *vcomp_snap_wanted(void) {
 void vcomp_snap_put(const char *text) {
     if (mapped && text && strlen(text) < CIPC_SNAP) cipc_text_put(&C.sh->have_snap_seq, C.sh->have_snap, CIPC_SNAP, text);
 }
+/* version 13 (LIVE MAP, the SINGLE plug-in only; companion_host.h). Called from norns' Lua thread. The map text is the project's (want) and norns' own (have); values and touches travel in the rings and
+   fields of companion_ipc.h */
+int vcomp_lmap_cap(void) {
+    return (mapped && cipc_load(&C.sh->plug_lmap_cap)) ? 1 : 0;
+}
+const char *vcomp_lmap_wanted(void) {
+    return (mapped && cipc_load(&C.sh->want_lmap_set)) ? C.sh->want_lmap : NULL;
+}
+void vcomp_lmap_put(const char *text) {
+    if (mapped && text && strlen(text) < CIPC_LMAP) cipc_text_put(&C.sh->have_lmap_seq, C.sh->have_lmap, CIPC_LMAP, text);
+}
+int vcomp_lmap_value(unsigned slot, float value) { /* slot 0..127: norns changed a mapped parameter; the plug-in gives it to the host */
+    if (!mapped || slot >= (unsigned)CIPC_LM_SLOTS) return -1;
+    return cipc_lm_push_out(&C, slot, value);
+}
+unsigned vcomp_lmap_poll(unsigned *slots, float *values, unsigned max) { /* the values the host changed since the last call (oldest first) */
+    cipc_lm_ev ev[256];
+    unsigned n = 0;
+    if (!mapped) return 0;
+    while (n < max) {
+        unsigned want = max - n < 256u ? max - n : 256u;
+        unsigned got = cipc_lm_pop_in(&C, ev, want);
+        for (unsigned i = 0; i < got; i++) {
+            slots[n + i] = ev[i].slot;
+            values[n + i] = ev[i].value;
+        }
+        n += got;
+        if (got < want) break;
+    }
+    return n;
+}
+unsigned long long vcomp_lmap_touch(unsigned long long lo, unsigned long long hi) { /* slots 1..64 are the bits of lo, 65..128 of hi; returns the request's number (the plug-in answers with it) */
+    if (!mapped) return 0;
+    cipc_store(&C.sh->lm_touch_mask[0], lo);
+    cipc_store(&C.sh->lm_touch_mask[1], hi);
+    return (unsigned long long)cipc_add(&C.sh->lm_touch_seq, 1);
+}
+void vcomp_lmap_touch_state(unsigned long long *ack, unsigned long long *asked, unsigned long long *ok, unsigned long long *echo, unsigned long long *blocked) {
+    if (!mapped) {
+        *ack = *asked = *ok = *echo = *blocked = 0;
+        return;
+    }
+    *ack = cipc_load(&C.sh->plug_lm_ack);
+    *asked = cipc_load(&C.sh->plug_lm_asked);
+    *ok = cipc_load(&C.sh->plug_lm_ok);
+    *echo = cipc_load(&C.sh->plug_lm_echo);
+    *blocked = cipc_load(&C.sh->plug_lm_blocked);
+}
 void vcomp_dev_set_choice(const char *text) {
     if (mapped) cipc_text_put(&C.sh->have_dev_seq, C.sh->have_dev, CIPC_DEVTEXT, text);
 }

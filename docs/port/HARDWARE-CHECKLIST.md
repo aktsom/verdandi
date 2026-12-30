@@ -1156,3 +1156,13 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] "Touch slot 077": does it appear in Configure and does automation record from it?
 - [ ] Save the set, close, reopen: names and assignments survive? (also with "At load: announce" OFF)
 - [ ] "Verdandi Probe Params Units": groups or a flat list in Live and on Push 2?
+
+## LIVE MAP, first build (owner, Windows 11, Live 12 and Push 2; docs: plugin/docs/phase-livemap.md)
+- [ ] PARAMS has a LIVE > row in the SINGLE plug-in only. Switch mapping on (hint shows once), add 3 to 5 system params; the guide line changes with the row.
+- [ ] In Live turn Configure on, press SEND TOUCHES: sliders appear in the device, named as on the norns page; the names show on Push 2 (names are cut at about 12 characters).
+- [ ] Change a value on both sides: norns -> Live (needs the output-parameter path, NOT verified), Live -> norns (a macro or the slider).
+- [ ] Save, close, reopen: names, sliders and mapped params come back; norns' own values win; the line "LIVE MAP: n mapped params loaded" shows.
+- [ ] Clear one param (K3 on a mapped row), save, reopen: the slot stays empty and works as empty. Clear all (confirmation), save, reopen: the project loads.
+- [ ] The 128-slot button: how many sliders does Live list and can Push 2 reach them all? The window text says how many the host answered OK for.
+- [ ] A touch while Live records is refused (norns says why).
+- [ ] The first touch in Live: does it write anything into the arranger or clip automation? (it should not with Configure and no recording armed)

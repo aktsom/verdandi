@@ -128,6 +128,8 @@ state.resume = function()
 
   -- the plug-in's norns (P2c): the snapshot of this instance's settings goes to the plug-in, which keeps it in the project
   if _norns.companion_snapshot_put then require('core/companion_snapshot').start() end
+  -- the SINGLE plug-in's norns only (version 13): LIVE MAP reads the project's map and follows the mapped params
+  if _norns.companion_lmap_cap and _norns.companion_lmap_cap() then local lm = require('core/livemap'); lm.install(); lm.start() end
 end
 
 -- save current norns state to system.pset and system.state

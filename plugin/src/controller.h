@@ -1,9 +1,13 @@
 #pragma once
+#include <chrono>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
 
+#include "lmap.h"
 #include "shared_info.h"
 
 namespace companion {
@@ -22,6 +26,11 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
 
     std::shared_ptr<SharedInfo> info() const { return info_; }
 
+    // version 13, LIVE MAP (the SINGLE plug-in). All of it runs on the host's main thread: the timer below (Windows) or, in the tests, the message "VCLmapTick".
+    void lmapTick();                    // titles from norns' map, touch requests, announces that were put off
+    void lmapTestToggle();              // the window's button: name all 128 slots "test nnn", touch them all, say how many Live took; again: back to the real map
+    std::string lmapStatus() const;     // the lines of the plug-in window
+
     OBJ_METHODS(CompanionController, Steinberg::Vst::EditController)
     DEFINE_INTERFACES
         DEF_INTERFACE(Steinberg::Vst::IMidiMapping)
@@ -29,6 +38,40 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
     REFCOUNT_METHODS(Steinberg::Vst::EditController)
 
   private:
+    // ---- LIVE MAP
+    struct LmDue { int64_t at; int32_t flags; const char *why; };
+    int64_t lmNowMs() const;
+    void lmApplyMap(const std::string &text, const char *why, bool announce);
+    bool lmApplyTitles();
+    void lmAnnounce(int32_t flags, const char *why);
+    void lmTouchStart(uint64_t seq, const uint64_t mask[2], bool test);
+    void lmTouchStep(int64_t now);
+    void lmTouchFinish(int64_t now);
+    void lmTimerCreate();
+    void lmTimerDestroy();
+    std::string lmTitle(int slot) const;
+    LmapMap lmap_;
+    std::string lmTitles_[kLmapSlots];
+    uint32_t lmGenSeen_ = 0;
+    bool lmTest_ = false, lmTimer_ = false;
+    int64_t lmTestOffsetMs_ = 0;
+    std::chrono::steady_clock::time_point lmT0_ = std::chrono::steady_clock::now();
+    std::vector<LmDue> lmDue_;
+    std::string lmLast_;                // the last thing that happened, for the window
+    int lmAnnounces_ = 0;
+    struct LmJob {
+        bool running = false, test = false;
+        uint64_t seq = 0;
+        std::vector<int> slots;
+        size_t idx = 0;
+        int phase = 0;
+        int64_t nextAt = 0, graceUntil = 0;
+        uint64_t ok = 0, echo = 0;
+        bool curOk = true;
+        std::vector<std::pair<int, int64_t>> grace; // (slot, when its "touching" bit may go)
+    } lmJob_;
+    uint64_t lmSeqHandled_ = 0;
+    void *lmWnd_ = nullptr;
     std::shared_ptr<SharedInfo> info_;
     double rev_ = 0.0; // P2m: the value of the hidden "State revision" parameter (toggled by each change)
 };

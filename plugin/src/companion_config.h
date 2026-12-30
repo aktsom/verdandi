@@ -65,6 +65,8 @@ constexpr int auxChannelsOf(int aux) { return aux < kStereoAux ? 2 : 1; } // cha
 // the mono bus "Voice n" has the same pitch as voice n in the stereo pairs, so the two kinds can be compared by ear.
 // version 11: softcut's voices go on the extra outputs (the SINGLE plug-in only; the two older plug-ins and the standalone know nothing of it)
 constexpr bool kVoiceOutputs = COMPANION_SINGLE != 0;
+// version 13: LIVE MAP (norns parameters as host parameters "Slot 001" .. "Slot 128"): the SINGLE plug-in only; the two older plug-ins and the standalone know nothing of it (their parameter list does not change)
+constexpr bool kLiveMap = COMPANION_SINGLE != 0;
 // the bus (aux index, 0 = the first extra bus) and channel that carry voice v (0..5) as a mono bus, and the stereo bus that carries it in a pair; -1 = this plug-in has no such bus
 constexpr int voiceMonoAux(int v) { return v < kMonoAux ? kStereoAux + v : -1; }
 constexpr int voicePairAux(int v) { return v / 2 < kStereoAux ? v / 2 : -1; }

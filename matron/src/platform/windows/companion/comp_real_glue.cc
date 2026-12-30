@@ -26,9 +26,11 @@ static creal_manager *M;
 // P2c: the snapshot of the settings is made by Lua (lua/core/companion_snapshot.lua) when this tick comes: a metro event with the id 97 (norns' own metros are 1..36) every 1 s (P2d: the saved params wait for the script with this tick; the snapshot is made on every third). A thread of the script cannot be used: metros and clocks of a script end with it.
 static std::thread tick_th;
 static std::atomic<bool> tick_stop{false};
+static void lm_start();
 static void tick_start() {
     if (tick_th.joinable()) return;
     tick_stop.store(false);
+    lm_start();
     tick_th = std::thread([] {
         int waited = 0;
         while (!tick_stop.load()) {
@@ -44,9 +46,26 @@ static void tick_start() {
         }
     });
 }
+// version 13 (LIVE MAP, the SINGLE plug-in only): a metro event with the id 95 (Lua 96) every 40 ms; lua/core/livemap.lua takes the values Live changed and gives norns' values to the plug-in. It is posted only when the plug-in has LIVE MAP (vcomp_lmap_cap), so the other plug-ins get no event they did not have before.
+static std::thread lm_th;
+static void lm_start() {
+    if (lm_th.joinable()) return;
+    lm_th = std::thread([] {
+        while (!tick_stop.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(40));
+            if (!tick_stop.load() && vcomp_lmap_cap()) {
+                union event_data *ev = event_data_new(EVENT_METRO);
+                ev->metro.id = 95;
+                ev->metro.stage = 0;
+                event_post(ev);
+            }
+        }
+    });
+}
 static void tick_end() {
     tick_stop.store(true);
     if (tick_th.joinable()) tick_th.join();
+    if (lm_th.joinable()) lm_th.join();
 }
 
 // the window's lines go to the plug-in; a change of them is also a line in norns.log (the log has "devices: ..." lines from the manager for every step, this is the picture)

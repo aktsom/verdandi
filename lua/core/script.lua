@@ -196,6 +196,7 @@ Script.clear = function()
     audio.add_params()
     -- add clock menu
     clock.add_params()
+    if _norns.companion_lmap_cap and _norns.companion_lmap_cap() then require('core/livemap').rehook() end -- the SINGLE plug-in's norns only: LIVE MAP follows the new param objects
     -- (M53 C1: the slot the virtual grid takes is no PARAMS entry any more: it is chosen on SYSTEM > DEVICES > GRID)
     -- re-enable crow clock if needed
     if params:string("clock_source") == "crow" then

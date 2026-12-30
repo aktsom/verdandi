@@ -42,6 +42,16 @@ unsigned vcomp_id(void); /* P2c: the instance id (the plug-in saves it in the pr
 /* P2c: the project's snapshot of the settings (NULL when the plug-in handed none over), and the one this instance makes now (for the plug-in to keep in the project) */
 const char *vcomp_snap_wanted(void);
 void vcomp_snap_put(const char *text);
+/* version 13 (LIVE MAP, the SINGLE plug-in): cap = this plug-in has it; wanted = the project's map text (NULL when the plug-in handed none); put = norns' map text, for the plug-in to keep in the project;
+ * value = a mapped parameter changed in norns (slot 0..127, 0..1); poll = the values the host changed (up to max, returns how many); touch = ask the plug-in to touch these slots (bit n of lo = slot n+1, bit n of hi = slot n+65),
+ * returns the request's number; touch_state = the plug-in's answer: the number of the last finished request, and the last pass (asked, answered OK, edit came back, blocked: 1 Live is recording, 2 no host handler) */
+int vcomp_lmap_cap(void);
+const char *vcomp_lmap_wanted(void);
+void vcomp_lmap_put(const char *text);
+int vcomp_lmap_value(unsigned slot, float value);
+unsigned vcomp_lmap_poll(unsigned *slots, float *values, unsigned max);
+unsigned long long vcomp_lmap_touch(unsigned long long lo, unsigned long long hi);
+void vcomp_lmap_touch_state(unsigned long long *ack, unsigned long long *asked, unsigned long long *ok, unsigned long long *echo, unsigned long long *blocked);
 unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
 
 /* status the supervisor in the plug-in shows */

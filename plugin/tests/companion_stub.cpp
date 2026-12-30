@@ -6,6 +6,9 @@
 // STUB_DEV_CHOICE=<text> (P2b: the choice of real grids and arcs this instance tells the plug-in to keep in the project; the window text always says what the project handed over),
 // P2c: STUB_SNAPSHOT=<text> (the snapshot of settings this instance tells the plug-in to keep; the window text says what the project handed over), STUB_EXIT42_FILE=<file> + STUB_EXIT42_N=<n> (the first n runs
 // end with exit code 42 after a moment, as SYSTEM > RESTART does: the file counts the runs),
+// version 13 (LIVE MAP): STUB_LMAP_WANT_REPORT=<file> writes what the plug-in handed over as the project's map ("set=<0|1> text=<escaped>") when the program starts; STUB_LMAP_MAP_FILE=<file> is the map norns tells the plug-in (once, 300 ms after
+// the first block); STUB_LMAP_OUT="<ms>:<slot 0..127>:<value>;..." gives norns' values to the plug-in; STUB_LMAP_IN_REPORT=<file> gets one line "slot value" per value that came from the host;
+// STUB_LMAP_TOUCH="<ms>:<lo hex>:<hi hex>;..." asks for touches; STUB_LMAP_ACK_REPORT=<file> gets "ack=.. asked=.. ok=.. echo=.. blocked=.." whenever the plug-in has answered a request.
 // P2v (MIDI out): STUB_MIDI_OUT="<ms>:<status hex>:<d1>:<d2>[:<dt us>];..." queues the messages in the plug-in's MIDI out ring <ms> after the first host block (the message is stamped now + dt),
 // STUB_MIDI_OUT_BURST=<n> queues n note messages at once at the first block and writes "sent=<accepted> dropped=<refused>" into the file STUB_MIDI_OUT_REPORT,
 // S3 (Sidechain): STUB_IN_REPORT=<file> takes the Sidechain input of the blocks that carry it (CIPC_F_INPUT) and writes "inblocks=<n> noin=<n> frames=<n> sumL=<x> sumR=<x> short=<n>" after every block,
@@ -121,6 +124,49 @@ int main(int argc, char **argv) {
     bool engineDone = false;
     auto readyAt = std::chrono::steady_clock::now();
 
+    // version 13: LIVE MAP
+    if (const char *wr = std::getenv("STUB_LMAP_WANT_REPORT")) {
+        if (FILE *f = std::fopen(wr, "wb")) {
+            std::string t = s->want_lmap;
+            for (char &ch : t) if (ch == '\n') ch = '|'; else if (ch == '\t') ch = '~';
+            std::fprintf(f, "set=%llu cap=%llu text=%s\n", (unsigned long long)cipc_load(&s->want_lmap_set), (unsigned long long)cipc_load(&s->plug_lmap_cap), t.c_str());
+            std::fclose(f);
+        }
+    }
+    std::string lmMapText;
+    bool lmMapDone = false;
+    if (const char *mf = std::getenv("STUB_LMAP_MAP_FILE")) {
+        if (FILE *f = std::fopen(mf, "rb")) { char b[4096]; size_t k; while ((k = std::fread(b, 1, sizeof b, f)) > 0) lmMapText.append(b, k); std::fclose(f); }
+    }
+    struct LmOut { long ms; unsigned slot; float v; bool done; };
+    struct LmTouch { long ms; unsigned long long lo, hi; bool done; };
+    std::vector<LmOut> lmOut;
+    std::vector<LmTouch> lmTouch;
+    if (const char *e = std::getenv("STUB_LMAP_OUT")) {
+        std::string all = e;
+        size_t pos = 0;
+        while (pos < all.size()) {
+            size_t x = all.find(';', pos);
+            if (x == std::string::npos) x = all.size();
+            long ms = 0; unsigned sl = 0; float v = 0;
+            if (std::sscanf(all.substr(pos, x - pos).c_str(), "%ld:%u:%f", &ms, &sl, &v) == 3) lmOut.push_back({ms, sl, v, false});
+            pos = x + 1;
+        }
+    }
+    if (const char *e = std::getenv("STUB_LMAP_TOUCH")) {
+        std::string all = e;
+        size_t pos = 0;
+        while (pos < all.size()) {
+            size_t x = all.find(';', pos);
+            if (x == std::string::npos) x = all.size();
+            long ms = 0; unsigned long long lo = 0, hi = 0;
+            if (std::sscanf(all.substr(pos, x - pos).c_str(), "%ld:%llx:%llx", &ms, &lo, &hi) == 3) lmTouch.push_back({ms, lo, hi, false});
+            pos = x + 1;
+        }
+    }
+    const char *lmInReport = std::getenv("STUB_LMAP_IN_REPORT"), *lmAckReport = std::getenv("STUB_LMAP_ACK_REPORT");
+    uint64_t lmAckSeen = 0;
+
     static float L[CIPC_MAX_BLOCK], R[CIPC_MAX_BLOCK];
     static cipc_midi ev[256];
     // P2v: the scripted MIDI out
@@ -199,6 +245,29 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (r > 0 && tRun == std::chrono::steady_clock::time_point{}) tRun = now;
+        { // version 13: LIVE MAP (the program's side: values from the host, a map, touches)
+            cipc_lm_ev lv[64];
+            uint32_t got;
+            while ((got = cipc_lm_pop_in(&c, lv, 64)) > 0) {
+                if (lmInReport) if (FILE *f = std::fopen(lmInReport, "ab")) { for (uint32_t i = 0; i < got; i++) std::fprintf(f, "%u %.4f\n", (unsigned)lv[i].slot, lv[i].value); std::fclose(f); }
+            }
+            if (lmAckReport) {
+                const uint64_t ack = cipc_load(&s->plug_lm_ack);
+                if (ack && ack != lmAckSeen) {
+                    lmAckSeen = ack;
+                    if (FILE *f = std::fopen(lmAckReport, "ab")) {
+                        std::fprintf(f, "ack=%llu asked=%llu ok=%llu echo=%llu blocked=%llu\n", (unsigned long long)ack, (unsigned long long)cipc_load(&s->plug_lm_asked), (unsigned long long)cipc_load(&s->plug_lm_ok), (unsigned long long)cipc_load(&s->plug_lm_echo), (unsigned long long)cipc_load(&s->plug_lm_blocked));
+                        std::fclose(f);
+                    }
+                }
+            }
+            if (tRun != std::chrono::steady_clock::time_point{}) {
+                const double sinceRun = std::chrono::duration<double, std::milli>(now - tRun).count();
+                if (!lmMapDone && !lmMapText.empty() && sinceRun >= 300) { lmMapDone = true; cipc_text_put(&s->have_lmap_seq, s->have_lmap, CIPC_LMAP, lmMapText.c_str()); }
+                for (auto &o : lmOut) if (!o.done && sinceRun >= (double)o.ms) { o.done = true; cipc_lm_push_out(&c, o.slot, o.v); }
+                for (auto &t : lmTouch) if (!t.done && sinceRun >= (double)t.ms) { t.done = true; cipc_store(&s->lm_touch_mask[0], t.lo); cipc_store(&s->lm_touch_mask[1], t.hi); cipc_add(&s->lm_touch_seq, 1); }
+            }
+        }
         if (tRun != std::chrono::steady_clock::time_point{}) {
             const double since = std::chrono::duration<double, std::milli>(now - tRun).count();
             for (auto &m : outScript)

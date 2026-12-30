@@ -58,6 +58,8 @@ jobs:
           g++ -std=c++14 -Wall -Icrone/src plugin/tests/crone_voice_test.cc -o "$RUNNER_TEMP/crone_voice_test"
           "$RUNNER_TEMP/crone_voice_test"
           lua5.3 plugin/tests/voice_params_test.lua
+          # version 13 (LIVE MAP): the norns side (map text, add / remove / clear / free, retired slots never reused, reopen after a clear, values both ways, touches, the guide texts); nothing of it where the C function is missing
+          lua5.3 plugin/tests/livemap_test.lua
           # the plug-in's log: the heartbeat line only when something changed (and every five minutes), and the logs of the earlier host sessions kept (three), nothing older
           g++ -std=c++17 -Wall -Iplugin/src plugin/tests/log_policy_test.cc -o "$RUNNER_TEMP/log_policy_test"
           "$RUNNER_TEMP/log_policy_test"
@@ -113,6 +115,11 @@ jobs:
           "$RUNNER_TEMP/instance_numbers_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src -Iplugin/ipc plugin/tests/midi_out_test.cc -o "$RUNNER_TEMP/midi_out_test" -lrt
           "$RUNNER_TEMP/midi_out_test"
+          # version 13 (LIVE MAP): the plug-in's map text (the golden text is read by the Lua test as well) and the shared memory (protocol number, the two value rings, text both ways, touch fields)
+          g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/src plugin/tests/lmap_test.cc -o "$RUNNER_TEMP/lmap_test"
+          "$RUNNER_TEMP/lmap_test" plugin/tests/lmap_golden.txt
+          g++ -std=c++17 -O1 -Wall -Wextra -Iplugin/ipc plugin/tests/lmap_ipc_test.cc -o "$RUNNER_TEMP/lmap_ipc_test" -lrt
+          "$RUNNER_TEMP/lmap_ipc_test"
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Iplugin/src plugin/tests/midi_push_gate_test.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_push_gate_test"
           "$RUNNER_TEMP/midi_push_gate_test"
           # P2c: the snapshot of an instance's settings: made by Lua (a real folder), restored by C++ into an empty folder, compared file by file; paths outside the settings are refused; nothing that is there is overwritten

@@ -7,6 +7,7 @@ local mPSET = 2
 local mPSETDELETE = 3
 local mMAP = 4
 local mMAPEDIT = 5
+local mLIVE = 6 -- LIVE MAP (the SINGLE plug-in's norns only: _norns.companion_lmap_cap, see core/livemap.lua)
 
 local m = {
   pos = 0,
@@ -31,7 +32,11 @@ local m = {
 }
 
 local page
-local mode_item = { "EDIT >", "PSET >", "MAP >"}
+local mode_item = { "EDIT >", "PSET >", "MAP >", "LIVE >"}
+-- the fourth row exists only where LIVE MAP does (the SINGLE plug-in's norns); everywhere else the list is the three rows it was
+local function mode_count()
+  return (_norns.companion_lmap_cap and _norns.companion_lmap_cap()) and 4 or 3
+end
 local pset = {}
 
 -- called from menu on script reset
@@ -150,6 +155,11 @@ local function delta_value(id,fine,d)
 end
 
 m.key = function(n,z)
+  if m.mode == mLIVE then
+    if require('core/menu/livemap').key(n,z) == "exit" then m.mode = mSELECT end
+    _menu.redraw()
+    return
+  end
   if n==1 and z==1 then
     m.alt = true
   elseif n==1 and z==0 then
@@ -166,6 +176,9 @@ m.key = function(n,z)
       elseif m.mode_pos == 3 then
         m.mode = mMAP
         build_page()
+      elseif m.mode_pos == 4 and mode_count() == 4 then
+        m.mode = mLIVE
+        require('core/menu/livemap').enter()
       end
     end
   -- EDIT + MAP
@@ -332,10 +345,15 @@ m.newtext = function(txt)
 end
 
 m.enc = function(n,d)
+  if m.mode == mLIVE then
+    require('core/menu/livemap').enc(n,d)
+    _menu.redraw()
+    return
+  end
   -- MODE MENU
   if m.mode == mSELECT then
     local prev = m.mode_pos
-    m.mode_pos = util.clamp(m.mode_pos + d, 1, 3)
+    m.mode_pos = util.clamp(m.mode_pos + d, 1, mode_count())
     if m.mode_pos ~= prev then _menu.redraw() end
   -- EDIT
   elseif m.mode == mEDIT or m.mode == mMAP then
@@ -453,6 +471,12 @@ m.gamepad_axis = function (_sensor_axis,_value)
 end
 
 m.redraw = function()
+  if m.mode == mLIVE then
+    screen.clear()
+    _menu.draw_panel()
+    require('core/menu/livemap').redraw()
+    return
+  end
   screen.clear()
   _menu.draw_panel()
 
@@ -461,7 +485,7 @@ m.redraw = function()
     screen.level(4)
     screen.move(0,10)
     screen.text("PARAMETERS")
-    for i=1,3 do
+    for i=1,mode_count() do
       if i==m.mode_pos then screen.level(15) else screen.level(4) end
       screen.move(0,10*i+20)
       screen.text(mode_item[i])
