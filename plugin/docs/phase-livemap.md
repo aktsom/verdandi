@@ -32,3 +32,19 @@ A button in the plug-in window ("LIVE MAP test") names all 128 slots "test 001".
 
 ## What can not be tested here
 Live, Push 2, the Win32 timer and window, the output-parameter path into Live, whether the touch is enough for Live to list a slider, what Live does with 128 sliders in one device. Listed in `docs/port/HARDWARE-CHECKLIST.md`.
+
+## Round 2 (fix round after the owner's test of the first build)
+
+Findings of the owner's test in Live 12.4 / Push 2: no value moved in either direction; Live kept its own old values on the first reopen; one slider changed without a touch by the owner; small and cut-off text on the LIVE MAP page; MAPPING came back ON after reopening.
+
+**Cause and mechanism (norns to Live).** The first build gave norns' values to the host as the processor's output parameter changes. That is the part of VST3 that hosts are free to ignore for display, and the owner's test shows Live did (*assumption from the test result; not checked inside Live*). The slider moves in Live and on Push 2 only when the plug-in does what a knob in its own window does: beginEdit / performEdit / endEdit on the host's main thread. Round 2 does exactly that: the link thread takes norns' values out of the ring, the controller's 40 ms timer gives them to the host (`lmDeliver`). The processor no longer writes output parameter changes for slots. *Checked by test* (test host, scenario LM-D): the host handler sees begin/perform/end with norns' value. Whether Live then follows is the one thing only the owner can see.
+
+**Loop breaking.** The host sends a value it was just given back to the processor. `SharedInfo::lmFromHost` drops it when it equals the value the plug-in holds (`lmValue`, which norns' value overwrites first). Only a real change goes to norns. *Checked by test* (LM-D: echo of norns' value reaches norns zero times, a real change of the same slot once).
+
+**Live to norns.** The audio thread and the controller (`setParamNormalized`, in case the host tells only the controller) both note a changed slot (`lmFromHost`). The link thread is now the only writer of the ring to norns (it was the audio thread). Before the first build's cause is known the window shows counters: from Live, to norns, held back (touch / same value / before norns had loaded), norns ticks seen. *Checked by test* for both entry points (LM-D). Why the first build showed 0 in Live is not proven; the counters answer it in the next test.
+
+**Load order, norns wins.** Norns says "loaded" (mark in the value ring, protocol 14) about 5 s after its start, after it has given its values to Live twice. Until then a value from the host (the host restoring its own copy) is held back and never reaches norns. After that, Live's values are the owner's moves. Touches are never moves: the touch gives back the value the host holds at that moment (it no longer uses the plug-in's own copy, which can be older), the slot is in `lmTouching`, and the test checks that a whole touch pass writes nothing into norns (LM-E).
+
+**MAPPING starts OFF** every time: Lua never reads `on=` from the project (the hint flag is kept). While it is off, values from Live are taken out of the ring and thrown away, and norns pushes nothing. One line "LIVE MAP: n mapped params loaded" goes to the log and to the norns screen as a short banner (6 s) once loaded.
+
+**Text.** LIVE MAP page only: font size 8 (the size of every other page), guide of at most two lines of 21 characters, hint and confirm rewritten as short lines. No shared page changed, so macOS and the standalone are untouched: the page exists only when `_norns.companion_lmap_cap()` is true. *Checked by test* (width limits in livemap_test.lua).

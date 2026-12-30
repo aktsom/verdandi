@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 13u
+#define CIPC_VERSION 14u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
@@ -171,6 +171,7 @@ typedef struct {
     char want_lmap[CIPC_LMAP];
     volatile uint64_t have_lmap_seq;     /* companion -> plug-in: the map as norns has it now (cipc_text_put / cipc_text_get) */
     char have_lmap[CIPC_LMAP];
+    volatile uint64_t lm_polls;          /* companion -> plug-in: how often norns' LIVE MAP tick has run (diagnosis) */
     volatile uint64_t lm_touch_seq;      /* companion -> plug-in: +1 per request "touch these slots" (bit n of lm_touch_mask[n / 64] = slot n + 1); written mask first, then the count */
     volatile uint64_t lm_touch_mask[2];
     volatile uint64_t plug_lm_ack;       /* plug-in -> companion: the request count it has finished */

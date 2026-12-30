@@ -74,7 +74,7 @@ function M.parse(text)
       for fld in (line .. "\t"):gmatch("(.-)\t") do f[#f + 1] = fld end
       if f[1] == "h" then
         for i = 2, #f do
-          if f[i] == "on=1" then M.on = true elseif f[i] == "hint=1" then M.hint = true end
+          if f[i] == "hint=1" then M.hint = true end -- ("on=" is not read: MAPPING starts OFF every time, so nothing is added or followed by accident)
         end
       elseif f[1] == "s" and #f >= 6 then
         local n = math.tointeger(tonumber(f[2]) or -1)
@@ -93,7 +93,7 @@ function M.parse(text)
 end
 
 function M.serialize()
-  local o = {"LM1", "h\ton=" .. (M.on and 1 or 0) .. "\thint=" .. (M.hint and 1 or 0)}
+  local o = {"LM1", "h\ton=0\thint=" .. (M.hint and 1 or 0)} -- (on is never saved)
   for n = 1, M.SLOTS do
     local s = M.slots[n]
     if s then
@@ -356,9 +356,10 @@ local function push_values()
   end
 end
 
---- the values Live changed: set in norns without an echo back
+--- the values Live changed: set in norns without an echo back. They are taken out of the plug-in's ring every tick; with mapping off they are thrown away
 local function apply_from_live()
   local t = _norns.companion_lmap_poll()
+  if not M.on then return end
   for n, v in pairs(t) do
     local s = M.slots[n]
     local p = s and s.state == "M" and M.hooks[n] and lookup(s.id)
@@ -369,17 +370,31 @@ local function apply_from_live()
       if ok then
         local nv = to_norm(p)
         M.last[n] = v -- (what Live holds)
+        M.from_live = (M.from_live or 0) + 1
         if math.abs(nv - v) > 1e-3 then M.out_q[n] = true end -- (a number that was rounded: Live is told the real value)
       end
     end
   end
 end
 
+local READY_TICK = 125 -- about 5 s (40 ms ticks) after start: the project's params have been applied, norns' values have gone to Live twice
+
+--- the plug-in is told that norns has loaded (from then on a value Live sends is taken as the owner's), and the owner sees one line about the project's map
+local function say_loaded()
+  if M.ready_sent then return end
+  M.ready_sent = true
+  _norns.companion_lmap_value(129, 1) -- (slot 129 = the "norns is ready" mark; the plug-in ignores values from Live before it)
+  local m = M.counts()
+  M.loaded_line = "LIVE MAP: " .. m .. " mapped params loaded"
+  M.log(m .. " mapped params loaded (mapping is OFF until it is switched on on the LIVE MAP page)")
+  if m > 0 and norns and norns.companion_hint then pcall(norns.companion_hint, {"LIVE MAP: " .. m .. " mapped", "params loaded.", "MAPPING IS OFF."}, 6) end
+end
+
 function M.tick()
   if not M.loaded then return end
   M.ticks = M.ticks + 1
+  apply_from_live()
   if M.on then
-    apply_from_live()
     for i, at in ipairs(M.again) do
       if M.ticks >= at then
         table.remove(M.again, i)
@@ -390,6 +405,7 @@ function M.tick()
     end
     push_values()
   end
+  if M.ticks == READY_TICK then say_loaded() end
   if M.touch_wait then
     local ack, asked, ok, echo, blocked = _norns.companion_lmap_touch_state()
     if ack == M.touch_wait.seq then
@@ -444,19 +460,12 @@ function M.start()
   if not (_norns and _norns.companion_lmap_cap and _norns.companion_lmap_cap()) then return false end
   local text = _norns.companion_lmap_wanted and _norns.companion_lmap_wanted() or ""
   if not M.parse(text or "") then M.log("the project's map text was not a map: starting empty") end
+  M.on = false -- MAPPING starts OFF every time
   M.sent_text = text or ""
   M.loaded = true
-  local m = 0
-  for n = 1, M.SLOTS do
-    local s = M.slots[n]
-    if s and s.state == "M" then
-      m = m + 1
-      if M.on then hook(n); M.out_q[n] = true end
-    end
-  end
   M.ticks = 0
-  M.again = {38, 125} -- about 1.5 s and 5 s later (40 ms ticks): the project's params have been applied by then
-  if m > 0 then M.status = "LIVE MAP: " .. m .. " mapped params loaded" ; M.log(m .. " mapped params loaded") end
+  M.again = {38, 125} -- about 1.5 s and 5 s later (40 ms ticks), only when mapping is on: norns' values go to Live again
+  M.ready_sent = false
   return true
 end
 

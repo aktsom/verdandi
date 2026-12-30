@@ -173,13 +173,14 @@ void vcomp_lmap_put(const char *text) {
     if (mapped && text && strlen(text) < CIPC_LMAP) cipc_text_put(&C.sh->have_lmap_seq, C.sh->have_lmap, CIPC_LMAP, text);
 }
 int vcomp_lmap_value(unsigned slot, float value) { /* slot 0..127: norns changed a mapped parameter; the plug-in gives it to the host */
-    if (!mapped || slot >= (unsigned)CIPC_LM_SLOTS) return -1;
+    if (!mapped || slot > (unsigned)CIPC_LM_SLOTS) return -1; /* slot 128 = the "norns is ready" mark */
     return cipc_lm_push_out(&C, slot, value);
 }
 unsigned vcomp_lmap_poll(unsigned *slots, float *values, unsigned max) { /* the values the host changed since the last call (oldest first) */
     cipc_lm_ev ev[256];
     unsigned n = 0;
     if (!mapped) return 0;
+    cipc_add(&C.sh->lm_polls, 1); /* norns' tick is running (the plug-in's window shows the count) */
     while (n < max) {
         unsigned want = max - n < 256u ? max - n : 256u;
         unsigned got = cipc_lm_pop_in(&C, ev, want);

@@ -84,7 +84,9 @@ tresult PLUGIN_API CompanionController::setComponentState(IBStream *state) {
                     std::vector<float> vals;
                     if (lmapParseChunk(blob, text, vals)) {
                         lmApplyMap(text, "project", false);
+                        lmInternal_ = true;
                         for (size_t i = 0; i < vals.size() && i < (size_t)kLmapSlots; i++) setParamNormalized((ParamID)(kParamLiveBase + (int)i), vals[i]);
+                        lmInternal_ = false;
                         if (lmap_.mapped() > 0) { lmDue_.push_back({lmNowMs() + 150, kParamTitlesChanged, "at load"}); lmDue_.push_back({lmNowMs() + 700, kParamTitlesChanged, "at load"}); }
                     }
                     continue;
@@ -153,6 +155,36 @@ tresult PLUGIN_API CompanionController::getMidiControllerAssignment(int32 busInd
 }
 
 // ---- version 13, LIVE MAP (the SINGLE plug-in). Everything below runs on the host's main thread.
+tresult PLUGIN_API CompanionController::setParamNormalized(ParamID id, ParamValue value) {
+    const tresult r = EditController::setParamNormalized(id, value);
+    if (kLiveMap && !lmInternal_ && info_ && id >= (ParamID)kParamLiveBase && id < (ParamID)(kParamLiveBase + kLmapSlots)) info_->lmFromHost((int)(id - kParamLiveBase), value);
+    return r;
+}
+
+// norns' values to the host: the way a plug-in's own knob does it (beginEdit, performEdit, endEdit on the main thread). The host moves its slider and Push 2's encoder, and sends the value on to the processor,
+// which finds it equal to what it holds ("no change"): no echo goes back to norns.
+void CompanionController::lmDeliver() {
+    if (!info_ || !componentHandler) return;
+    for (int w = 0; w < 2; w++) {
+        uint64_t m = info_->lmOutDirty[w].exchange(0, std::memory_order_acq_rel);
+        for (int b = 0; b < 64 && m; b++) {
+            if (!((m >> b) & 1ull)) continue;
+            m &= ~(1ull << b);
+            const int sl = w * 64 + b;
+            if (info_->lmTouching[w].load() & (1ull << b)) { info_->lmOutDirty[w].fetch_or(1ull << b); continue; } // (a touch is running on this slot: the value waits)
+            const ParamID id = (ParamID)(kParamLiveBase + sl);
+            const double v = (double)info_->lmOutVal[sl].load(std::memory_order_relaxed);
+            lmInternal_ = true;
+            componentHandler->beginEdit(id);
+            setParamNormalized(id, v);
+            componentHandler->performEdit(id, v);
+            componentHandler->endEdit(id);
+            lmInternal_ = false;
+            info_->lmToLiveDone.fetch_add(1);
+        }
+    }
+}
+
 int64_t CompanionController::lmNowMs() const {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - lmT0_).count() + lmTestOffsetMs_;
 }
@@ -271,8 +303,12 @@ void CompanionController::lmTouchStep(int64_t now) {
     const int s = j.slots[j.idx];
     const ParamID id = (ParamID)(kParamLiveBase + s);
     const uint64_t bit = 1ull << (s & 63);
-    const double v = (double)info_->lmValue[s].load(std::memory_order_relaxed);
-    if (j.phase == 0) { // the slot is "being touched": what the host sends back for it is the touch's own movement, not the user's edit (the audio thread drops it and notes it)
+    // the touch gives the slider back the value the HOST holds for it now (never the plug-in's own copy, which can be older): a touch changes nothing
+    lmInternal_ = true;
+    const double v = j.phase == 0 ? getParamNormalized(id) : j.hostValue;
+    if (j.phase == 0) {
+        j.hostValue = v;
+        // the slot is "being touched": what the host sends back for it is the touch's own movement, not the user's edit (the audio thread drops it and notes it)
         info_->lmEcho[s >> 6].fetch_and(~bit);
         info_->lmTouching[s >> 6].fetch_or(bit);
         const tresult a = componentHandler->beginEdit(id);
@@ -297,6 +333,7 @@ void CompanionController::lmTouchStep(int64_t now) {
         j.idx++;
     }
     j.nextAt = now; // one step per tick
+    lmInternal_ = false;
 }
 
 void CompanionController::lmapTick() {
@@ -311,6 +348,7 @@ void CompanionController::lmapTick() {
         lmGenSeen_ = g;
         lmApplyMap(info_->getLmap(), "norns", true);
     }
+    lmDeliver(); // norns' values to the host
     if (!lmJob_.running) {
         const uint64_t seq = info_->lmTouchSeq.load();
         if (seq == 0) lmSeqHandled_ = 0;
@@ -345,8 +383,12 @@ std::string CompanionController::lmapStatus() const {
     char b[900];
     std::string r;
     if (!info_) return "LIVE MAP: no audio information\r\n";
-    std::snprintf(b, sizeof b, "LIVE MAP: %d slots mapped, %d retired (empty, kept), %d touched. Titles given to the host %d times. Values: Live to norns %llu, norns to Live %llu (not given to the host: %llu)\r\n",
-                  lmap_.mapped(), lmap_.retired(), lmap_.touchedCount(), lmAnnounces_, (unsigned long long)info_->lmFromLive.load(), (unsigned long long)info_->lmToLive.load(), (unsigned long long)info_->lmToLiveDropped.load());
+    std::snprintf(b, sizeof b, "LIVE MAP: %d slots mapped, %d retired (empty, kept), %d touched. Titles given to the host %d times.\r\n",
+                  lmap_.mapped(), lmap_.retired(), lmap_.touchedCount(), lmAnnounces_);
+    r += b;
+    std::snprintf(b, sizeof b, "LIVE MAP values: from Live %llu (to norns %llu, dropped %llu), held back: touch %llu, same value %llu, before norns had loaded %llu%s. norns to Live: %llu taken from norns, %llu given to the host. norns ticks seen: %llu\r\n",
+                  (unsigned long long)info_->lmFromLive.load(), (unsigned long long)info_->lmFwd.load(), (unsigned long long)info_->lmFwdDropped.load(), (unsigned long long)info_->lmIgnTouch.load(), (unsigned long long)info_->lmIgnSame.load(), (unsigned long long)info_->lmIgnGate.load(),
+                  info_->lmReady.load() ? "" : " (norns has not said it is loaded yet)", (unsigned long long)info_->lmToLive.load(), (unsigned long long)info_->lmToLiveDone.load(), (unsigned long long)info_->lmPolls.load());
     r += b;
     const uint64_t blk = info_->lmBlocked.load();
     std::snprintf(b, sizeof b, "LIVE MAP touches (last pass): asked %llu, the host answered OK for %llu, Live sent the edit back for %llu%s%s\r\n", (unsigned long long)info_->lmAsked.load(), (unsigned long long)info_->lmOk.load(), (unsigned long long)info_->lmEchoN.load(),

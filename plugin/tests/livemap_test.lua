@@ -71,7 +71,7 @@ fresh_norns(); make_params(); load_lm()
 local golden = read("plugin/tests/lmap_golden.txt")
 check(golden and #golden > 20, "golden text read")
 check(LM.parse(golden), "golden parses")
-check(LM.on and LM.hint, "golden: switches")
+check(not LM.on and LM.hint, "golden: the hint flag is read, mapping is NOT switched on by the text (it starts OFF every time)")
 check(LM.slots[1].state == "M" and LM.slots[1].id == "output_level" and LM.slots[1].name == "out level" and LM.slots[1].touched, "golden: slot 1")
 check(LM.slots[2].state == "R" and LM.slots[2].id == "", "golden: slot 2 retired")
 check(LM.slots[3].state == "M" and not LM.slots[3].touched, "golden: slot 3")
@@ -103,7 +103,7 @@ check(LM.add("output_level") == nil, "no second slot for the same param")
 check(LM.add("clock_reset") == nil and LM.add("nonsense") == nil, "unknown / not offered")
 check(LM.add("rev_level") == 4, "slot 4")
 check(#put > 0, "the map went to the plug-in")
-local keep = LM.slots; LM.parse(put[#put]); local c1 = select(1, LM.counts()); check(c1 == 4, "the plug-in's text holds 4 mapped"); LM.parse(LM.serialize()); LM.slots = keep
+local keep = LM.slots; local keepon = LM.on; LM.parse(put[#put]); local c1 = select(1, LM.counts()); check(c1 == 4, "the plug-in's text holds 4 mapped"); LM.parse(LM.serialize()); LM.slots = keep; LM.on = keepon
 -- remove slot 2: retired, empty, never reused
 check(LM.remove(2), "remove 2")
 check(LM.slots[2].state == "R" and LM.slots[2].id == "" and LM.slots[2].name == "", "slot 2 is retired and empty")
@@ -134,6 +134,13 @@ check(select(2, LM.counts()) == retired_before, "after clear all the new add too
 
 -- ------------------------------------------------------------------ projects: retired / missing / reopen after clear
 local function reopen(text)
+  fresh_norns(); wanted = text; make_params(); load_lm()
+  local ok = LM.start()
+  check(not LM.on, "every start: MAPPING is OFF")
+  LM.set_on(true) -- (the owner switches it on)
+  return ok
+end
+local function reopen_off(text)
   fresh_norns(); wanted = text; make_params(); load_lm()
   return LM.start()
 end
@@ -170,9 +177,9 @@ check(reopen(saved), "single clear: reopen")
 check(LM.slots[1].state == "R" and LM.slots[3].state == "M" and LM.hooks[3] and not LM.hooks[1], "single clear: slot 1 empty, slot 3 works")
 -- 6. a text that is not a map: starts empty
 check(reopen("junk"), "junk: start")
-check(next(LM.slots) == nil and not LM.on, "junk: empty")
+check(next(LM.slots) == nil, "junk: empty")
 -- 7. map saved with mapping off
-check(reopen("LM1\nh\ton=0\thint=0\ns\t1\tM\tsys\toutput_level\tout level\t-\n"), "off: start")
+check(reopen_off("LM1\nh\ton=1\thint=0\ns\t1\tM\tsys\toutput_level\tout level\t-\n"), "off: start (a text that says on=1 is not obeyed)")
 check(not LM.on and LM.hooks[1] == nil, "mapping off: nothing followed")
 LM.tick(); check(#sent == 0, "mapping off: nothing sent")
 
@@ -219,16 +226,26 @@ LM.tick(); params:lookup_param("output_level"):set_raw(0.123); LM.tick()
 check(params:lookup_param("output_level"):get_raw() == 0.123 and #sent == 0, "mapping off: Live is not followed, norns is not sent")
 LM.set_on(true)
 
--- re-push after 1.5 s and 5 s
+-- re-push after 1.5 s and 5 s; at 5 s norns tells the plug-in it has loaded (slot 129 is the mark), once
+local function real(list) local c, mark = 0, 0 for _, e in ipairs(list) do if e[1] == 129 then mark = mark + 1 else c = c + 1 end end return c, mark end
 check(reopen(t1), "again: open"); LM.tick(); sent = {}
 for i = 1, 40 do LM.tick() end
-check(#sent == 2, "after about 1.5 s the mapped values are given again: " .. #sent)
+local c, mk = real(sent)
+check(c == 2 and mk == 0, "after about 1.5 s the mapped values are given again: " .. c)
 sent = {}
 for i = 1, 100 do LM.tick() end
-check(#sent == 2, "after about 5 s again: " .. #sent)
+c, mk = real(sent)
+check(c == 2 and mk == 1, "after about 5 s again, and norns says it has loaded (once): " .. c .. "," .. mk)
 sent = {}
 for i = 1, 100 do LM.tick() end
-check(#sent == 0, "and then no more")
+c, mk = real(sent)
+check(c == 0 and mk == 0, "and then no more")
+-- with mapping off nothing is pushed, but the mark is still sent (the plug-in holds back the host's values until then)
+check(reopen_off(t1), "off-start: open"); for i = 1, 130 do LM.tick() end
+c, mk = real(sent)
+check(c == 0 and mk == 1, "mapping off: no values, the 'loaded' mark once: " .. c .. "," .. mk)
+-- a value from Live while mapping is off is thrown away (and taken out of the ring)
+polled = {[1] = 0.9}; LM.tick(); check(params:lookup_param("output_level"):get_raw() == 0.5 and next(polled) == nil, "mapping off: Live's value is taken out of the ring and thrown away")
 
 -- ------------------------------------------------------------------ script load: new param objects are hooked again
 check(reopen(t1), "rehook: open"); LM.tick(); sent = {}
@@ -270,32 +287,32 @@ LM.touch_wait = nil; LM.slots[1].touched = true; LM.rename(1, "new name"); check
 package.loaded["textentry"] = {enter = function(cb, def) cb("renamed") end}
 local lines = {}
 screen = setmetatable({}, {__index = function(_, k) return function(...) if k == "text" then lines[#lines + 1] = (...) end end end})
-check(reopen("LM1\nh\ton=0\thint=0\n"), "page: open")
+check(reopen_off("LM1\nh\ton=0\thint=0\n"), "page: open")
 package.loaded["core/menu/livemap"] = nil
 local P = require 'core/menu/livemap'
 P.enter()
 local function G() return P.guide() end
-local function guide_ok(s) local l = P.wrap(s); return #l <= 2 and #l[1] <= 34 and (l[2] == nil or #l[2] <= 34) end
-check(G() == "K3: switch mapping on", "guide on the mapping row: " .. G())
+local function guide_ok(s) local l = P.wrap(s); return #l <= 2 and #l[1] <= 21 and (l[2] == nil or #l[2] <= 21) and (#l == 1 or #s <= 42) end
+check(G() == "K3: mapping on", "guide on the mapping row: " .. G())
 -- move to the first param: mapping off
-P.pos = 7; check(G() == "Mapping is off: switch it on to add params", "guide: mapping off: " .. G())
+P.pos = 7; check(G() == "Mapping is off: turn it on to add", "guide: mapping off: " .. G())
 P.pos = 1; P.key(3, 1)
 check(LM.on and P.hint, "mapping on: the first-time hint shows")
 check(LM.hint, "the hint is remembered in the map")
 P.redraw(); P.key(3, 1); check(not P.hint, "any key ends the hint")
 P.key(3, 1); check(LM.on == false and not P.hint, "off again")
 P.key(3, 1); check(LM.on and not P.hint, "the hint only shows the first time")
-P.pos = 7; check(G() == "K3: add this param to slot 1", "guide: " .. G())
+P.pos = 7; check(G() == "K3: add to slot 1", "guide: " .. G())
 P.key(3, 1); check(LM.slot_of("output_level") == 1, "K3 adds")
-check(G() == "K3: remove from slot 1, K1+K3: rename", "guide on a mapped row: " .. G())
+check(G() == "K3: remove, K1+K3: rename", "guide on a mapped row: " .. G())
 P.key(1, 1); P.key(3, 1); P.key(1, 0); check(LM.slots[1].name == "renamed", "K1+K3 renames")
-P.pos = 2; check(G() == "Turn on Configure in Live, then press SEND TOUCHES", "guide send: " .. G()); check(guide_ok(G()), "guide wraps")
+P.pos = 2; check(G() == "Turn on Configure in Live, then K3", "guide send: " .. G()); check(guide_ok(G()), "guide wraps")
 P.key(3, 1); check(touch_seq >= 1 and LM.touch_wait ~= nil, "K3 on SEND TOUCHES sends")
 P.pos = 7; P.key(3, 1); check(LM.slots[1].state == "R", "K3 on a mapped row removes: slot retired")
 check(LM.add("output_level") == 2, "the retired slot is not given again")
 -- slots view
 P.pos = 4; P.key(3, 1); check(P.view == "slots", "SLOTS view")
-P.cell = 1; check(G() == "slot 1 retired. K3: free it", "guide: " .. G())
+P.cell = 1; check(G() == "1 retired. K3: free", "guide: " .. G())
 P.key(3, 1); check(LM.slots[1] == nil, "K3 on a retired cell frees it")
 P.enc(2, 1); P.enc(3, 1); check(P.cell == 1 + 1 + 16, "E2 +1, E3 +16")
 P.redraw(); P.key(2, 1); check(P.view == "list", "K2 leaves SLOTS")
@@ -311,7 +328,7 @@ P.view = "list"
 for _, v in ipairs({"list", "slots", "confirm"}) do P.view = v; for pos = 1, #P.rows() do P.pos = pos; P.top = math.max(1, pos - 3); local okr, err = pcall(P.redraw); check(okr, "redraw " .. v .. " " .. pos .. ": " .. tostring(err)) end end
 -- full: no free slot
 P.view = "list"; LM.clear_all(); for n = 1, 128 do LM.slots[n] = {state = "R", scope = "", id = "", name = "", touched = false} end
-P.pos = 7; check(G() == "All 128 slots used: free retired ones", "guide full: " .. G())
+P.pos = 7; check(G() == "All 128 slots used: free retired", "guide full: " .. G())
 check(LM.add("output_level") == nil, "no free slot")
 
 -- ------------------------------------------------------------------ the touched flag, the map text is canonical

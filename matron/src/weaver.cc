@@ -2126,14 +2126,14 @@ int _companion_lmap_put(lua_State *l) {
     vcomp_lmap_put(luaL_checkstring(l, 1));
     return 0;
 }
-/*** a mapped parameter changed in norns: slot (1..128), value (0..1); returns true when the plug-in could take it
+/*** a mapped parameter changed in norns: slot (1..128; 129 = "norns is ready"), value (0..1); returns true when the plug-in could take it
  * @function companion_lmap_value */
 int _companion_lmap_value(lua_State *l) {
     int slot = (int)luaL_checkinteger(l, 1);
     double v = luaL_checknumber(l, 2);
     if (v < 0.0) v = 0.0;
     if (v > 1.0) v = 1.0;
-    lua_pushboolean(l, slot >= 1 && slot <= 128 && vcomp_lmap_value((unsigned)(slot - 1), (float)v) == 0);
+    lua_pushboolean(l, slot >= 1 && slot <= 129 && vcomp_lmap_value((unsigned)(slot - 1), (float)v) == 0); // (129: the "norns is ready" mark)
     return 1;
 }
 /*** the values the host changed since the last call: a table {[slot] = value} (slot 1..128, the newest value of each)

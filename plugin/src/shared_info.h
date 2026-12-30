@@ -3,6 +3,7 @@
 #include <functional>
 #include "dirty_track.h"
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -56,7 +57,31 @@ struct SharedInfo {
     std::atomic<uint64_t> lmEcho[2]{{0}, {0}};      // slots the host sent a value back for while they were being touched (bit n of word n / 64): "Live took the edit"
     std::atomic<uint64_t> lmTouchSeq{0}, lmTouchReq[2]{{0}, {0}}, lmTouchAck{0}; // the request from norns (copied by the supervisor from the shared memory), and the controller's answer
     std::atomic<uint64_t> lmAsked{0}, lmOk{0}, lmEchoN{0}, lmBlocked{0};        // the last pass: slots asked for, slots the host answered OK for, slots whose edit came back, 1 = refused (Live is recording / no handler)
-    std::atomic<uint64_t> lmFromLive{0}, lmToLive{0}, lmToLiveDropped{0};        // values: Live -> norns, norns -> Live, and norns -> Live values the plug-in could not give to the host
+    // values (version 14). Live -> norns: the audio thread (and the controller, when the host tells it) note a changed slot value here; the supervisor thread puts them into the ring to norns, the only writer of that ring.
+    // norns -> Live: the supervisor thread takes the values out of the ring and leaves them here; the controller's timer (the host's main thread) gives them to the host with beginEdit / performEdit / endEdit (the way a plug-in's own knob does).
+    std::atomic<uint64_t> lmInDirty[2]{{0}, {0}}, lmOutDirty[2]{{0}, {0}};
+    std::atomic<float> lmOutVal[kLmapSlots];
+    std::atomic<bool> lmReady{false};   // norns has loaded the project and given its values to Live: a value Live sends before that is the host restoring its own copy, not the owner's move
+    std::atomic<uint64_t> lmFromLive{0}, lmToLive{0}, lmToLiveDone{0}, lmIgnTouch{0}, lmIgnSame{0}, lmIgnGate{0}, lmFwd{0}, lmFwdDropped{0}, lmPolls{0}; // counters for the window and the log
+    // a slot value the host gave (the audio thread: the input parameter changes; the main thread: setParamNormalized). true = it is a change the owner made (it goes to norns)
+    bool lmFromHost(int slot, double v) {
+        if (slot < 0 || slot >= kLmapSlots) return false;
+        if (v < 0.0) v = 0.0;
+        if (v > 1.0) v = 1.0;
+        const uint64_t bit = 1ull << (slot & 63);
+        if (lmTouching[slot >> 6].load(std::memory_order_relaxed) & bit) { // the touch's own movement
+            lmEcho[slot >> 6].fetch_or(bit, std::memory_order_relaxed);
+            lmIgnTouch.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        if (!lmReady.load(std::memory_order_acquire)) { lmIgnGate.fetch_add(1, std::memory_order_relaxed); return false; }
+        const float old = lmValue[slot].load(std::memory_order_relaxed);
+        if (std::fabs((double)old - v) < 1e-5) { lmIgnSame.fetch_add(1, std::memory_order_relaxed); return false; } // the echo of a value norns gave, or no change
+        lmValue[slot].store((float)v, std::memory_order_relaxed);
+        lmInDirty[slot >> 6].fetch_or(bit, std::memory_order_release);
+        lmFromLive.fetch_add(1, std::memory_order_relaxed);
+        return true;
+    }
     std::atomic<uint32_t> lmTestState{0};            // the 128-slot test (window button): 0 off, 1 running, 2 finished
     std::atomic<uint64_t> lmTestAsked{0}, lmTestOk{0}, lmTestEcho{0};
     std::atomic<uint32_t> lmTitlesApplied{0};        // how often the controller gave the host parameters new titles (the window shows it)
@@ -126,6 +151,7 @@ struct SharedInfo {
     SharedInfo() {
         for (auto &m : midi) m.store(0);
         for (auto &v : lmValue) v.store(0.f);
+        for (auto &v : lmOutVal) v.store(0.f);
     }
     void setLinkText(const char *t) {
         uint32_t q = linkTextSeq.load(std::memory_order_relaxed);

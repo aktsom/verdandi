@@ -1166,3 +1166,11 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] The 128-slot button: how many sliders does Live list and can Push 2 reach them all? The window text says how many the host answered OK for.
 - [ ] A touch while Live records is refused (norns says why).
 - [ ] The first touch in Live: does it write anything into the arranger or clip automation? (it should not with Configure and no recording armed)
+
+## LIVE MAP, second build (Live 12.4, Push 2) - for the owner
+- norns to Live: change "out level" in norns; the Live slider and the Push 2 encoder follow (mapping ON, touched).
+- Live to norns: drag the slider; the norns output level follows. The window counters show "from Live".
+- Save and reopen: norns' values win; Live shows them within about 5 s.
+- MAPPING is OFF after every reopen; the line "LIVE MAP: n mapped params loaded" shows.
+- Text on the LIVE MAP page is readable and not cut off.
+- Refuse while Live records: only checked in the test host, not in Live.

@@ -824,59 +824,6 @@ void CompanionProcessor::renderMain(ProcessData &data, const cipc_desc &desc, bo
     mb.silenceFlags = sound ? 0 : 3;
 }
 
-// ---- version 13, LIVE MAP (audio thread; nothing here allocates, locks or waits)
-void CompanionProcessor::lmapFromHost(int slot, double v) {
-    SharedInfo &I = *info_;
-    if (slot < 0 || slot >= kLmapSlots) return;
-    if (v < 0.0) v = 0.0;
-    if (v > 1.0) v = 1.0;
-    const uint64_t bit = 1ull << (slot & 63);
-    if (I.lmTouching[slot >> 6].load(std::memory_order_relaxed) & bit) { // the touch's own movement (the controller gives the slot's value back at its end): not the user's edit, so norns never sees it
-        I.lmEcho[slot >> 6].fetch_or(bit, std::memory_order_relaxed);
-        return;
-    }
-    I.lmValue[slot].store((float)v, std::memory_order_relaxed);
-    I.lmFromLive.fetch_add(1, std::memory_order_relaxed);
-    CompanionLink &lk = *link_;
-    if (lk.active() && lk.running()) cipc_lm_push_in(lk.ipc(), (uint32_t)slot, (float)v);
-}
-
-void CompanionProcessor::lmapToHost(ProcessData &data) {
-    SharedInfo &I = *info_;
-    CompanionLink &lk = *link_;
-    if (!lk.active()) return;
-    cipc_t *ipc = lk.ipc();
-    uint64_t set[2] = {0, 0};
-    for (int k = 0; k < 4; k++) { // (at most 1024 values a block; the rest stays in the ring for the next one)
-        const uint32_t got = cipc_lm_pop_out(ipc, lmBuf_, 256);
-        for (uint32_t i = 0; i < got; i++) {
-            const uint32_t sl = lmBuf_[i].slot;
-            if (sl >= (uint32_t)kLmapSlots) continue;
-            float v = lmBuf_[i].value;
-            if (!(v >= 0.f)) v = 0.f;
-            if (v > 1.f) v = 1.f;
-            lmOutVal_[sl] = v;
-            set[sl >> 6] |= 1ull << (sl & 63);
-        }
-        if (got < 256) break;
-    }
-    if (!set[0] && !set[1]) return;
-    for (int sl = 0; sl < kLmapSlots; sl++) {
-        if (!((set[sl >> 6] >> (sl & 63)) & 1ull)) continue;
-        I.lmValue[sl].store(lmOutVal_[sl], std::memory_order_relaxed);
-        I.lmToLive.fetch_add(1, std::memory_order_relaxed);
-        bool given = false;
-        if (data.outputParameterChanges) {
-            int32 qi = 0;
-            if (IParamValueQueue *oq = data.outputParameterChanges->addParameterData((ParamID)(kParamLiveBase + sl), qi)) {
-                int32 pi = 0;
-                given = oq->addPoint(0, (ParamValue)lmOutVal_[sl], pi) == kResultOk;
-            }
-        }
-        if (!given) I.lmToLiveDropped.fetch_add(1, std::memory_order_relaxed);
-    }
-}
-
 tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
     SharedInfo &I = *info_;
     nMidi_ = 0;
@@ -900,7 +847,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
             if (kLiveMap && id >= (ParamID)kParamLiveBase && id < (ParamID)(kParamLiveBase + kLmapSlots)) { // version 13: a LIVE MAP slot (the value is the last point of the block)
                 int32 loff = 0;
                 ParamValue lv = 0;
-                if (queue->getPoint(pts - 1, loff, lv) == kResultTrue) lmapFromHost((int)(id - kParamLiveBase), lv);
+                if (queue->getPoint(pts - 1, loff, lv) == kResultTrue) info_->lmFromHost((int)(id - kParamLiveBase), lv); // (a change goes to norns by the supervisor thread; nothing here allocates or waits)
                 continue;
             }
             if (id >= kParamMidiBase) {
@@ -1017,7 +964,6 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
         }
     }
 
-    if (kLiveMap) lmapToHost(data); // version 13: what norns changed since the last block goes to the host (also in a block that only carries parameters)
     const int32 n = data.numSamples;
     if (n <= 0) return kResultOk; // a block that only carries parameters
     emitMidiOut(data); // P2v

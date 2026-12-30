@@ -277,6 +277,8 @@ bool CompanionLink::spawn(std::string &err) {
         lmapSeq_ = 0;
         lmTouchSeen_ = cipc_load(&s->lm_touch_seq);
         info_->lmTouchSeq.store(0);
+        info_->lmReady.store(false);   // (norns starts again: the values of the host are held back until it says it has loaded)
+        info_->lmInDirty[0].store(0); info_->lmInDirty[1].store(0);
         info_->lmTouchAck.store(0);
         if (!lm.empty()) {
             char lb[160];
@@ -476,6 +478,39 @@ void CompanionLink::publishLiveMap() {
             } else log("LIVE MAP: norns sent a text that is not a map (ignored)");
         }
     }
+    // values. Live -> norns: what the audio thread / the controller noted goes into the ring (this thread is its only writer). norns -> Live: the ring is emptied here and the values wait for the controller's timer.
+    for (int w = 0; w < 2; w++) {
+        uint64_t m = info_->lmInDirty[w].exchange(0, std::memory_order_acq_rel);
+        for (int b = 0; b < 64 && m; b++) {
+            if (!((m >> b) & 1ull)) continue;
+            m &= ~(1ull << b);
+            const int sl = w * 64 + b;
+            if (cipc_lm_push_in(&ipc_, (uint32_t)sl, info_->lmValue[sl].load(std::memory_order_relaxed)) == 0) info_->lmFwd.fetch_add(1);
+            else info_->lmFwdDropped.fetch_add(1);
+        }
+    }
+    {
+        cipc_lm_ev ev[128];
+        uint32_t got;
+        while ((got = cipc_lm_pop_out(&ipc_, ev, 128)) > 0) {
+            for (uint32_t i = 0; i < got; i++) {
+                if (ev[i].slot == (uint32_t)kLmapSlots) { // the mark "norns has loaded": from now on a value from Live is the owner's
+                    if (!info_->lmReady.exchange(true)) log("LIVE MAP: norns has loaded the project and given its values to Live: values from Live are taken from now on");
+                    continue;
+                }
+                if (ev[i].slot >= (uint32_t)kLmapSlots) continue;
+                float v = ev[i].value;
+                if (!(v >= 0.f)) v = 0.f;
+                if (v > 1.f) v = 1.f;
+                const int sl = (int)ev[i].slot;
+                info_->lmValue[sl].store(v, std::memory_order_relaxed);   // (norns' value is the one Live is told; an echo of it is "no change")
+                info_->lmOutVal[sl].store(v, std::memory_order_relaxed);
+                info_->lmOutDirty[sl >> 6].fetch_or(1ull << (sl & 63), std::memory_order_release);
+                info_->lmToLive.fetch_add(1);
+            }
+        }
+    }
+    info_->lmPolls.store(cipc_load(&s->lm_polls));
     const uint64_t tq = cipc_load(&s->lm_touch_seq);
     if (tq != lmTouchSeen_) { // a request: the mask first, then the count (norns writes them in that order)
         info_->lmTouchReq[0].store(cipc_load(&s->lm_touch_mask[0]));

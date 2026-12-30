@@ -895,9 +895,8 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         setEnvVar("STUB_LMAP_MAP_FILE", mapF.c_str());
         setEnvVar("STUB_LMAP_IN_REPORT", inF.c_str());
         setEnvVar("STUB_LMAP_ACK_REPORT", ackF.c_str());
-        setEnvVar("STUB_LMAP_OUT", "600:6:0.625;650:6:0.75");
+        setEnvVar("STUB_LMAP_OUT", "600:6:0.625;650:6:0.75;900:128:1");
         Inst D;
-        D.wantOut = true;
         CHECK(createInst(mod, host, D, audio, nullptr), "LM-D: create");
         LmHandler H;
         D.ctrl->setComponentHandler(&H);
@@ -920,26 +919,46 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         CHECK(!H.restarts.empty() && (H.restarts.back() & kParamTitlesChanged), "LM-D: the host was told the titles changed");
         std::string t; std::vector<float> vals;
         CHECK(stateHasMap(stateBytes2(D), t, vals) && t == NORNS, "LM-D: the state holds norns' map now");
-        // Live -> norns: a value of a slot arrives in the companion, once per change
+        // norns says it has loaded (the stub sends the mark at 900 ms): before that a value from the host is the host restoring its own copy and is held back
         D.params.clearQueue();
+        sendParam(D, kParamLiveBase + 9, 0.5);
+        lmPump(D, 3, 10);
+        D.params.clearQueue();
+        for (int i = 0; i < 300 && !logHas("LIVE MAP: norns has loaded the project", 1); i++) lmPump(D, 1, 10);
+        CHECK(logHas("LIVE MAP: norns has loaded the project", 500), "LM-D: the mark 'norns has loaded' arrives");
+        CHECK(fileText(inF).find("9 0.5000") == std::string::npos, "LM-D: a value from the host before that is held back, not given to norns: %s", fileText(inF).c_str());
+        // Live -> norns: a value of a slot arrives in the companion, once per change
         sendParam(D, kParamLiveBase + 9, 0.75);
         lmPump(D, 3, 10);
         D.params.clearQueue();
         CHECK(fileHas(inF, "9 0.7500"), "LM-D: a slot's value from the host reaches norns: %s", fileText(inF).c_str());
-        CHECK(!stateBytes2(D).empty() && std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 9) - 0.0) < 2.0, "LM-D: (controller still answers)");
+        sendParam(D, kParamLiveBase + 9, 0.75);   // the same value again: no change, nothing goes
+        lmPump(D, 5, 10);
+        D.params.clearQueue();
         { std::string t2; std::vector<float> v2; stateHasMap(stateBytes2(D), t2, v2); CHECK(v2.size() == 128 && v2[9] == 0.75f, "LM-D: the value is kept in the project's state (%f)", v2.size() > 9 ? v2[9] : -1.f); }
-        // norns -> Live: the plug-in gives the value to the host as a parameter change of the slot
-        bool seen = false; double last = -1;
-        for (int i = 0; i < 200 && last < 0.74; i++) {
-            D.outParams.clearQueue();
-            runBlock(D, 512);
-            for (int k = 0; k < D.outParams.getParameterCount(); k++) {
-                IParamValueQueue *q = D.outParams.getParameterData(k);
-                if (q && q->getParameterId() == kParamLiveBase + 6 && q->getPointCount() > 0) { int32 off = 0; ParamValue val = 0; q->getPoint(q->getPointCount() - 1, off, val); seen = true; last = val; }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        CHECK(seen && std::fabs(last - 0.75) < 1e-6, "LM-D: norns' value reaches the host as a parameter change (last %f)", last);
+        // the controller is told by the host too (the owner moves a slider): the same way to norns
+        D.ctrl->setParamNormalized(kParamLiveBase + 10, 0.33);
+        lmPump(D, 5, 10);
+        CHECK(fileHas(inF, "10 0.3300"), "LM-D: a value the host gives the controller reaches norns: %s", fileText(inF).c_str());
+        // norns -> Live: the plug-in gives the value to the host the way a knob does (beginEdit, performEdit, endEdit) from the timer
+        for (int i = 0; i < 100; i++) { lmPump(D, 1, 10); lmTick(D, 40); }
+        bool b6 = false, e6 = false; double last6 = -1;
+        for (ParamID id : H.began) b6 = b6 || id == kParamLiveBase + 6;
+        for (ParamID id : H.ended) e6 = e6 || id == kParamLiveBase + 6;
+        for (auto &pe : H.performed) if (pe.first == kParamLiveBase + 6) last6 = pe.second;
+        CHECK(b6 && e6 && std::fabs(last6 - 0.75) < 1e-6, "LM-D: norns' value reaches the host as beginEdit / performEdit / endEdit (last %f)", last6);
+        CHECK(std::fabs(D.ctrl->getParamNormalized(kParamLiveBase + 6) - 0.75) < 1e-6, "LM-D: and the controller holds it");
+        // the host sends the value back to the processor (what Live does): no echo to norns
+        D.params.clearQueue();
+        sendParam(D, kParamLiveBase + 6, 0.75);
+        lmPump(D, 5, 10);
+        D.params.clearQueue();
+        CHECK(fileText(inF).find("6 0.7500") == std::string::npos, "LM-D: the echo of norns' own value does not go back to norns: %s", fileText(inF).c_str());
+        // ... and a real change of that slot does
+        sendParam(D, kParamLiveBase + 6, 0.2);
+        lmPump(D, 5, 10);
+        D.params.clearQueue();
+        CHECK(fileHas(inF, "6 0.2000"), "LM-D: a real change of the same slot goes to norns");
         // a slot value from the host must not be logged as a stream of parameter lines
         shutdown(D);
         for (const char *k : {"STUB_LMAP_WANT_REPORT", "STUB_LMAP_MAP_FILE", "STUB_LMAP_IN_REPORT", "STUB_LMAP_ACK_REPORT", "STUB_LMAP_OUT"}) setEnvVar(k, nullptr);
@@ -989,6 +1008,7 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         lmPump(D, 10, 10);
         CHECK(fileText(inF).find("0 0.9000") == std::string::npos, "LM-E: the edit that came back during the touch did not reach norns");
         CHECK(logHas("LIVE MAP: touch pass done: 2 slots asked, the host answered OK for 2", 2000), "LM-E: the log has the pass");
+        CHECK(fileText(inF).empty(), "LM-E: a touch (and the value of the host that comes with it) never writes anything into norns: '%s'", fileText(inF).c_str());
         // recording: refused
         setEnvVar("STUB_LMAP_TOUCH", nullptr);
         D.ctx.state = ProcessContext::kPlaying | ProcessContext::kRecording;

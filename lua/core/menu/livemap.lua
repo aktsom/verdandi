@@ -7,7 +7,7 @@ local textentry = require 'textentry'
 
 local P = {}
 
-local GUIDE_MAX = 34 -- characters of one guide line (font size 6)
+local GUIDE_MAX = 21 -- characters of one line at font size 8
 local VIEW_ROWS = 4
 
 P.pos = 1
@@ -33,38 +33,39 @@ local function rows()
 end
 P.rows = rows
 
--- the one-line help (two short lines at most); changes with the row and the state
+-- the guide: what K3 does here. At most two lines of 21 characters at font size 8 (the size of every other norns page; the screen is 128 pixels wide)
 function P.guide()
   local m, r, u = LM.counts()
   if P.view == "confirm" then return "K3 = yes, K2 = cancel" end
   if P.view == "slots" then
     local s = LM.slots[P.cell]
     if not s then return "slot " .. P.cell .. ": free" end
-    if s.state == "R" then return "slot " .. P.cell .. " retired. K3: free it" end
+    if s.state == "R" then return P.cell .. " retired. K3: free" end
     return "slot " .. P.cell .. ": " .. s.name
   end
   local row = rows()[P.pos]
   if not row then return "" end
   if row.kind == "mapping" then
-    return LM.on and "K3: switch mapping off" or "K3: switch mapping on"
+    return LM.on and "K3: mapping off" or "K3: mapping on"
   elseif row.kind == "send" then
-    if u == 0 then return "Nothing is waiting for Live" end
-    return "Turn on Configure in Live, then press SEND TOUCHES"
+    if LM.touch_wait then return "Touching ..." end
+    if u == 0 then return (LM.status ~= "" and #LM.status <= 42) and LM.status or "Nothing is waiting" end
+    return "Turn on Configure in Live, then K3"
   elseif row.kind == "retouch" then
-    return "K3: send touches for all mapped"
+    return "K3: touch all mapped"
   elseif row.kind == "slots" then
-    return "K3: see the 128 slots"
+    return "K3: see all 128 slots"
   elseif row.kind == "clearall" then
-    return m + r == 0 and "No slots in use" or "K3: clear all slots (asks first)"
+    return m + r == 0 and "No slots in use" or "K3: clear all (asks)"
   elseif row.kind == "freeret" then
-    return r == 0 and "No retired slots" or "K3: free the " .. r .. " retired slots"
+    return r == 0 and "No retired slots" or "K3: free " .. r .. " retired"
   elseif row.kind == "param" then
-    if not LM.on then return "Mapping is off: switch it on to add params" end
+    if not LM.on then return "Mapping is off: turn it on to add" end
     local n = LM.slot_of(row.e.id)
-    if n then return "K3: remove from slot " .. n .. ", K1+K3: rename" end
+    if n then return "K3: remove, K1+K3: rename" end
     local f = LM.first_free()
-    if not f then return "All 128 slots used: free retired ones" end
-    return "K3: add this param to slot " .. f
+    if not f then return "All 128 slots used: free retired" end
+    return "K3: add to slot " .. f
   end
   return ""
 end
@@ -77,9 +78,9 @@ end
 -- splits a guide into at most two lines of GUIDE_MAX characters (at a space)
 function P.wrap(text)
   if #text <= GUIDE_MAX then return {text} end
-  local cut = GUIDE_MAX
+  local cut = GUIDE_MAX + 1
   while cut > 1 and text:sub(cut, cut) ~= " " do cut = cut - 1 end
-  if cut <= 1 then cut = GUIDE_MAX end
+  if cut <= 1 then cut = GUIDE_MAX + 1 end
   return {text:sub(1, cut - 1), fit(text:sub(cut + 1), GUIDE_MAX)}
 end
 
@@ -167,26 +168,24 @@ end
 local function row_text(row)
   local m, r, u = LM.counts()
   if row.kind == "mapping" then return "MAPPING", LM.on and "ON" or "OFF" end
-  if row.kind == "send" then return "SEND TOUCHES", u > 0 and ("(" .. u .. " waiting)") or "" end
-  if row.kind == "retouch" then return "re-touch all mapped", "" end
+  if row.kind == "send" then return "SEND TOUCHES", u > 0 and ("(" .. u .. ")") or "" end
+  if row.kind == "retouch" then return "RE-TOUCH ALL", "" end
   if row.kind == "slots" then return "SLOTS", m .. "/" .. r end
-  if row.kind == "clearall" then return "clear all slots", "" end
-  if row.kind == "freeret" then return "free retired", r > 0 and tostring(r) or "" end
+  if row.kind == "clearall" then return "CLEAR ALL", "" end
+  if row.kind == "freeret" then return "FREE RETIRED", r > 0 and tostring(r) or "" end
   local n = LM.slot_of(row.e.id)
   return row.e.short, n and tostring(n) or "-"
 end
 
-local function draw_guide(text)
-  screen.font_size(6)
-  screen.level(P.msg and 15 or 6)
+local function draw_guide(text, y1, y2)
+  screen.level(P.msg and 15 or 8)
   local lines = P.wrap(P.msg or text)
   if #lines == 1 then
-    screen.move(0, 62); screen.text(lines[1])
+    screen.move(0, y2); screen.text(lines[1])
   else
-    screen.move(0, 56); screen.text(lines[1])
-    screen.move(0, 62); screen.text(lines[2])
+    screen.move(0, y1); screen.text(lines[1])
+    screen.move(0, y2); screen.text(lines[2])
   end
-  screen.font_size(8)
 end
 
 local function draw_slots()
@@ -205,30 +204,32 @@ local function draw_slots()
       screen.rect(x + 2, y + 1, 1, 1); screen.fill()
     end
   end
-  draw_guide(P.guide())
+  draw_guide(P.guide(), 62, 62)
 end
 
 function P.redraw()
   screen.clear()
+  screen.font_size(8)
   if P.hint then
-    screen.level(15); screen.move(0, 10); screen.text("LIVE MAP is on")
-    screen.level(8)
-    screen.move(0, 24); screen.text("K3 on a param adds it to a slot.")
-    screen.move(0, 33); screen.text("In Live turn on Configure,")
-    screen.move(0, 42); screen.text("then press SEND TOUCHES.")
-    screen.level(4); screen.move(0, 60); screen.text("any key: ok")
+    screen.level(15); screen.move(0, 9); screen.text("LIVE MAP is on")
+    screen.level(10)
+    screen.move(0, 21); screen.text("K3 on a param adds")
+    screen.move(0, 31); screen.text("it to a slot.")
+    screen.move(0, 41); screen.text("In Live: Configure on")
+    screen.move(0, 51); screen.text("then SEND TOUCHES.")
+    screen.level(5); screen.move(0, 62); screen.text("any key: ok")
     screen.update()
     return
   end
   if P.view == "confirm" then
     screen.level(15)
-    screen.move(0, 14); screen.text("Clear all LIVE MAP slots?")
-    screen.level(8)
-    screen.font_size(6)
-    screen.move(0, 28); screen.text("Automation in Live is kept")
-    screen.move(0, 36); screen.text("but will drive nothing.")
-    screen.font_size(8)
-    screen.level(15); screen.move(0, 56); screen.text("K3 = yes   K2 = cancel")
+    screen.move(0, 9); screen.text("Clear all LIVE MAP")
+    screen.move(0, 19); screen.text("slots?")
+    screen.level(10)
+    screen.move(0, 32); screen.text("Automation in Live")
+    screen.move(0, 42); screen.text("is kept but drives")
+    screen.move(0, 52); screen.text("nothing.")
+    screen.level(15); screen.move(0, 62); screen.text("K3 = yes, K2 = cancel")
     screen.update()
     return
   end
@@ -239,13 +240,13 @@ function P.redraw()
     local row = all[P.top + i]
     if row then
       local l, rt = row_text(row)
-      local y = 19 + i * 9
-      screen.level(P.top + i == P.pos and 15 or 4)
-      screen.move(0, y); screen.text(fit(l, 20))
+      local y = 18 + i * 9
+      screen.level(P.top + i == P.pos and 15 or 6)
+      screen.move(0, y); screen.text(fit(l, 14))
       screen.move(127, y); screen.text_right(rt)
     end
   end
-  draw_guide(P.guide())
+  draw_guide(P.guide(), 54, 63)
   screen.update()
 end
 

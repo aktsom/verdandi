@@ -20,6 +20,8 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
     Steinberg::tresult PLUGIN_API terminate() SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API setComponentState(Steinberg::IBStream *state) SMTG_OVERRIDE;
     Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage *message) SMTG_OVERRIDE;
+    // version 14 (LIVE MAP): the host tells the controller a slot's value when the owner moves the slider (the processor gets it too; either one tells norns, the first one wins, the second sees "no change")
+    Steinberg::tresult PLUGIN_API setParamNormalized(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue value) SMTG_OVERRIDE;
     Steinberg::IPlugView *PLUGIN_API createView(Steinberg::FIDString name) SMTG_OVERRIDE;
     // IMidiMapping: every MIDI controller (and after touch, pitch bend, program change) is mapped to a hidden parameter so the host sends it to the processor
     Steinberg::tresult PLUGIN_API getMidiControllerAssignment(Steinberg::int32 busIndex, Steinberg::int16 channel, Steinberg::Vst::CtrlNumber midiControllerNumber, Steinberg::Vst::ParamID &id) SMTG_OVERRIDE;
@@ -68,9 +70,12 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
         int64_t nextAt = 0, graceUntil = 0;
         uint64_t ok = 0, echo = 0;
         bool curOk = true;
+        double hostValue = 0;
         std::vector<std::pair<int, int64_t>> grace; // (slot, when its "touching" bit may go)
     } lmJob_;
     uint64_t lmSeqHandled_ = 0;
+    bool lmInternal_ = false;           // our own setParamNormalized calls (a touch, a value from norns, the project's values) are not the owner's moves
+    void lmDeliver();                   // norns' values to the host
     void *lmWnd_ = nullptr;
     std::shared_ptr<SharedInfo> info_;
     double rev_ = 0.0; // P2m: the value of the hidden "State revision" parameter (toggled by each change)
