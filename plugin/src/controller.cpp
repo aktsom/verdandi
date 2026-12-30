@@ -30,13 +30,16 @@ namespace companion {
 tresult PLUGIN_API CompanionController::initialize(FUnknown *context) {
     tresult r = EditController::initialize(context);
     if (r != kResultOk) return r;
-    auto *gain = new RangeParameter(USTRING("Gain"), kParamGain, USTRING("dB"), kMinGainDb, kMaxGainDb, kDefaultGainDb, 0, ParameterInfo::kCanAutomate);
+    // the SINGLE plug-in (LIVE MAP): the three test parameters are hidden from the host (kIsHidden, not automatable), as the MIDI controllers and the state revision already are: the device and Push 2 list only the LIVE MAP slots.
+    // They stay known to the host (the window's test buttons and the saved state use them), so nothing else changes.
+    const int32 testFlags = kLiveMap ? (int32)ParameterInfo::kIsHidden : (int32)ParameterInfo::kCanAutomate;
+    auto *gain = new RangeParameter(USTRING("Gain"), kParamGain, USTRING("dB"), kMinGainDb, kMaxGainDb, kDefaultGainDb, 0, testFlags);
     gain->setPrecision(1);
     parameters.addParameter(gain);
-    auto *test = new RangeParameter(USTRING("Test value"), kParamTest, nullptr, 0, kTestValueMax, 0, kTestValueMax, ParameterInfo::kCanAutomate);
+    auto *test = new RangeParameter(USTRING("Test value"), kParamTest, nullptr, 0, kTestValueMax, 0, kTestValueMax, testFlags);
     test->setPrecision(0);
     parameters.addParameter(test);
-    parameters.addParameter(new RangeParameter(USTRING("Test tones"), kParamTones, nullptr, 0, 1, 0, 1, ParameterInfo::kCanAutomate));
+    parameters.addParameter(new RangeParameter(USTRING("Test tones"), kParamTones, nullptr, 0, 1, 0, 1, testFlags));
     parameters.addParameter(new RangeParameter(USTRING("State revision"), kParamRevision, nullptr, 0, 1, 0, 1, ParameterInfo::kIsHidden)); // P2m
     for (int n = 0; n < kMidiCtrlCount; n++) {
         char title[40];

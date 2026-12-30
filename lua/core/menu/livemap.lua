@@ -16,24 +16,43 @@ P.alt = false
 P.view = "list"     -- "list", "slots", "confirm"
 P.hint = false      -- the first-time hint box is up
 P.cell = 1          -- cursor in the SLOTS view
-P.msg = nil
+P.msg = nil         -- a message for the guide lines: a string, or {line1, line2}
+P.cur = nil         -- where in the tree the list is: nil = the top, "sys" = norns' own params, a number = the index of a group of the script
+P.title = ""        -- the name of that group
+P.stack = {}        -- the places above it: {cur, title, pos, top}
 
--- rows: 4 fixed actions at the top, then the params
+local function fit(s, n)
+  if #s <= n then return s end
+  return s:sub(1, n)
+end
+
+-- rows. The top has the actions, then SYSTEM > (norns' own params, available in every script), then the script's own params as in PARAMS > EDIT; a group opens with K3, K2 goes back
 local function rows()
-  local r = {
-    {kind = "mapping"},
-    {kind = "send"},
-    {kind = "retouch"},
-    {kind = "slots"},
-    {kind = "clearall"},
-    {kind = "freeret"},
-  }
-  for _, e in ipairs(LM.eligible()) do r[#r + 1] = {kind = "param", e = e} end
+  local r = {}
+  if P.cur == nil then
+    r = {
+      {kind = "mapping"},
+      {kind = "send"},
+      {kind = "retouch"},
+      {kind = "slots"},
+    }
+    if LM.missing_counts().n > 0 then r[#r + 1] = {kind = "missing"} end
+    r[#r + 1] = {kind = "clearall"}
+    r[#r + 1] = {kind = "freeret"}
+    r[#r + 1] = {kind = "sysgroup"}
+    for _, e in ipairs(LM.children(nil)) do r[#r + 1] = {kind = e.kind, e = e} end
+  elseif P.cur == "sys" then
+    for _, e in ipairs(LM.eligible()) do r[#r + 1] = {kind = "param", e = e} end
+  else
+    for _, e in ipairs(LM.children(P.cur)) do r[#r + 1] = {kind = e.kind, e = e} end
+  end
   return r
 end
 P.rows = rows
 
--- the guide: what K3 does here. At most two lines of 21 characters at font size 8 (the size of every other norns page; the screen is 128 pixels wide)
+local WHY = {option = "option", file = "file", trigger = "trigger", text = "text", button = "button", group = "group", type = "this type", gone = "gone"}
+
+-- the guide: what K3 does here. Two lines of at most 21 characters at font size 8 (the size of every other norns page; the screen is 128 pixels wide). Returns line 1 and, when it is a two-line guide, line 2
 function P.guide()
   local m, r, u = LM.counts()
   if P.view == "confirm" then return "K3 = yes, K2 = cancel" end
@@ -41,41 +60,57 @@ function P.guide()
     local s = LM.slots[P.cell]
     if not s then return "slot " .. P.cell .. ": free" end
     if s.state == "R" then return P.cell .. " retired. K3: free" end
+    if LM.missing(P.cell) then
+      return fit(P.cell .. ": " .. s.name, 21), fit("missing: " .. (s.scope ~= LM.cur_scope() and s.scope or "param gone") .. ". K3: remove", 21)
+    end
     return "slot " .. P.cell .. ": " .. s.name
   end
   local row = rows()[P.pos]
   if not row then return "" end
-  if row.kind == "mapping" then
+  local k = row.kind
+  if k == "mapping" then
     return LM.on and "K3: mapping off" or "K3: mapping on"
-  elseif row.kind == "send" then
+  elseif k == "send" then
     if LM.touch_wait then return "Touching ..." end
     if u == 0 then return (LM.status ~= "" and #LM.status <= 42) and LM.status or "Nothing is waiting" end
     return "Turn on Configure in Live, then K3"
-  elseif row.kind == "retouch" then
+  elseif k == "retouch" then
     return "K3: touch all mapped"
-  elseif row.kind == "slots" then
+  elseif k == "slots" then
     return "K3: see all 128 slots"
-  elseif row.kind == "clearall" then
+  elseif k == "missing" then
+    local c = LM.missing_counts()
+    if c.script > 0 and c.param == 0 then return "script not loaded:", c.script .. " slots missing" end
+    if c.param > 0 and c.script == 0 then return "script has no param:", c.param .. " slots missing" end
+    return c.n .. " slots missing", "K3: see them"
+  elseif k == "clearall" then
     return m + r == 0 and "No slots in use" or "K3: clear all (asks)"
-  elseif row.kind == "freeret" then
+  elseif k == "freeret" then
     return r == 0 and "No retired slots" or "K3: free " .. r .. " retired"
-  elseif row.kind == "param" then
-    if not LM.on then return "Mapping is off: turn it on to add" end
-    local n = LM.slot_of(row.e.id)
-    if n then return "K3: remove, K1+K3: rename" end
-    local f = LM.first_free()
-    if not f then return "All 128 slots used: free retired" end
-    return "K3: add to slot " .. f
+  elseif k == "sysgroup" then
+    return "K3: norns' own params"
   end
-  return ""
+  -- a group or a param: line 1 is its name in full (a name of more than 21 characters takes both lines), line 2 says what K3 does
+  local e = row.e
+  local name = e.name or e.short or e.id or ""
+  local act
+  if k == "grp" then act = "K3: open"
+  elseif k == "np" then act = "Not offered: " .. (WHY[e.why] or "type")
+  else
+    local id = e.id
+    local n = LM.slot_of(id)
+    if not LM.on then act = "Mapping off: K3 no"
+    elseif n then act = "K3: remove K1+K3 name"
+    else
+      local f = LM.first_free()
+      act = f and ("K3: add to slot " .. f) or "All 128 slots used"
+    end
+  end
+  if #name > 21 then return fit(name, 21), fit(name:sub(22), 21) end
+  return name, act
 end
 
-local function fit(s, n)
-  if #s <= n then return s end
-  return s:sub(1, n)
-end
-
--- splits a guide into at most two lines of GUIDE_MAX characters (at a space)
+-- splits a one-line guide into at most two lines of GUIDE_MAX characters (at a space)
 function P.wrap(text)
   if #text <= GUIDE_MAX then return {text} end
   local cut = GUIDE_MAX + 1
@@ -84,39 +119,75 @@ function P.wrap(text)
   return {text:sub(1, cut - 1), fit(text:sub(cut + 1), GUIDE_MAX)}
 end
 
+local function goto_group(cur, title)
+  P.stack[#P.stack + 1] = {P.cur, P.title, P.pos, P.top}
+  P.cur, P.title = cur, title or ""
+  P.pos, P.top = 1, 1
+end
+
+local function go_back()
+  local e = table.remove(P.stack)
+  if not e then P.cur, P.title, P.pos, P.top = nil, "", 1, 1; return false end
+  P.cur, P.title, P.pos, P.top = e[1], e[2], e[3], e[4]
+  return true
+end
+
 function P.enter()
   P.view = "list"
   P.alt = false
   P.hint = false
+  P.cur, P.title, P.stack = nil, "", {}
   P.pos = math.max(1, math.min(P.pos, #rows()))
+  P.top = math.max(1, math.min(P.top, P.pos))
   P.msg = nil
+  local c = LM.missing_counts()
+  if c.script > 0 then P.msg = {"script not loaded:", c.script .. " slots missing"}
+  elseif c.param > 0 then P.msg = {"script has no param:", c.param .. " slots missing"} end
 end
 
+local function first_missing()
+  for n = 1, LM.SLOTS do if LM.missing(n) then return n end end
+  return 1
+end
+
+local ADD_MSG = {off = "mapping is off", full = "no free slot", text = "map text is full", already = "already added"}
+
 local function do_row(row)
-  if row.kind == "mapping" then
+  local k = row.kind
+  if k == "mapping" then
     LM.set_on(not LM.on)
     if LM.on and not LM.hint then P.hint = true; LM.mark_hint() end
-  elseif row.kind == "send" then
+  elseif k == "send" then
     local _, _, u = LM.counts()
     if u > 0 then LM.send_touches(false) end
-  elseif row.kind == "retouch" then
+  elseif k == "retouch" then
     LM.send_touches(true)
-  elseif row.kind == "slots" then
+  elseif k == "slots" then
     P.view = "slots"
-  elseif row.kind == "clearall" then
+  elseif k == "missing" then
+    P.view = "slots"
+    P.cell = first_missing()
+  elseif k == "clearall" then
     local m, r = LM.counts()
     if m + r > 0 then P.view = "confirm" end
-  elseif row.kind == "freeret" then
+  elseif k == "freeret" then
     LM.free_retired()
-  elseif row.kind == "param" then
-    local n = LM.slot_of(row.e.id)
+  elseif k == "sysgroup" then
+    goto_group("sys", "SYSTEM")
+  elseif k == "grp" then
+    goto_group(row.e.idx, row.e.name)
+  elseif k == "np" then
+    P.msg = {fit(row.e.name or "", 21), "Not offered: " .. (WHY[row.e.why] or "type")}
+  elseif k == "param" or k == "sp" then
+    local id = row.e.id
+    local n = LM.slot_of(id)
     if P.alt and n then
       textentry.enter(function(txt) if txt and txt ~= "cancel" then LM.rename(n, txt) end; _menu.redraw() end, LM.slots[n].name, "SLOT " .. n .. " NAME (12)")
     elseif n then
       LM.remove(n)
     else
-      local ns, why = LM.add(row.e.id)
-      if not ns then P.msg = why == "off" and "mapping is off" or why == "full" and "no free slot" or "not added" end
+      local ns, why = LM.add(id)
+      if not ns then P.msg = ADD_MSG[why] or "not added" end
     end
   end
 end
@@ -136,12 +207,17 @@ function P.key(n, z)
     if z == 1 and n == 2 then P.view = "list"
     elseif z == 1 and n == 3 then
       local s = LM.slots[P.cell]
-      if s and s.state == "R" then LM.free(P.cell) end
+      if s and s.state == "R" then LM.free(P.cell)
+      elseif s and LM.missing(P.cell) then LM.remove(P.cell) end
     end
     return
   end
   if z ~= 1 then return end
-  if n == 2 then return "exit" end
+  if n == 2 then
+    P.msg = nil
+    if P.cur ~= nil then go_back(); return end
+    return "exit"
+  end
   if n == 3 then
     P.msg = nil
     local row = rows()[P.pos]
@@ -165,21 +241,36 @@ function P.enc(n, d)
   end
 end
 
+-- what a row shows: its name on the left (cut so that the number on the right stays readable; the guide line shows the whole name of the row the cursor is on) and a number or mark on the right
 local function row_text(row)
   local m, r, u = LM.counts()
-  if row.kind == "mapping" then return "MAPPING", LM.on and "ON" or "OFF" end
-  if row.kind == "send" then return "SEND TOUCHES", u > 0 and ("(" .. u .. ")") or "" end
-  if row.kind == "retouch" then return "RE-TOUCH ALL", "" end
-  if row.kind == "slots" then return "SLOTS", m .. "/" .. r end
-  if row.kind == "clearall" then return "CLEAR ALL", "" end
-  if row.kind == "freeret" then return "FREE RETIRED", r > 0 and tostring(r) or "" end
+  local k = row.kind
+  if k == "mapping" then return "MAPPING", LM.on and "ON" or "OFF" end
+  if k == "send" then return "SEND TOUCHES", u > 0 and ("(" .. u .. ")") or "" end
+  if k == "retouch" then return "RE-TOUCH ALL", "" end
+  if k == "slots" then return "SLOTS", m .. "/" .. r end
+  if k == "missing" then return "MISSING", tostring(LM.missing_counts().n) end
+  if k == "clearall" then return "CLEAR ALL", "" end
+  if k == "freeret" then return "FREE RETIRED", r > 0 and tostring(r) or "" end
+  if k == "sysgroup" then return "SYSTEM", ">" end
+  if k == "grp" then return fit(row.e.name or "", 17), ">" end
+  if k == "np" then return fit(row.e.name or "", 20), "" end
   local n = LM.slot_of(row.e.id)
-  return row.e.short, n and tostring(n) or "-"
+  local nm = row.e.short or row.e.name or row.e.id or ""
+  return fit(nm, 14), n and tostring(n) or "-"
 end
 
-local function draw_guide(text, y1, y2)
+local function draw_guide(l1, l2, y1, y2)
   screen.level(P.msg and 15 or 8)
-  local lines = P.wrap(P.msg or text)
+  if P.msg then
+    if type(P.msg) == "table" then l1, l2 = P.msg[1], P.msg[2] else l1, l2 = P.msg, nil end
+  end
+  if l2 then
+    screen.move(0, y1); screen.text(fit(l1, GUIDE_MAX))
+    screen.move(0, y2); screen.text(fit(l2, GUIDE_MAX))
+    return
+  end
+  local lines = P.wrap(l1)
   if #lines == 1 then
     screen.move(0, y2); screen.text(lines[1])
   else
@@ -194,17 +285,22 @@ local function draw_slots()
     local c, r = (n - 1) % 16, (n - 1) // 16
     local x, y = 2 + c * 7, 13 + r * 5
     local s = LM.slots[n]
-    local lvl = (n == P.cell) and 15 or (s and (s.state == "M" and 9 or 4) or 2)
+    local miss = LM.missing(n)
+    local lvl = (n == P.cell) and 15 or (s and (s.state == "M" and (miss and 7 or 9) or 4) or 2)
     screen.level(lvl)
-    if s and s.state == "M" then
+    if s and s.state == "M" and not miss then
       screen.rect(x, y, 5, 4); screen.fill()
+    elseif s and miss then -- (missing: an open box with a dot, so that it can be told from a retired slot)
+      screen.rect(x + 0.5, y + 0.5, 4, 3); screen.stroke()
+      screen.rect(x + 2, y + 1, 1, 1); screen.fill()
     elseif s then
       screen.rect(x + 0.5, y + 0.5, 4, 3); screen.stroke()
     else
       screen.rect(x + 2, y + 1, 1, 1); screen.fill()
     end
   end
-  draw_guide(P.guide(), 62, 62)
+  local l1, l2 = P.guide()
+  draw_guide(l1, l2, 54, 63)
 end
 
 function P.redraw()
@@ -234,19 +330,22 @@ function P.redraw()
     return
   end
   if P.view == "slots" then draw_slots(); screen.update(); return end
-  screen.level(4); screen.move(0, 8); screen.text("LIVE MAP")
+  screen.level(4); screen.move(0, 8)
+  screen.text(P.cur == nil and "LIVE MAP" or fit(P.title, 21))
   local all = rows()
   for i = 0, VIEW_ROWS - 1 do
     local row = all[P.top + i]
     if row then
       local l, rt = row_text(row)
       local y = 18 + i * 9
-      screen.level(P.top + i == P.pos and 15 or 6)
-      screen.move(0, y); screen.text(fit(l, 14))
+      local sel = P.top + i == P.pos
+      screen.level(sel and 15 or (row.kind == "np" and 3 or 6))
+      screen.move(0, y); screen.text(l)
       screen.move(127, y); screen.text_right(rt)
     end
   end
-  draw_guide(P.guide(), 54, 63)
+  local l1, l2 = P.guide()
+  draw_guide(l1, l2, 54, 63)
   screen.update()
 end
 

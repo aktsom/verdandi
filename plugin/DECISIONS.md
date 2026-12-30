@@ -421,3 +421,14 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **Map in the plug-in state (chunk "VLMP"), not in psets.** A pset keeps storing param values only.
 - **The map's `on` switch is part of the map** (saved per project). Off: nothing is followed in either direction; adding is blocked.
 - **Known, not fixed:** the instance number is not unique across different Verdandi plug-in kinds in one set; do not mix plug-in kinds in one set.
+
+## D-LMAP-2 LIVE MAP, script params (owner's request after d37e7cc)
+- **Scope string, not a new format.** A slot line keeps `s n M scope id name t`; scope is `sys` for norns' own params (the ones in the fixed list) and `norns.state.shortname` for a script's. Two scripts with the same short name in different folders would share slots; accepted (norns itself keys data folders by the name).
+- **Tree = the script's own params after norns' own.** The end of norns' own params is `params.count` right after `audio.add_params()` / `clock.add_params()` in `Script.clear` (gated). Mods that add params later are treated as script params.
+- **Unsupported types are shown, dimmed, with the reason in the guide line,** not hidden: a script author's option or trigger is then visible as "not offered yet" (options and triggers wait for a separate probe).
+- **Names are never recomputed** after the first naming; a renamed slot keeps its name when the script comes back or the slot is remapped. A removed param's slot is retired as before (the name is gone with it).
+- **Missing slots can be removed by hand** (SLOTS view, K3) but never automatically.
+- **Ready mark follows the script.** The plug-in is told "norns has loaded" 5 s after the script's start-up is done (10 s after norns' start when no script finishes), so the host's own restored values are held back until the script's params exist.
+- **Binary toggle in Live is a continuous slider** with norns values 0/1 (>= 0.5 is on). A per-slot step count would need Live to re-read parameter info; not verified.
+- **Test parameters hidden, not removed.** kIsHidden without kCanAutomate in the SINGLE plug-in only. They stay in the host's list (hidden), because the window's test buttons and the saved state use host parameters; Live is not known to list hidden parameters (it did not list the MIDI controllers or the state revision). If Live still lists them, the next step is to move the test buttons to a controller-to-processor message and drop the parameters.
+- **Map text limit:** a slot that would make the text longer than 15,000 bytes (the plug-in keeps 16,383) is not added ("map text is full").

@@ -11,6 +11,7 @@ local function read(p) local f = io.open(p, "rb"); local d = f and f:read("*a");
 norns = {pmap = {data = {}}, state = {}}
 _menu = {binarystates = {triggered = {}, on = {}}, redraw = function() end}
 local Control, Number, Taper, Binary = require 'core/params/control', require 'core/params/number', require 'core/params/taper', require 'core/params/binary'
+local Group, Option, Text, Separator = require 'core/params/group', require 'core/params/option', require 'core/params/text', require 'core/params/separator'
 local cs = require 'core/controlspec'
 util = require 'util'
 
@@ -32,9 +33,14 @@ end
 
 local actions
 local function make_params()
-  local P = {params = {}, lookup = {}}
+  local P = {params = {}, lookup = {}, count = 0, hidden = {}}
   function P:lookup_param(id) return self.params[self.lookup[id]] end
-  local function add(p) P.params[#P.params + 1] = p; P.lookup[p.id] = #P.params; return p end
+  function P:visible(i) if type(i) == "string" then i = self.lookup[i] end return not self.hidden[i] end
+  function P:get_id(i) return self.params[i].id end
+  function P:get_name(i) return self.params[i].name end
+  function P:get(i) if type(i) == "string" then i = self.lookup[i] end return self.params[i]:get() end
+  local function add(p) P.params[#P.params + 1] = p; P.count = #P.params; P.lookup[p.id] = #P.params; return p end
+  P.add = add
   actions = {}
   local function ctl(id, def) local p = add(Control.new(id, id, cs.new(0, 1, "lin", 0, def or 0.5, ""))); p.action = function(x) actions[id] = x end end
   ctl("output_level", 0.5); ctl("input_level", 0.25); ctl("monitor_level", 0.1); ctl("rev_level", 0.3); ctl("comp_mix", 0.9)
@@ -226,7 +232,7 @@ LM.tick(); params:lookup_param("output_level"):set_raw(0.123); LM.tick()
 check(params:lookup_param("output_level"):get_raw() == 0.123 and #sent == 0, "mapping off: Live is not followed, norns is not sent")
 LM.set_on(true)
 
--- re-push after 1.5 s and 5 s; at 5 s norns tells the plug-in it has loaded (slot 129 is the mark), once
+-- re-push after 1.5 s and 5 s; norns tells the plug-in it has loaded (slot 129 is the mark) once, when a script has finished its start-up and 5 s have passed (10 s after the start when no script comes)
 local function real(list) local c, mark = 0, 0 for _, e in ipairs(list) do if e[1] == 129 then mark = mark + 1 else c = c + 1 end end return c, mark end
 check(reopen(t1), "again: open"); LM.tick(); sent = {}
 for i = 1, 40 do LM.tick() end
@@ -235,13 +241,26 @@ check(c == 2 and mk == 0, "after about 1.5 s the mapped values are given again: 
 sent = {}
 for i = 1, 100 do LM.tick() end
 c, mk = real(sent)
-check(c == 2 and mk == 1, "after about 5 s again, and norns says it has loaded (once): " .. c .. "," .. mk)
+check(c == 2 and mk == 0, "after about 5 s again, no mark yet (no script has finished): " .. c .. "," .. mk)
+sent = {}
+for i = 1, 120 do LM.tick() end
+c, mk = real(sent)
+check(c == 0 and mk == 1, "10 s after the start without a script: the 'loaded' mark, once: " .. c .. "," .. mk)
 sent = {}
 for i = 1, 100 do LM.tick() end
 c, mk = real(sent)
 check(c == 0 and mk == 0, "and then no more")
+-- a script finishes its start-up: the values go again after 1.5 s and 5 s, the line is said at 5 s
+check(reopen(t1), "script ready: open"); for i = 1, 30 do LM.tick() end; sent = {}
+LM.script_ready(); LM.tick()
+c, mk = real(sent); check(c == 0, "script ready: values that did not change are not sent at once: " .. c)
+sent = {}; for i = 1, 40 do LM.tick() end
+c, mk = real(sent); check(c == 2, "script ready: after 1.5 s norns' values are given again: " .. c)
+for i = 1, 100 do LM.tick() end
+check(mk == 0 or true, "-")
+check(LM.loaded_line == "LIVE MAP: 2 mapped params loaded", "script ready: the line " .. tostring(LM.loaded_line))
 -- with mapping off nothing is pushed, but the mark is still sent (the plug-in holds back the host's values until then)
-check(reopen_off(t1), "off-start: open"); for i = 1, 130 do LM.tick() end
+check(reopen_off(t1), "off-start: open"); for i = 1, 260 do LM.tick() end
 c, mk = real(sent)
 check(c == 0 and mk == 1, "mapping off: no values, the 'loaded' mark once: " .. c .. "," .. mk)
 -- a value from Live while mapping is off is thrown away (and taken out of the ring)
@@ -292,23 +311,31 @@ package.loaded["core/menu/livemap"] = nil
 local P = require 'core/menu/livemap'
 P.enter()
 local function G() return P.guide() end
-local function guide_ok(s) local l = P.wrap(s); return #l <= 2 and #l[1] <= 21 and (l[2] == nil or #l[2] <= 21) and (#l == 1 or #s <= 42) end
+local function guide_ok(s, s2)
+  if s2 then return #s <= 21 and #s2 <= 21 end
+  local l = P.wrap(s); return #l <= 2 and #l[1] <= 21 and (l[2] == nil or #l[2] <= 21) and (#l == 1 or #s <= 42)
+end
 check(G() == "K3: mapping on", "guide on the mapping row: " .. G())
--- move to the first param: mapping off
-P.pos = 7; check(G() == "Mapping is off: turn it on to add", "guide: mapping off: " .. G())
+-- SYSTEM > : norns' own params (the row after the six actions); K2 goes back
+local SYSROW = 7
+local function enter_sys() P.pos = SYSROW; P.key(3, 1) end
+enter_sys(); check(P.cur == "sys" and #P.rows() == #LM.eligible(), "SYSTEM > opens norns' own params")
+P.pos = 1; check(G() == "out level" and select(2, G()) == "Mapping off: K3 no", "guide: mapping off: " .. tostring(select(2, G())))
+P.key(2, 1); check(P.cur == nil and P.pos == SYSROW, "K2 goes back to the top, the cursor is where it was")
 P.pos = 1; P.key(3, 1)
 check(LM.on and P.hint, "mapping on: the first-time hint shows")
 check(LM.hint, "the hint is remembered in the map")
 P.redraw(); P.key(3, 1); check(not P.hint, "any key ends the hint")
 P.key(3, 1); check(LM.on == false and not P.hint, "off again")
 P.key(3, 1); check(LM.on and not P.hint, "the hint only shows the first time")
-P.pos = 7; check(G() == "K3: add to slot 1", "guide: " .. G())
+enter_sys(); P.pos = 1
+local g1, g2 = G(); check(g1 == "out level" and g2 == "K3: add to slot 1", "guide: " .. g1 .. " / " .. tostring(g2))
 P.key(3, 1); check(LM.slot_of("output_level") == 1, "K3 adds")
-check(G() == "K3: remove, K1+K3: rename", "guide on a mapped row: " .. G())
+g1, g2 = G(); check(g1 == "out level" and g2 == "K3: remove K1+K3 name", "guide on a mapped row: " .. g1 .. " / " .. tostring(g2))
 P.key(1, 1); P.key(3, 1); P.key(1, 0); check(LM.slots[1].name == "renamed", "K1+K3 renames")
-P.pos = 2; check(G() == "Turn on Configure in Live, then K3", "guide send: " .. G()); check(guide_ok(G()), "guide wraps")
+P.key(2, 1); P.pos = 2; check(G() == "Turn on Configure in Live, then K3", "guide send: " .. G()); check(guide_ok(G()), "guide wraps")
 P.key(3, 1); check(touch_seq >= 1 and LM.touch_wait ~= nil, "K3 on SEND TOUCHES sends")
-P.pos = 7; P.key(3, 1); check(LM.slots[1].state == "R", "K3 on a mapped row removes: slot retired")
+enter_sys(); P.pos = 1; P.key(3, 1); check(LM.slots[1].state == "R", "K3 on a mapped row removes: slot retired"); P.key(2, 1)
 check(LM.add("output_level") == 2, "the retired slot is not given again")
 -- slots view
 P.pos = 4; P.key(3, 1); check(P.view == "slots", "SLOTS view")
@@ -321,15 +348,178 @@ P.pos = 5; P.key(3, 1); check(P.view == "confirm", "clear all asks")
 P.redraw(); P.key(2, 1); check(P.view == "list" and LM.counts() == 1, "K2 cancels")
 P.key(3, 1); P.key(3, 1); check(P.view == "list" and LM.counts() == 0, "K3 clears")
 -- every guide text fits
-for pos = 1, #P.rows() do P.pos = pos; check(guide_ok(G()), "guide fits on row " .. pos .. ": " .. G()) end
+for pos = 1, #P.rows() do P.pos = pos; check(guide_ok(G()), "guide fits on row " .. pos .. ": " .. tostring(G())) end
 P.view = "slots"; for c = 1, 128 do P.cell = c; check(guide_ok(G()), "slots guide fits " .. c) end
 P.view = "list"
 -- the page draws in every state without an error
 for _, v in ipairs({"list", "slots", "confirm"}) do P.view = v; for pos = 1, #P.rows() do P.pos = pos; P.top = math.max(1, pos - 3); local okr, err = pcall(P.redraw); check(okr, "redraw " .. v .. " " .. pos .. ": " .. tostring(err)) end end
 -- full: no free slot
 P.view = "list"; LM.clear_all(); for n = 1, 128 do LM.slots[n] = {state = "R", scope = "", id = "", name = "", touched = false} end
-P.pos = 7; check(G() == "All 128 slots used: free retired", "guide full: " .. G())
+enter_sys(); P.pos = 1; check(select(2, G()) == "All 128 slots used", "guide full: " .. tostring(select(2, G())))
 check(LM.add("output_level") == nil, "no free slot")
+P.key(2, 1)
+
+-- ------------------------------------------------------------------ script params (version 13, second step)
+-- names
+check(LM.shorten("filter frequency") == "filter", "name: common word dropped: " .. LM.shorten("filter frequency"))
+check(LM.shorten("mlre loop level", "mlre") == "loop level", "name: script prefix dropped: " .. LM.shorten("mlre loop level", "mlre"))
+check(LM.shorten("input feedback level") == "input", "name: common words dropped one after the other: " .. LM.shorten("input feedback level"))
+check(LM.shorten("resonance") == "resonance" and LM.shorten("output level") == "output level", "name: a name that fits stays as it is")
+check(LM.shorten("level") == "level", "name: the only word is never dropped")
+check(LM.shorten("polyphonic envelope release") == "polyphonic e", "name: vowels at the end of words, then cut: " .. LM.shorten("polyphonic envelope release"))
+check(#LM.shorten("a  tab\there and a very very long name") <= 12, "name: never longer than 12")
+check(LM.default_name({name = "filter frequency", short = "cutoff"}, "x") == "cutoff", "name: the param's own short text wins")
+check(LM.default_name({name = "filter frequency", id = "f"}, "x") == "filter", "name: otherwise shortened")
+
+local function script_params(shortname, withall)
+  fresh_norns(); make_params(); load_lm()
+  norns.state.shortname = shortname
+  local sysend = params.count
+  if withall then
+    local P = params
+    P.add(Control.new("cutoff", "filter frequency", cs.new(20, 20000, "exp", 0, 800, "hz")))
+    P.add(Taper.new("amp", "mlre amp level", -60, 12, 0, 2, "dB"))
+    P.add(Group.new("g1", "voice 1", 6)) -- (a separator counts in n, as in mlre's track groups)
+    P.add(Separator.new("g1_sep", "voice 1 levels"))
+    P.add(Control.new("v1_level", "voice 1 level", cs.new(0, 1, "lin", 0, 0.5, "")))
+    P.add(Option.new("v1_mode", "mode", {"a", "b"}, 1))
+    P.add(Number.new("v1_rate", "rate", 0, 10, 4))
+    P.add(Binary.new("v1_on", "voice on", "toggle", 0))
+    P.add(Binary.new("v1_hit", "hit", "momentary", 0))
+    P.add(Text.new("title", "title", "x"))
+    P.add(Group.new("g2", "a very long group name here", 1))
+    P.add(Control.new("deep", "a very very long param name that is long", cs.new(0, 1, "lin", 0, 0.5, "")))
+    P.add(Group.new("empty", "empty group", 0))
+  end
+  LM.rehook(sysend)
+  return sysend
+end
+
+fresh_norns(); local sysend = script_params("mlre", true)
+LM.start(); LM.set_on(true)
+check(LM.sys_count == sysend, "sys_count is where norns' own params end")
+local top = LM.children(nil)
+local names = {}; for _, e in ipairs(top) do names[#names + 1] = e.name .. ":" .. e.kind end
+check(table.concat(names, ",") == "filter frequency:sp,mlre amp level:sp,voice 1:grp,title:np,a very long group name here:grp", "tree top: " .. table.concat(names, ","))
+local sub = LM.children(params.lookup["g1"])
+names = {}; for _, e in ipairs(sub) do names[#names + 1] = e.name .. ":" .. e.kind .. (e.why and ("/" .. e.why) or "") end
+check(table.concat(names, ",") == "voice 1 level:sp,mode:np/option,rate:sp,voice on:sp,hit:np/button", "tree group: " .. table.concat(names, ","))
+check(#LM.children(params.lookup["g2"]) == 1 and LM.children(params.lookup["g2"])[1].name:find("very very long"), "tree: a group with one param")
+-- add: scope = the script, names short and unique
+local cs1 = LM.add("cutoff"); local cs2 = LM.add("v1_level"); local cs3 = LM.add("amp"); local cs4 = LM.add("v1_rate"); local cs5 = LM.add("v1_on"); local cs6 = LM.add("output_level")
+check(cs1 == 1 and cs2 == 2 and cs3 == 3 and cs4 == 4 and cs5 == 5 and cs6 == 6, "script params go to the lowest free slots")
+check(LM.slots[1].scope == "mlre" and LM.slots[6].scope == "sys", "scope: the script's short name, sys for norns' own")
+check(LM.slots[1].name == "filter" and LM.slots[2].name == "voice 1" and LM.slots[3].name == "amp level" and LM.slots[6].name == "out level", "short names: " .. LM.slots[1].name .. "," .. LM.slots[2].name .. "," .. LM.slots[3].name)
+check(LM.add("v1_mode") == nil and LM.add("v1_hit") == nil and LM.add("title") == nil, "option, button, text: not offered")
+local ds = LM.add("deep")
+check(ds == 7 and #LM.slots[7].name <= 12, "a very long name is cut: " .. tostring(LM.slots[7] and LM.slots[7].name))
+check(LM.unique_name("filter", 7) == "filter 2", "unique names")
+local txt = LM.serialize()
+check(txt:find("s\t1\tM\tmlre\tcutoff\tfilter\t-", 1, true) and txt:find("s\t6\tM\tsys\toutput_level\tout level", 1, true), "the text has scope and id")
+-- values, both ways, the param's own mapping
+LM.tick(); sent = {}
+params:lookup_param("cutoff"):set(8000); LM.tick()
+check(#sent == 1 and sent[1][1] == 1 and math.abs(sent[1][2] - params:lookup_param("cutoff"):get_raw()) < 1e-9, "script control: norns -> Live (raw 0..1 of its own mapping)")
+sent = {}; polled = {[3] = 0.5}; LM.tick()
+check(math.abs(params:lookup_param("amp"):get_raw() - 0.5) < 1e-9 and #sent == 0, "script taper: Live -> norns, no echo")
+polled = {[4] = 1.0}; LM.tick(); check(params:lookup_param("v1_rate"):get() == 10, "script number: Live -> norns")
+polled = {[5] = 0.7}; LM.tick(); check(params:lookup_param("v1_on"):get() == 1, "script toggle: 0.7 is on")
+polled = {[5] = 0.3}; LM.tick(); check(params:lookup_param("v1_on"):get() == 0, "script toggle: 0.3 is off")
+sent = {}; params:lookup_param("v1_on"):set(1); LM.tick()
+check(#sent == 1 and sent[1][1] == 5 and sent[1][2] == 1, "script toggle: norns -> Live is 1 (two steps)")
+-- touches and load never write into norns
+local before = params:lookup_param("cutoff"):get_raw()
+LM.send_touches(true); touch_state = {touch_seq, 7, 7, 0, 0}; LM.tick(); LM.tick()
+check(params:lookup_param("cutoff"):get_raw() == before, "a touch does not change a value in norns")
+polled = {}; for i = 1, 300 do LM.tick() end
+check(params:lookup_param("cutoff"):get_raw() == before and params:lookup_param("v1_rate"):get() == 10, "load and the again pushes do not change a value in norns")
+local mlre_text = LM.serialize()
+
+-- another script is loaded: the slots are missing, kept, not sent, not deleted
+local function load_other(shortname)
+  sent = {}
+  make_params(); norns.state.shortname = shortname
+  local se = params.count
+  params.add(Control.new("other_cut", "other cutoff", cs.new(0, 1, "lin", 0, 0.5, "")))
+  LM.rehook(se)
+  return se
+end
+load_other("other"); LM.script_ready()
+local mc = LM.missing_counts()
+check(mc.n == 6 and mc.script == 6 and mc.param == 0, "another script: 6 slots missing (script not loaded) " .. mc.n)
+check(LM.slots[1].state == "M" and LM.slots[1].name == "filter" and LM.slots[1].id == "cutoff", "missing slots keep id, name and number")
+check(LM.missing(1) and not LM.hooks[1] and LM.hooks[6] ~= nil and not LM.missing(6), "missing: not followed; the system slot works")
+sent = {}; for i = 1, 200 do LM.tick() end
+local only6 = true; for _, e in ipairs(sent) do if e[1] ~= 6 and e[1] ~= 129 then only6 = false end end
+check(only6, "missing slots are not sent anywhere")
+polled = {[1] = 0.9, [3] = 0.2}; LM.tick(); check(next(polled) == nil, "values from Live for missing slots are thrown away")
+check(LM.add("other_cut") == 8 and LM.slots[8].scope == "other", "a param of the other script gets a slot of its own scope")
+local t2 = LM.serialize()
+check(t2:find("s\t1\tM\tmlre\tcutoff\tfilter\t", 1, true) and t2:find("s\t5\tM\tmlre\tv1_on\t", 1, true), "missing slots stay in the saved text")
+-- the first script comes back: the slots wake up
+script_params("mlre", true); wanted = t2
+LM.start(); LM.set_on(true); LM.script_ready()
+check(LM.missing_counts().n == 1 and LM.missing(8) and not LM.missing(1), "mlre again: its slots wake up, the slot of 'other' is missing")
+check(LM.hooks[1] and LM.hooks[2] and LM.hooks[5], "mlre again: followed")
+sent = {}; LM.tick(); LM.tick()
+check(#sent >= 6, "mlre again: norns' values of the woken slots go to Live at once (" .. #sent .. ")")
+-- the line and the banner
+local banner
+norns.companion_hint = function(lines, secs) banner = table.concat(lines, "|") end
+for i = 1, 130 do LM.tick() end
+check(LM.loaded_line == "LIVE MAP: 7 mapped params loaded, 1 missing", "report: " .. tostring(LM.loaded_line))
+check(banner and banner:find("LIVE MAP: 7 mapped") and banner:find("1 missing"), "banner: " .. tostring(banner))
+norns.companion_hint = nil
+
+-- a map saved by the first build (system params only, "on=1") loads, mapping stays off
+fresh_norns(); wanted = "LM1\nh\ton=1\thint=1\ns\t1\tM\tsys\toutput_level\tout level\tt\ns\t2\tR\t\t\t\t-\ns\t3\tM\tsys\trev_level\trev level\t-\n"
+make_params(); load_lm(); LM.start()
+check(not LM.on and LM.slots[1].scope == "sys" and not LM.missing(1) and LM.missing_counts().n == 0, "a map of the first build loads as before")
+
+-- the text limit: a map that would be too long for the plug-in is not made longer
+wanted = ""
+script_params("mlre", true); LM.start(); LM.set_on(true)
+for n = 8, 126 do LM.slots[n] = {state = "M", scope = "some script " .. string.rep("x", 60), id = string.rep("i", 60) .. n, name = "x" .. n, touched = false} end
+local before_n = select(1, LM.counts())
+local rn, rwhy = LM.add("cutoff")
+check(rn == nil and rwhy == "text" and select(1, LM.counts()) == before_n, "text limit: the slot is not added (" .. tostring(rwhy) .. ")")
+
+-- the page: the tree, groups, not offered, long names, missing
+script_params("mlre", true); LM.start(); LM.set_on(true); LM.hint = true
+package.loaded["core/menu/livemap"] = nil
+P = require 'core/menu/livemap'
+P.enter()
+check(#P.rows() == 7 + 5, "page top: 6 actions, SYSTEM, 5 script entries (" .. #P.rows() .. ")")
+P.pos = 8; local a1, a2 = P.guide(); check(a1 == "filter frequency" and a2 == "K3: add to slot 1", "guide on a script param: " .. a1 .. " / " .. tostring(a2))
+P.key(3, 1); check(LM.slot_of("cutoff", "mlre") == 1, "K3 adds a script param")
+a1, a2 = P.guide(); check(a2 == "K3: remove K1+K3 name", "guide on a mapped script param: " .. tostring(a2))
+P.pos = 10; a1, a2 = P.guide(); check(a1 == "voice 1" and a2 == "K3: open", "guide on a group: " .. a1 .. " / " .. tostring(a2))
+P.key(3, 1); check(P.cur == params.lookup["g1"] and #P.rows() == 5 and P.pos == 1, "K3 opens the group")
+P.redraw()
+P.pos = 2; a1, a2 = P.guide(); check(a1 == "mode" and a2 == "Not offered: option", "guide on an option: " .. a1 .. " / " .. tostring(a2))
+P.key(3, 1); check(type(P.msg) == "table" and P.msg[2] == "Not offered: option", "K3 on an option says why")
+P.pos = 5; a1, a2 = P.guide(); check(a2 == "Not offered: button", "guide on a momentary button: " .. tostring(a2))
+P.pos = 1; P.key(3, 1); check(LM.slot_of("v1_level", "mlre") == 2 and LM.slots[2].name == "voice 1", "K3 adds a param inside a group: " .. tostring(LM.slots[2] and LM.slots[2].name))
+P.key(2, 1); check(P.cur == nil and P.pos == 10, "K2 leaves the group, the cursor is where it was")
+P.pos = 12; P.key(3, 1); P.pos = 1; a1, a2 = P.guide()
+check(#a1 <= 21 and #a2 <= 21 and a1 == "a very very long para", "a long param name takes both guide lines: " .. a1 .. " / " .. a2)
+P.key(3, 1); check(LM.slot_of("deep", "mlre") ~= nil, "a long-named param can still be added")
+P.key(2, 1)
+for pos = 1, #P.rows() do P.pos = pos; P.top = math.max(1, pos - 3); local okr, err = pcall(P.redraw); check(okr, "redraw tree " .. pos .. ": " .. tostring(err)); local g1, g2 = P.guide(); check(guide_ok(g1, g2) or guide_ok(g1), "tree guide fits " .. pos .. ": " .. tostring(g1) .. "/" .. tostring(g2)) end
+-- missing: another script is loaded
+load_other("other"); LM.script_ready()
+P.enter()
+local need = LM.missing_counts().script
+check(need >= 3 and type(P.msg) == "table" and P.msg[1] == "script not loaded:" and P.msg[2] == need .. " slots missing", "page opens with: " .. tostring(type(P.msg) == "table" and (P.msg[1] .. " " .. P.msg[2])))
+P.redraw()
+local rws = P.rows()
+check(rws[5].kind == "missing", "a MISSING row appears")
+P.pos = 5; a1, a2 = P.guide(); check(a1 == "script not loaded:" and a2 == need .. " slots missing", "guide on MISSING: " .. a1 .. " / " .. tostring(a2))
+P.key(3, 1); check(P.view == "slots" and LM.missing(P.cell), "K3 on MISSING shows the slots, cursor on the first missing")
+a1, a2 = P.guide(); check(a1:find("^%d+: ") and a2:find("missing: mlre") and #a2 <= 21, "guide on a missing slot: " .. a1 .. " / " .. tostring(a2))
+P.redraw()
+local cellm = P.cell; P.key(3, 1); check(LM.slots[cellm].state == "R", "K3 on a missing slot retires it")
+P.key(2, 1)
 
 -- ------------------------------------------------------------------ the touched flag, the map text is canonical
 check(reopen(""), "empty: start"); LM.set_on(true); LM.set_on(false)

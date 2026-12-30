@@ -796,6 +796,15 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         }
         CHECK(n == 128 && allOk, "LM-A: 128 visible, automatable, continuous parameters named Slot 001 .. Slot 128 (%d)", n);
         CHECK(!lmHasParam(D, kParamLiveBase + 128) && !lmHasParam(D, kParamLiveBase - 1), "LM-A: no more and no fewer");
+        { // the test parameters (Gain, Test value, Test tones) are not listed to the host: hidden, not automatable (the same as the MIDI controllers and the state revision)
+            int seen = 0; bool hid = true;
+            for (int k = 0; k < D.ctrl->getParameterCount(); k++) {
+                ParameterInfo pi{};
+                D.ctrl->getParameterInfo(k, pi);
+                if (pi.id == kParamGain || pi.id == kParamTest || pi.id == kParamTones) { seen++; hid = hid && (pi.flags & ParameterInfo::kIsHidden) && !(pi.flags & ParameterInfo::kCanAutomate); }
+            }
+            CHECK(seen == 3 && hid, "LM-A: Gain, Test value and Test tones are hidden from the host and not automatable (%d seen)", seen);
+        }
         // no map in the state when nothing is mapped
         std::string t; std::vector<float> vals;
         CHECK(!stateHasMap(stateBytes2(D), t, vals), "LM-A: no map chunk in a state with no map");

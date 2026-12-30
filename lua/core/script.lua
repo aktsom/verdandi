@@ -196,7 +196,7 @@ Script.clear = function()
     audio.add_params()
     -- add clock menu
     clock.add_params()
-    if _norns.companion_lmap_cap and _norns.companion_lmap_cap() then require('core/livemap').rehook() end -- the SINGLE plug-in's norns only: LIVE MAP follows the new param objects
+    if _norns.companion_lmap_cap and _norns.companion_lmap_cap() then require('core/livemap').rehook(params.count) end -- the SINGLE plug-in's norns only: LIVE MAP follows the new param objects (params.count = where norns' own params end and the script's begin)
     -- (M53 C1: the slot the virtual grid takes is no PARAMS entry any more: it is chosen on SYSTEM > DEVICES > GRID)
     -- re-enable crow clock if needed
     if params:string("clock_source") == "crow" then
@@ -227,6 +227,7 @@ Script.init = function()
   init()
   hook.script_post_init()
   if norns.companion_script_ready then norns.companion_script_ready() end -- the plug-in's norns only (P2d): the script's own start-up is done
+  if _norns.companion_lmap_cap and _norns.companion_lmap_cap() then pcall(require('core/livemap').script_ready) end -- the SINGLE plug-in's norns only: the script's params exist now (LIVE MAP slots of this script wake up)
   _norns.screen_save()
 end
 

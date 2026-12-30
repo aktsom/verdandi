@@ -7,7 +7,8 @@
 --   LM1                                                       first line
 --   h <TAB> on=0|1 <TAB> hint=0|1                             mapping on, the first-time hint has been shown
 --   s <TAB> slot <TAB> M|R <TAB> scope <TAB> id <TAB> name <TAB> t|-     M mapped, R retired (empty and kept: never given to another parameter until the owner frees it), t = touched
---   (fields: \t \n \\ are escaped; a slot without a line is free; scope is "sys" for norns' own parameters, a script's short name later; unknown lines are skipped)
+--   (fields: \t \n \\ are escaped; a slot without a line is free; scope is "sys" for norns' own parameters and the script's short name (norns.state.shortname) for a script's parameters; unknown lines are skipped)
+-- A slot whose script is not loaded (or whose param id is gone) is "missing": kept with its name and number, never sent anywhere, never deleted; it wakes up when the script is loaded again.
 -- Values: norns wins. At start (and again after 1.5 s and 5 s, when the project's saved params have been applied) norns gives the values of all mapped params to the plug-in, which gives them to Live.
 -- @module livemap
 
@@ -43,7 +44,18 @@ M.SYS = {
   {"clock_tempo", "tempo"}, {"link_quantum", "link quant"}, {"clock_crow_out_div", "crow out div"}, {"clock_crow_in_div", "crow in div"},
 }
 
-local tNUMBER, tCONTROL, tTAPER, tBINARY = 1, 3, 5, 9
+local tSEPARATOR, tNUMBER, tOPTION, tCONTROL, tFILE, tTAPER, tTRIGGER, tGROUP, tTEXT, tBINARY = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9
+
+local SYS_SHORT = {}
+for _, e in ipairs(M.SYS) do SYS_SHORT[e[1]] = e[2] end
+
+--- the scope of a param id: "sys" for norns' own params (the list above), otherwise the short name of the script that is loaded
+local function cur_scope()
+  local sn = norns and norns.state and norns.state.shortname
+  return (type(sn) == "string") and sn or ""
+end
+M.cur_scope = cur_scope
+function M.scope_of(id) return SYS_SHORT[id] and "sys" or cur_scope() end
 
 ---------------------------------------------------------------------------------------------------
 -- text <-> map
@@ -144,6 +156,17 @@ local function kind(p)
   return nil
 end
 
+--- why a param is not offered (a short word for the guide line), nil when it is offered
+function M.why_not(p)
+  if p == nil then return "gone" end
+  if kind(p) then return nil end
+  local t = p.t
+  if t == tOPTION then return "option" elseif t == tFILE then return "file" elseif t == tTRIGGER then return "trigger"
+  elseif t == tTEXT then return "text" elseif t == tBINARY then return "button" elseif t == tGROUP then return "group" end
+  return "type"
+end
+M.kind = kind
+
 local function to_norm(p)
   local k = kind(p)
   if p.t == tCONTROL or p.t == tTAPER then return p:get_raw() end
@@ -177,7 +200,7 @@ end
 function M.slot_of(id, scope)
   for n = 1, M.SLOTS do
     local s = M.slots[n]
-    if s and s.state == "M" and s.id == id and s.scope == (scope or "sys") then return n end
+    if s and s.state == "M" and s.id == id and s.scope == (scope or M.scope_of(id)) then return n end
   end
   return nil
 end
@@ -218,12 +241,68 @@ function M.unique_name(base, except)
   return base
 end
 
+---------------------------------------------------------------------------------------------------
+-- short names (12 characters at most: what Live and Push 2 show)
+---------------------------------------------------------------------------------------------------
+
+local COMMON = {"level", "feedback", "frequency", "resonance", "output", "input"}
+
+local function trim(x) return (x:gsub("^%s+", ""):gsub("%s+$", "")) end
+local function split_words(x) local w = {}; for a in x:gmatch("%S+") do w[#w + 1] = a end; return w end
+
+--- a long param name -> at most NAME_MAX characters. Steps (each ends the work as soon as the name fits): the script's name at the start is dropped, the common words (level, feedback, frequency,
+--- resonance, output, input; never the only word) are dropped, a vowel at the end of a word is dropped (the last word first), then the rest is cut. A name that fits is kept as it is.
+function M.shorten(name, prefix)
+  local x = trim((tostring(name or ""):gsub("%c", " ")))
+  local max = M.NAME_MAX
+  if #x <= max then return x end
+  if type(prefix) == "string" and prefix ~= "" and #x > #prefix and x:sub(1, #prefix):lower() == prefix:lower() then
+    local rest = x:sub(#prefix + 1)
+    if rest:match("^[%s_%-:%.>/]") then
+      local r2 = trim((rest:gsub("^[%s_%-:%.>/]+", "")))
+      if r2 ~= "" then x = r2 end
+    end
+  end
+  if #x <= max then return x end
+  local w = split_words(x)
+  for _, c in ipairs(COMMON) do
+    for i = #w, 1, -1 do
+      if #w > 1 and w[i]:lower() == c then
+        table.remove(w, i)
+        if #table.concat(w, " ") <= max then return table.concat(w, " ") end
+      end
+    end
+  end
+  for i = #w, 1, -1 do
+    local cut = w[i]
+    while #cut > 2 and cut:sub(-1):match("[aeiouAEIOU]") do cut = cut:sub(1, -2) end
+    w[i] = cut
+    if #table.concat(w, " ") <= max then return table.concat(w, " ") end
+  end
+  return trim(table.concat(w, " "):sub(1, max))
+end
+
+--- the name a param gets in its slot: its own short text when it has one (a field "short"), otherwise the shortened name
+function M.default_name(p, scope)
+  if type(p.short) == "string" and p.short ~= "" then return (p.short:gsub("%c", ""):sub(1, M.NAME_MAX)) end
+  return M.shorten(p.name or p.id or "param", scope ~= "sys" and scope or nil)
+end
+
 local wrapped = setmetatable({}, {__mode = "k"}) -- the param objects that carry our wrapper
+--- the param a mapped slot points at, when it exists NOW (the slot's script is the loaded one, or it is a system param, and the id is there with a type that is offered)
+local function target(s)
+  if not (s and s.state == "M") then return nil end
+  if s.scope ~= "sys" and s.scope ~= cur_scope() then return nil end
+  local p = lookup(s.id)
+  if p and kind(p) then return p end
+  return nil
+end
+
 local function hook(n)
   local s = M.slots[n]
   if not s or s.state ~= "M" or M.hooks[n] then return end
-  local p = lookup(s.id)
-  if not (p and kind(p)) then return end -- (missing: kept, not hooked)
+  local p = target(s)
+  if not p then return end -- (missing: kept, not hooked)
   local fname = (p.t == tCONTROL or p.t == tTAPER) and "set_raw" or "set"
   if wrapped[p] then M.hooks[n] = {name = fname, p = p}; return end -- (this very object is hooked already)
   local orig = p[fname]
@@ -246,7 +325,19 @@ end
 
 function M.missing(n)
   local s = M.slots[n]
-  return s and s.state == "M" and not (lookup(s.id) and kind(lookup(s.id)))
+  return (s and s.state == "M" and target(s) == nil) and true or false
+end
+
+--- how many mapped slots have no param now, and why: {n = all, script = (their script is not the loaded one), param = (the script is loaded but the id is gone)}
+function M.missing_counts()
+  local c = {n = 0, script = 0, param = 0}
+  for n = 1, M.SLOTS do
+    if M.missing(n) then
+      c.n = c.n + 1
+      if M.slots[n].scope ~= cur_scope() then c.script = c.script + 1 else c.param = c.param + 1 end
+    end
+  end
+  return c
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -263,17 +354,20 @@ end
 
 function M.mark_hint() M.hint = true; M.save() end
 
---- adds a system param to the lowest free slot. returns slot or nil, reason
+M.TEXT_LIMIT = 15000 -- the plug-in keeps the map text only below 16384 bytes: a slot that would pass this is not added
+
+--- adds a param (a system param, or a param of the loaded script) to the lowest free slot. returns slot or nil, reason
 function M.add(id)
   if not M.on then return nil, "off" end
-  if M.slot_of(id) then return nil, "already" end
-  local e
-  for _, x in ipairs(M.SYS) do if x[1] == id then e = x end end
+  local scope = M.scope_of(id)
+  if M.slot_of(id, scope) then return nil, "already" end
   local p = lookup(id)
-  if not (e and p and kind(p)) then return nil, "unknown" end
+  if not (p and kind(p)) then return nil, "unknown" end
   local n = M.first_free()
   if not n then return nil, "full" end
-  M.slots[n] = {state = "M", scope = "sys", id = id, name = M.unique_name(e[2], n), touched = false}
+  local base = SYS_SHORT[id] or M.default_name(p, scope)
+  M.slots[n] = {state = "M", scope = scope, id = id, name = M.unique_name(base, n), touched = false}
+  if #M.serialize() > M.TEXT_LIMIT then M.slots[n] = nil; return nil, "text" end
   hook(n)
   M.out_q[n] = true
   M.save()
@@ -341,7 +435,7 @@ end
 local function push_values()
   for n in pairs(M.out_q) do
     local s = M.slots[n]
-    local p = s and s.state == "M" and lookup(s.id)
+    local p = s and target(s)
     if p and M.hooks[n] then
       local v = to_norm(p)
       local l = M.last[n]
@@ -362,7 +456,7 @@ local function apply_from_live()
   if not M.on then return end
   for n, v in pairs(t) do
     local s = M.slots[n]
-    local p = s and s.state == "M" and M.hooks[n] and lookup(s.id)
+    local p = s and M.hooks[n] and target(s)
     if p then
       M.applying = true
       local ok = pcall(from_norm, p, v)
@@ -377,17 +471,40 @@ local function apply_from_live()
   end
 end
 
-local READY_TICK = 125 -- about 5 s (40 ms ticks) after start: the project's params have been applied, norns' values have gone to Live twice
+local READY_TICK = 125 -- about 5 s (40 ms ticks)
+local FALLBACK_TICK = 250 -- about 10 s after the start: reported even if no script ever finishes its start-up
 
---- the plug-in is told that norns has loaded (from then on a value Live sends is taken as the owner's), and the owner sees one line about the project's map
-local function say_loaded()
-  if M.ready_sent then return end
-  M.ready_sent = true
-  _norns.companion_lmap_value(129, 1) -- (slot 129 = the "norns is ready" mark; the plug-in ignores values from Live before it)
-  local m = M.counts()
-  M.loaded_line = "LIVE MAP: " .. m .. " mapped params loaded"
-  M.log(m .. " mapped params loaded (mapping is OFF until it is switched on on the LIVE MAP page)")
-  if m > 0 and norns and norns.companion_hint then pcall(norns.companion_hint, {"LIVE MAP: " .. m .. " mapped", "params loaded.", "MAPPING IS OFF."}, 6) end
+--- how many mapped slots have a param now
+function M.present_count()
+  local c = 0
+  for n = 1, M.SLOTS do local s = M.slots[n]; if s and s.state == "M" and target(s) then c = c + 1 end end
+  return c
+end
+
+--- one line about the map once a script has loaded (the first time: the plug-in is told that norns is ready, from then on a value Live sends is taken as the owner's)
+local function report()
+  if not M.ready_sent then
+    M.ready_sent = true
+    _norns.companion_lmap_value(129, 1) -- (slot 129 = the "norns is ready" mark; the plug-in ignores values from Live before it)
+  end
+  local total = M.counts()
+  local here = M.present_count()
+  local miss = total - here
+  M.loaded_line = "LIVE MAP: " .. here .. " mapped params loaded" .. (miss > 0 and (", " .. miss .. " missing") or "")
+  M.log(M.loaded_line .. " (mapping is OFF until it is switched on on the LIVE MAP page)")
+  if total > 0 and norns and norns.companion_hint then
+    local lines = {"LIVE MAP: " .. here .. " mapped", "params loaded.", "MAPPING IS OFF."}
+    if miss > 0 then lines[2] = "loaded, " .. miss .. " missing" end
+    pcall(norns.companion_hint, lines, 6)
+  end
+end
+
+--- a script has finished its start-up (core/script.lua): its params exist now. The slots of this script wake up (when mapping is on norns' values go to Live, again after 1.5 s and 5 s, when the saved params have been applied); the line is said 5 s later
+function M.script_ready()
+  if not M.loaded then return end
+  M.rehook()
+  M.again = {M.ticks + 38, M.ticks + READY_TICK}
+  M.report_at = M.ticks + READY_TICK
 end
 
 function M.tick()
@@ -405,7 +522,7 @@ function M.tick()
     end
     push_values()
   end
-  if M.ticks == READY_TICK then say_loaded() end
+  if M.report_at and M.ticks >= M.report_at then M.report_at = nil; report() end
   if M.touch_wait then
     local ack, asked, ok, echo, blocked = _norns.companion_lmap_touch_state()
     if ack == M.touch_wait.seq then
@@ -446,7 +563,8 @@ end
 ---------------------------------------------------------------------------------------------------
 
 --- the params were made again (a script was loaded: audio.add_params builds new param objects): hook the new ones; norns' values go to Live again (an unchanged value is not sent)
-function M.rehook()
+function M.rehook(sys_end)
+  if sys_end then M.sys_count = sys_end end -- (kept even before the map is read: the script's params begin after it)
   if not M.loaded then return end
   for n = 1, M.SLOTS do
     M.hooks[n] = nil
@@ -464,7 +582,8 @@ function M.start()
   M.sent_text = text or ""
   M.loaded = true
   M.ticks = 0
-  M.again = {38, 125} -- about 1.5 s and 5 s later (40 ms ticks), only when mapping is on: norns' values go to Live again
+  M.again = {38, 125} -- about 1.5 s and 5 s later (40 ms ticks), only when mapping is on: norns' values go to Live again (said again when a script has loaded: script_ready)
+  M.report_at = FALLBACK_TICK
   M.ready_sent = false
   return true
 end
@@ -477,6 +596,39 @@ function M.install()
   _norns.metro = function(idx, stage)
     if idx == 96 then M.tick() else return orig(idx, stage) end
   end
+end
+
+---------------------------------------------------------------------------------------------------
+-- the script's param tree (the same walk as PARAMS > EDIT: groups, and groups inside groups)
+---------------------------------------------------------------------------------------------------
+
+--- the entries under a group (parent = its index in the paramset; nil = the script's own params, after norns' own ones): {idx, id, name, t, p, kind = "grp"|"sp"|"np", why}
+-- "sp" can be mapped; "np" cannot (why = a short word); separators and hidden params are left out; a group is listed only when something is in it
+function M.children(parent)
+  local r = {}
+  if not (params and params.count) then return r end
+  local first, last
+  if parent == nil then first, last = (M.sys_count or 0) + 1, params.count
+  else first, last = parent + 1, math.min(params.count, parent + (params:get(parent) or 0)) end
+  local i = first
+  while i <= last do
+    local t = params:t(i)
+    local nsub = (t == tGROUP) and (params:get(i) or 0) or 0
+    if t ~= tSEPARATOR and params:visible(i) then
+      local p = params.params[i]
+      local e = {idx = i, id = params:get_id(i), name = params:get_name(i), t = t, p = p}
+      if t == tGROUP then
+        if nsub > 0 then e.kind = "grp"; r[#r + 1] = e end
+      else
+        local why = M.why_not(p)
+        e.kind = why and "np" or "sp"
+        e.why = why
+        r[#r + 1] = e
+      end
+    end
+    i = i + nsub + 1
+  end
+  return r
 end
 
 --- is LIVE MAP available here (the SINGLE plug-in's norns)? Always false elsewhere.

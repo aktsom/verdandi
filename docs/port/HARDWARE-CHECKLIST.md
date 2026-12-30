@@ -1174,3 +1174,11 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - MAPPING is OFF after every reopen; the line "LIVE MAP: n mapped params loaded" shows.
 - Text on the LIVE MAP page is readable and not cut off.
 - Refuse while Live records: only checked in the test host, not in Live.
+
+## LIVE MAP, script params (third build; Live 12.4, Push 2) - for the owner
+- Load a script (mlre), map 3-4 of its params and one system param: names short and readable in Live and on Push 2; SEND TOUCHES lists sliders.
+- Change a value on both sides: norns -> Live and Push 2 follow; Live -> norns follows; no value jumps by itself.
+- Save and reopen: banner "LIVE MAP: n mapped params loaded", MAPPING OFF; switching it ON pulls Live to norns' values.
+- Load another script: the slots are "missing" (page opens with "script not loaded: n slots missing"), their Live sliders stay, nothing is sent; load mlre again: they wake up.
+- Gain, Test value, Test tones are not listed in Live's device or on Push (assumption: hidden parameters are not listed).
+- A toggle: mlre has none (its binary params are triggers and a momentary); a toggle is only checked by test.

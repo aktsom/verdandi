@@ -48,3 +48,21 @@ Findings of the owner's test in Live 12.4 / Push 2: no value moved in either dir
 **MAPPING starts OFF** every time: Lua never reads `on=` from the project (the hint flag is kept). While it is off, values from Live are taken out of the ring and thrown away, and norns pushes nothing. One line "LIVE MAP: n mapped params loaded" goes to the log and to the norns screen as a short banner (6 s) once loaded.
 
 **Text.** LIVE MAP page only: font size 8 (the size of every other page), guide of at most two lines of 21 characters, hint and confirm rewritten as short lines. No shared page changed, so macOS and the standalone are untouched: the page exists only when `_norns.companion_lmap_cap()` is true. *Checked by test* (width limits in livemap_test.lua).
+
+## Step 2: script params (build after d37e7cc)
+
+Request: map the loaded script's params like system params; types number / control / taper / binary toggle; short names; saved by script and param id; missing slots; right load order; hidden test parameters; readable text.
+
+**Where things are.**
+- `lua/core/livemap.lua`: `scope_of(id)` (`sys` for the fixed list, else `norns.state.shortname`), `children(parent)` (the tree walk of PARAMS > EDIT, one function for the top and for groups; a group is skipped as a block of `n` entries, so groups in groups and separators inside groups work), `why_not(p)` (the word for "Not offered: ..."), `shorten/default_name` (names), `target(slot)` (the param a slot points at *now*, nil when the script or id is missing), `missing_counts()`, `script_ready()`, `report()`.
+- `lua/core/menu/livemap.lua`: the list is the actions, `SYSTEM >` and the script's tree; K3 opens a group, K2 goes back; `MISSING` row appears when slots are missing; the guide has two lines (line 1 = the name of the row in full, line 2 = what K3 does; a name over 21 characters takes both lines).
+- `lua/core/script.lua` (gated): `rehook(params.count)` records where norns' own params end; `script_ready()` after `init()`.
+- `plugin/src/controller.cpp`: Gain, Test value, Test tones get `kIsHidden` (no `kCanAutomate`) when `kLiveMap`.
+
+**Load order.** Script params exist only after the script's `init()`. `script_ready()` hooks the slots of that script (when mapping is on), schedules the two re-pushes (1.5 s, 5 s) and the report (5 s). The report says the "norns is ready" mark once (the plug-in holds back the host's values until then) and prints/banners "LIVE MAP: n mapped params loaded[, m missing]". With no script the report comes 10 s after norns' start. Nothing is sent from Lua for a missing slot; apply-from-Live ignores it.
+
+**No value by itself.** Lua only calls `set/set_raw` for a value from Live while mapping is ON and the slot is hooked; touches and loads move values only on the plug-in side (checked by test: `livemap_test.lua` "a touch does not change a value in norns", "load and the again pushes ..."; `test_host.cpp` LM-E: a whole touch pass writes nothing into norns).
+
+**Names.** Own `short` text, else: script prefix at the start, then common words (level, feedback, frequency, resonance, output, input; never the only word), then a vowel at the end of each word (last word first), then cut to 12; every step stops as soon as the name fits; a name that fits is kept. Uniqueness: "level", "level 2" ...
+
+**Format.** Unchanged (`LM1`, scope field). A map from d37e7cc loads (test "a map of the first build loads as before").
