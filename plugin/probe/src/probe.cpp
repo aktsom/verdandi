@@ -225,7 +225,7 @@ public:
     static FUnknown *createInstance(void *) { return (IEditController *)new ProbeController; }
 
     // the test hook and the buttons use the same numbers
-    enum Cmd { kNameA = 1, kNameB = 2, kNameC = 3, kReset = 4, kDup = 5, kTouch = 6, kToggleLoad = 7, kTick = 8 };
+    enum Cmd { kNameA = 1, kNameB = 2, kNameC = 3, kReset = 4, kDup = 5, kTouch = 6, kToggleLoad = 7, kTick = 8, kTouchNext = 9, kTouchPrev = 10, kName16 = 11, kRenameTouched = 12 };
 
     tresult PLUGIN_API initialize(FUnknown *context) SMTG_OVERRIDE {
         tresult r = ProbeControllerBase::initialize(context);
@@ -308,7 +308,11 @@ public:
         case kNameC: nameNext(kMethodC); break;
         case kReset: resetAll(); break;
         case kDup: dup(); break;
-        case kTouch: touch(); break;
+        case kTouch: touch(kTouchSlot, 40); break;
+        case kTouchNext: touch(lastTouched_ < 0 ? 0 : (lastTouched_ + 1) % kSlots, 20); break;
+        case kTouchPrev: touch(lastTouched_ < 0 ? kSlots - 1 : (lastTouched_ + kSlots - 1) % kSlots, 20); break;
+        case kName16: name16(); break;
+        case kRenameTouched: renameTouched(); break;
         case kToggleLoad:
             model_.reannounceAtLoad = model_.reannounceAtLoad ? 0 : 1;
             last_ = std::string("announce at load is now ") + (model_.reannounceAtLoad ? "ON" : "OFF");
@@ -330,8 +334,14 @@ public:
         int nx = model_.nextUnnamed();
         std::snprintf(b, sizeof b, "Slots named: %d of %d.   Next slot to name: %s.   Announce at load: %s.\r\n", model_.named(), kSlots, nx < 0 ? "none" : model_.shown(nx).c_str(), model_.reannounceAtLoad ? "ON" : "OFF");
         r += b;
-        std::snprintf(b, sizeof b, "Slot %03d value: %.3f.   Announces sent: %d.   Host has read the parameter list %d times in all.\r\n", kTouchSlot + 1, getParamNormalized((ParamID)(kFirstParamId + kTouchSlot)), announces_, (int)infoCalls_.load());
+        std::snprintf(b, sizeof b, "Announces sent: %d.   Host has read the parameter list %d times in all.   Slots touched so far: %d.\r\n", announces_, (int)infoCalls_.load(), touchedCount());
         r += b;
+        if (lastTouched_ >= 0) {
+            std::snprintf(b, sizeof b, "Last touched: slot %03d, now called '%s', value %.3f.%s\r\n", lastTouched_ + 1, model_.shown(lastTouched_).c_str(), getParamNormalized(idOf(lastTouched_)), touchActive_ ? "  (moving ...)" : "");
+            r += b;
+        } else {
+            r += "Last touched: none yet.\r\n";
+        }
         r += "Last: " + (last_.empty() ? std::string("nothing yet") : last_) + "\r\n";
         r += "Log file: %USERPROFILE%\\Verdandi\\logs\\probe-params.log";
         return r;
@@ -348,6 +358,8 @@ private:
     std::vector<Due> due_;
     struct Watch { int id; int infoAt; int64_t since; bool logged; } watch_{0, 0, 0, true};
     bool touchActive_ = false;
+    int touchSlot_ = kTouchSlot, touchSteps_ = 40, lastTouched_ = -1;
+    std::vector<bool> touched_ = std::vector<bool>(kSlots, false);
     int touchStep_ = 0;
     int64_t lastTouchMs_ = 0;
 
@@ -425,29 +437,68 @@ private:
         applyTitle(kDupB);
         finishRename((Method)model_.lastMethod, "slots 010 and 011 both renamed to 'level'");
     }
-    void touch() {
-        if (touchActive_) return;
+    int touchedCount() const { int n = 0; for (bool t : touched_) n += t ? 1 : 0; return n; }
+    void touch(int slot, int steps) {
+        if (touchActive_) { last_ = "touch: the last touch is still moving (wait 1-2 s)"; plog("%s", last_.c_str()); return; }
         if (!componentHandler) { last_ = "touch: there is no component handler"; return; }
-        tresult r = componentHandler->beginEdit(idOf(kTouchSlot));
+        tresult r = componentHandler->beginEdit(idOf(slot));
         touchActive_ = true;
+        touchSlot_ = slot;
+        touchSteps_ = steps;
+        lastTouched_ = slot;
+        touched_[(size_t)slot] = true;
         touchStep_ = 0;
         lastTouchMs_ = 0;
-        last_ = "touch: beginEdit on slot 077 (host answered " + std::to_string((int)r) + "), the value goes up and down for 2 s, then endEdit";
+        last_ = "touch: beginEdit on slot " + model_.shown(slot) + " (slot " + std::to_string(slot + 1) + ", host answered " + std::to_string((int)r) + "), the value goes up and down, then endEdit";
         plog("%s", last_.c_str());
     }
     void touchStep() {
-        const int steps = 40;
+        const int steps = touchSteps_, half = touchSteps_ / 2;
         if (touchStep_ < steps) {
-            double v = touchStep_ < 20 ? touchStep_ / 19.0 : (steps - 1 - touchStep_) / 19.0;
-            setParamNormalized(idOf(kTouchSlot), v);
-            componentHandler->performEdit(idOf(kTouchSlot), v);
+            double v = touchStep_ < half ? touchStep_ / (double)(half - 1) : (steps - 1 - touchStep_) / (double)(half - 1);
+            setParamNormalized(idOf(touchSlot_), v);
+            componentHandler->performEdit(idOf(touchSlot_), v);
             touchStep_++;
         } else {
-            tresult r = componentHandler->endEdit(idOf(kTouchSlot));
+            tresult r = componentHandler->endEdit(idOf(touchSlot_));
             touchActive_ = false;
-            last_ = "touch: endEdit on slot 077 (host answered " + std::to_string((int)r) + "): 40 performEdit calls were made";
+            last_ = "touch: endEdit on slot " + std::to_string(touchSlot_ + 1) + " '" + model_.shown(touchSlot_) + "' (host answered " + std::to_string((int)r) + "): " + std::to_string(steps) + " performEdit calls were made";
             plog("%s", last_.c_str());
         }
+    }
+    void name16() {
+        int first = -1, n = 0;
+        for (int k = 0; k < 16; k++) {
+            int s = model_.nextUnnamed();
+            if (s < 0) break;
+            if (first < 0) first = s;
+            model_.name[s] = nameFor(s);
+            applyTitle(s);
+            plog("name16: slot %03d -> '%s'", s + 1, model_.name[s].c_str());
+            n++;
+        }
+        if (n == 0) { last_ = "all 128 slots are named: use 'Rename all slots back'"; plog("%s", last_.c_str()); return; }
+        char what[120];
+        std::snprintf(what, sizeof what, "%d slots named in one go (slot %03d to %03d)", n, first + 1, first + n);
+        finishRename(kMethodA, what); // one announce at the end
+    }
+    void renameTouched() {
+        int n = 0;
+        for (int s = 0; s < kSlots; s++) {
+            if (!touched_[(size_t)s]) continue;
+            std::string cur = model_.shown(s), base = cur;
+            int ver = 1;
+            size_t at = cur.rfind(" v");
+            if (at != std::string::npos && at + 2 < cur.size() && cur.find_first_not_of("0123456789", at + 2) == std::string::npos) { ver = std::atoi(cur.c_str() + at + 2); base = cur.substr(0, at); }
+            model_.name[s] = base + " v" + std::to_string(ver + 1);
+            applyTitle(s);
+            plog("renameTouched: slot %03d '%s' -> '%s'", s + 1, cur.c_str(), model_.name[s].c_str());
+            n++;
+        }
+        if (n == 0) { last_ = "no slot has been touched yet: use 'Touch next slot' first"; plog("%s", last_.c_str()); return; }
+        char what[120];
+        std::snprintf(what, sizeof what, "%d touched slots renamed (' v2', ' v3' ...)", n);
+        finishRename(kMethodA, what);
     }
     void tick() {
         int64_t now = nowMs();
@@ -535,7 +586,7 @@ public:
     }
 
 private:
-    static constexpr int kW = 640, kH = 470;
+    static constexpr int kW = 640, kH = 640;
     ProbeController *controller_;
     HWND wnd_ = nullptr, status_ = nullptr, loadBtn_ = nullptr;
 
@@ -555,6 +606,10 @@ private:
             {5, "Make slots 010 and 011 both called 'level' (the same name twice)"},
             {6, "Touch slot 077: beginEdit / performEdit / endEdit, up and down in 2 s"},
             {7, "At load: announce the titles again - click to switch ON / OFF"},
+            {8, "Touch next slot  (1, 2, 3 ... 128, then 1 again)"},
+            {9, "Touch previous slot"},
+            {10, "Name next 16 slots in one go (method A, one announce at the end)"},
+            {11, "Rename already-touched slots (appends ' v2', ' v3' ...) and announce (A)"},
         };
         int y = 10;
         for (auto &b : btn) {
@@ -582,8 +637,8 @@ private:
             if (m == WM_CREATE) { v->wnd_ = h; v->build(); return 0; }
             if (m == WM_COMMAND && HIWORD(w) == BN_CLICKED) {
                 int id = LOWORD(w);
-                static const int map[] = {0, ProbeController::kNameA, ProbeController::kNameB, ProbeController::kNameC, ProbeController::kReset, ProbeController::kDup, ProbeController::kTouch, ProbeController::kToggleLoad};
-                if (id >= 1 && id <= 7) { v->controller_->command(map[id]); v->refresh(); }
+                static const int map[] = {0, ProbeController::kNameA, ProbeController::kNameB, ProbeController::kNameC, ProbeController::kReset, ProbeController::kDup, ProbeController::kTouch, ProbeController::kToggleLoad, ProbeController::kTouchNext, ProbeController::kTouchPrev, ProbeController::kName16, ProbeController::kRenameTouched};
+                if (id >= 1 && id <= 11) { v->controller_->command(map[id]); v->refresh(); }
                 SetFocus(h);
                 return 0;
             }

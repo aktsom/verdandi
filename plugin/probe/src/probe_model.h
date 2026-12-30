@@ -20,11 +20,16 @@ enum Method : int32_t { kMethodA = 0, kMethodB = 1, kMethodC = 2 };
 inline const char *fixedName(int i) {
     static const char *n[] = {"reverb level", "LEVELS output", "tape speed", "delay feedback", "filter cutoff", "LEVELS monitor", "softcut rate", "SOFTCUT voice outputs",
                               "reverb size", "LEVELS input", "delay time", "filter resonance", "tape level", "engine level", "softcut level", "MOD depth",
-                              "MOD rate", "amp attack", "amp release", "pitch glide", "grid brightness", "clock tempo", "mlre rec level", "mlre pre level"};
+                              "MOD rate", "amp attack", "amp release", "pitch glide", "grid brightness", "clock tempo", "mlre rec level", "mlre pre level",
+                              // round 2: also long names (about 30 characters) and names with a slash or a colon
+                              "softcut: rec level 1", "softcut: pre level 1", "softcut: rate 1 / octave", "LEVELS: monitor and input mix", "clock: midi out / transport",
+                              "engine: PolyPerc cutoff", "reverb: input delay (ms)", "compressor: threshold level", "tape / wow and flutter depth", "delay: feedback 1/2",
+                              "pitch", "pan", "send", "mix", "drive", "tone", "rate", "gain", "width", "speed", "decay", "bright", "reverb return level / dry", "mod: LFO 2 rate"};
     return n[i % (int)(sizeof n / sizeof n[0])];
 }
+constexpr int kFixedNames = 48;
 inline std::string nameFor(int slot) { // slot 0-based
-    if (slot < 24) return fixedName(slot);
+    if (slot < kFixedNames) return fixedName(slot);
     char b[48];
     std::snprintf(b, sizeof b, "norns param %03d", slot + 1);
     return b;

@@ -14,6 +14,9 @@ tape speed, delay feedback, filter cutoff, ...), one per press, in this order.
   A  titles flag          tells the host "the titles changed" once.
   B  titles flag + again  the same, and again after 0.3 s and 1 s.
   C  reload flag          tells the host "reload the plug-in" (riskier: Live may re-create the device; use it last).
+Round 2 buttons: "Touch next slot" / "Touch previous slot" (slot 1, 2, 3 ... 128, wrapping; the status text shows the slot, its name and value),
+"Name next 16 slots in one go" (method A, one announce at the end; includes long names and names with a slash or colon),
+"Rename already-touched slots" (appends " v2", " v3" ... to every slot touched in this session and announces once). "Touch slot 077" is still there.
 The log is %USERPROFILE%\Verdandi\logs\probe-params.log (the one before is kept as .previous). It says what was sent, what the host answered, and whether
 the host read the parameter list again after an announce.
 

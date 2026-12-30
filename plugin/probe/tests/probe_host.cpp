@@ -9,6 +9,7 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "pluginterfaces/base/ustring.h"
@@ -174,10 +175,14 @@ int main(int argc, char **argv) {
     bool back = true; for (int i = 0; i < 128; i++) { char b[32]; std::snprintf(b, sizeof b, "Slot %03d", i + 1); back = back && titleOf(A, i) == b; }
     CHECK(back, "reset: all 128 names are back");
     CHECK(A.handler.restarts(kReloadComponent) >= 3, "reset announced with the method last used (C)");
-    // the whole list again: 24 realistic names and then the generated ones
-    for (int i = 0; i < 30; i++) cmd(host, A, 1);
-    CHECK(titleOf(A, 7) == "SOFTCUT voice outputs" && titleOf(A, 29) == "norns param 030", "naming goes on through the fixed list and then generated names");
+    // the whole list again: realistic names, long names, slash and colon names, then the generated ones
+    for (int i = 0; i < 60; i++) cmd(host, A, 1);
+    CHECK(titleOf(A, 7) == "SOFTCUT voice outputs" && titleOf(A, 24) == "softcut: rec level 1" && titleOf(A, 59) == "norns param 060", "naming goes on through the fixed list and then generated names");
+    CHECK(titleOf(A, 27) == "LEVELS: monitor and input mix" && titleOf(A, 27).size() >= 28, "a long name (about 30 characters) is whole");
+    CHECK(titleOf(A, 26).find('/') != std::string::npos && titleOf(A, 24).find(':') != std::string::npos, "names with a slash and a colon are whole");
     CHECK(titleOf(A, 127) == "Slot 128", "slot 128 is still unnamed");
+    cmd(host, A, 4); // back to Slot nnn for the next steps
+    CHECK(titleOf(A, 59) == "Slot 060", "reset again");
 
     // ---- 6: touch: begin, 40 performEdit, end, same thread, values in 0..1
     size_t c0 = A.handler.calls.size();
@@ -192,6 +197,70 @@ int main(int argc, char **argv) {
     CHECK(nb == 1 && np == 40 && ne == 1, "touch: one beginEdit, 40 performEdit, one endEdit");
     CHECK(inRange && sameId && tidOk, "touch: slot 077 (id 77), values in 0..1, main thread");
     CHECK(A.handler.calls[c0].kind == 2 && A.handler.calls.back().kind == 4, "touch: begin first, end last");
+
+    // ---- 6b: touch next / previous: 1, 2, 3 ... (wrapping), not while one is still moving
+    {
+        auto touchOnce = [&](int c) {
+            size_t k0 = A.handler.calls.size();
+            cmd(host, A, c);
+            for (int i = 0; i < 40; i++) cmd(host, A, 8, 50);
+            uint32_t id = 0; int bb = 0, pp = 0, ee = 0;
+            for (size_t i = k0; i < A.handler.calls.size(); i++) { auto &q = A.handler.calls[i]; if (q.kind == 2) { bb++; id = q.a; } if (q.kind == 3) pp++; if (q.kind == 4) ee++; }
+            return std::make_tuple(id, bb, pp, ee);
+        };
+        auto t1 = touchOnce(9), t2 = touchOnce(9), t3 = touchOnce(9);
+        // lastTouched_ was slot 077 (id 77) from step 6, so 'next' goes to 78, 79, 80
+        CHECK(std::get<0>(t1) == 78 && std::get<0>(t2) == 79 && std::get<0>(t3) == 80, "next: 78, 79, 80 after slot 077");
+        CHECK(std::get<1>(t1) == 1 && std::get<2>(t1) == 20 && std::get<3>(t1) == 1, "next: one begin, 20 perform, one end");
+        auto p1 = touchOnce(10), p2 = touchOnce(10);
+        CHECK(std::get<0>(p1) == 79 && std::get<0>(p2) == 78, "previous: 79, 78");
+        // pressed again while moving: ignored
+        size_t k1 = A.handler.calls.size();
+        cmd(host, A, 9); cmd(host, A, 9);
+        for (int i = 0; i < 40; i++) cmd(host, A, 8, 50);
+        int bb = 0; for (size_t i = k1; i < A.handler.calls.size(); i++) bb += A.handler.calls[i].kind == 2;
+        CHECK(bb == 1, "a second press while the first touch moves is ignored");
+        // wrap: the first touched slot was 077, so walk to 128 and round to 1 is long; the cursor is tested through previous from slot 1 in a new instance
+        Inst W; create(mod, host, *audio, W);
+        size_t w0 = 0;
+        cmd(host, W, 10);
+        for (int i = 0; i < 40; i++) cmd(host, W, 8, 50);
+        CHECK(W.handler.calls.size() > w0 && W.handler.calls[0].kind == 2 && W.handler.calls[0].a == 128, "previous as the first touch goes to slot 128");
+        cmd(host, W, 9);
+        for (int i = 0; i < 40; i++) cmd(host, W, 8, 50);
+        uint32_t nextId = 0; for (auto &q : W.handler.calls) if (q.kind == 2) nextId = q.a;
+        CHECK(nextId == 1, "next after slot 128 wraps to slot 1");
+    }
+
+    // ---- 6c: name 16 slots in one go: one announce at the end; then rename the touched slots
+    {
+        Inst N; create(mod, host, *audio, N);
+        cmd(host, N, 11);
+        CHECK(titleOf(N, 0) == "reverb level" && titleOf(N, 15) == "MOD depth" && titleOf(N, 16) == "Slot 017", "16 slots named in one go (001-016), 017 not");
+        CHECK(N.handler.count(1) == 1 && N.handler.restarts(kParamTitlesChanged) == 1, "...with exactly one announce, the titles flag");
+        cmd(host, N, 11);
+        CHECK(titleOf(N, 16) == "MOD rate" && titleOf(N, 31) == "compressor: threshold level" && N.handler.count(1) == 2, "the next 16 follow (017-032), one more announce");
+        for (int i = 0; i < 6; i++) cmd(host, N, 11); // up to 128: the last press names the rest
+        CHECK(N.ctrl->getParameterCount() == 128 && titleOf(N, 127) == "norns param 128", "all 128 can be named");
+        cmd(host, N, 4);
+        size_t before = N.handler.calls.size();
+        cmd(host, N, 12);
+        CHECK(N.handler.calls.size() == before && titleOf(N, 0) == "Slot 001", "rename-touched with nothing touched: nothing happens");
+        cmd(host, N, 9); for (int i = 0; i < 40; i++) cmd(host, N, 8, 50); // slot 1
+        cmd(host, N, 9); for (int i = 0; i < 40; i++) cmd(host, N, 8, 50); // slot 2
+        cmd(host, N, 11);                                                   // 16 names, slots 001..016
+        size_t b2 = N.handler.calls.size();
+        cmd(host, N, 12);
+        CHECK(titleOf(N, 0) == "reverb level v2" && titleOf(N, 1) == "LEVELS output v2" && titleOf(N, 2) == "tape speed", "touched slots 001, 002 got ' v2', 003 did not");
+        CHECK(N.handler.calls.size() == b2 + 1 && N.handler.calls.back().a == (uint32_t)kParamTitlesChanged, "...announced once with the titles flag");
+        cmd(host, N, 12);
+        CHECK(titleOf(N, 0) == "reverb level v3", "a second press makes ' v3'");
+        CHECK(titleOf(N, 0).size() < 128, "title length ok");
+        MemoryStream stN; N.comp->getState(&stN);
+        Inst N2; create(mod, host, *audio, N2);
+        int64 pq; stN.seek(0, IBStream::kIBSeekSet, &pq); N2.comp->setState(&stN); stN.seek(0, IBStream::kIBSeekSet, &pq); N2.ctrl->setComponentState(&stN);
+        CHECK(titleOf(N2, 0) == "reverb level v3" && titleOf(N2, 20) == "Slot 021", "renamed names are in the saved state");
+    }
 
     // ---- 7: the log says whether the host read the list again after an announce
     cmd(host, A, 1);
@@ -243,7 +312,7 @@ int main(int argc, char **argv) {
     CHECK(B.ctrl->setComponentState(&st) == kResultOk, "controller setComponentState");
     bool same = true; for (int i = 0; i < 128; i++) same = same && titleOf(A, i) == titleOf(B, i);
     CHECK(same, "all 128 names came back in the new instance");
-    CHECK(titleOf(B, 7) == "SOFTCUT voice outputs", "a name survived");
+    CHECK(titleOf(B, 0) == "reverb level" && titleOf(B, 1) == "LEVELS output", "names survived");
     CHECK(std::fabs(B.ctrl->getParamNormalized(78) - 0.25) < 1e-9, "slot 078 value 0.25 survived");
     CHECK(B.handler.calls.size() == b0, "no announce inside setComponentState (a host may ignore it there)");
     cmd(host, B, 8, 200);
