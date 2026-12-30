@@ -6,6 +6,10 @@ name: plugin-p1
 on:
   push:
     branches: [plugin]
+    paths-ignore:
+      - 'plugin/probe/**'
+      - 'plugin/ci/*probe*'
+      - '.github/workflows/plugin-probe.yml'
   workflow_dispatch:
 
 permissions:

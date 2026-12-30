@@ -1149,3 +1149,10 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## Log files (owner, once)
 - [ ] Install the build, open a set, play a few seconds, close Live, open it again: in `%USERPROFILE%\Verdandi\logs` there are `companion-test.log` (new) and `companion-test.log.previous` (the first session). The new log has few "heartbeat" lines (at play/stop, tempo change, and one every five minutes).
+
+## Probe plug-in "Verdandi Probe Params" (owner, Live 12 and Push 2; docs: plugin/docs/phase-probe-params.md)
+- [ ] Install the probe zip; add "Verdandi Probe Params" to a track. Press "Name next slot" (A) a few times: do the new names show in Live's Configure list, the automation chooser, a rack macro mapping list right away, or only after the device is reloaded? Do existing macro/automation bindings stay on the same slot after a rename? Same for B, then (last) C.
+- [ ] Push 2 in regular device mode: are the names on the encoders right away or after reloading? Can the 128 slots all be reached? Two slots with the same name (010 and 011): can they be told apart?
+- [ ] "Touch slot 077": does it appear in Configure and does automation record from it?
+- [ ] Save the set, close, reopen: names and assignments survive? (also with "At load: announce" OFF)
+- [ ] "Verdandi Probe Params Units": groups or a flat list in Live and on Push 2?
