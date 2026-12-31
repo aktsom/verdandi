@@ -164,6 +164,8 @@ int main(int argc, char **argv) {
             pos = x + 1;
         }
     }
+    long panicTouchMs = -1; bool panicTouchDone = false;   // version 16: STUB_PANIC_TOUCH=<ms>: norns "fires the panic itself" (comp_panic_seq + 1) that many ms after the first block
+    if (const char *e = std::getenv("STUB_PANIC_TOUCH")) panicTouchMs = std::atol(e);
     const char *lmInReport = std::getenv("STUB_LMAP_IN_REPORT"), *lmAckReport = std::getenv("STUB_LMAP_ACK_REPORT");
     uint64_t lmAckSeen = 0;
 
@@ -265,6 +267,7 @@ int main(int argc, char **argv) {
                 const double sinceRun = std::chrono::duration<double, std::milli>(now - tRun).count();
                 if (!lmMapDone && !lmMapText.empty() && sinceRun >= 300) { lmMapDone = true; cipc_text_put(&s->have_lmap_seq, s->have_lmap, CIPC_LMAP, lmMapText.c_str()); }
                 for (auto &o : lmOut) if (!o.done && sinceRun >= (double)o.ms) { o.done = true; cipc_lm_push_out(&c, o.slot, o.v); }
+                if (!panicTouchDone && panicTouchMs >= 0 && sinceRun >= (double)panicTouchMs) { panicTouchDone = true; cipc_add(&s->comp_panic_seq, 1); }
                 for (auto &t : lmTouch) if (!t.done && sinceRun >= (double)t.ms) { t.done = true; cipc_store(&s->lm_touch_mask[0], t.lo); cipc_store(&s->lm_touch_mask[1], t.hi); cipc_add(&s->lm_touch_seq, 1); }
             }
         }

@@ -195,6 +195,41 @@ int main(int argc, char **argv) {
     vmidi_monitor_set_allow("");
     vmidi_monitor_scan();
     CHECK(vmidi_monitor_find("winmm:verdandi 2", &f) && f.in_idx[0] < 0 && f.port_out_only[0], "the mapping removed: back to an output row");
+    {   // fix round 3 (the Push): a row that is ON as an output-only row, and a mapping that names its port afterwards: the device is put in again, now with its input (it stayed output-only before). And back.
+        size_t added0 = ADDED.size();
+        int closes0 = CLOSES;
+        vmidi_monitor_set_allow("Verdandi 2");
+        vmidi_monitor_scan();
+        CHECK(ADDED.size() > added0 && CLOSES > closes0, "named by a mapping while it is open as an output row: taken out and put in again (added %zu times more, closed %d times)", ADDED.size() - added0, CLOSES - closes0);
+        CHECK(vmidi_monitor_find("winmm:verdandi 2", &f) && f.in_idx[0] >= 0 && f.out_idx[0] >= 0 && !f.port_out_only[0] && !f.port_off[0], "and it is a full port now, on");
+        bool said = false;
+        for (auto &l : LOGS) said = said || (l.find("what is opened for its ports changed") != std::string::npos && l.find("x -> 1") != std::string::npos);
+        CHECK(said, "the log says why the device was put in again");
+        added0 = ADDED.size();
+        vmidi_monitor_scan();
+        CHECK(ADDED.size() == added0, "a scan again changes nothing");
+        vmidi_monitor_set_allow("");
+        vmidi_monitor_scan();
+        CHECK(ADDED.size() > added0 && vmidi_monitor_find("winmm:verdandi 2", &f) && f.in_idx[0] < 0 && f.port_out_only[0], "the mapping removed: put in again as an output row, input closed");
+    }
+
+    {   // a Push's port as an output row: switched on, the log carries the warning (Live needs these outputs for the Push in user mode; the first program to open one holds the other out)
+        LOGS.clear();
+        CHECK(vmidi_monitor_label_set_off("Ableton Push 2 2", 0) == 1, "the Push's second port is a row and is switched on by its label");
+        vmidi_monitor_scan();
+        bool warn = false;
+        for (auto &l : LOGS) warn = warn || (l.find("MIDI row 'Ableton Push 2 2': ON") != std::string::npos && l.find("WARNING: this is a port of an Ableton Push") != std::string::npos);
+        CHECK(warn, "the log warns about a Push port that is switched on as an output row");
+        bool other = false;
+        LOGS.clear();
+        CHECK(vmidi_monitor_label_set_off("Verdandi", 0) == 1, "an ordinary port is switched on");
+        vmidi_monitor_scan();
+        for (auto &l : LOGS) other = other || l.find("WARNING") != std::string::npos;
+        CHECK(!other, "no warning for an ordinary port");
+        vmidi_monitor_label_set_off("Ableton Push 2 2", 1);
+        vmidi_monitor_label_set_off("Verdandi", 1);
+        vmidi_monitor_scan();
+    }
 
     // ---- the outputs file on its own
     {

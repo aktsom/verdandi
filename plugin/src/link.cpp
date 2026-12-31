@@ -276,6 +276,7 @@ bool CompanionLink::spawn(std::string &err) {
         cipc_store(&s->have_lmap_seq, 0);
         lmapSeq_ = 0;
         lmTouchSeen_ = cipc_load(&s->lm_touch_seq);
+        panicTouchSeen_ = cipc_load(&s->comp_panic_seq);   // (what was fired before this start is not touched again)
         info_->lmTouchSeq.store(0);
         info_->lmReady.store(false);   // (norns starts again: the values of the host are held back until it says it has loaded)
         info_->lmInDirty[0].store(0); info_->lmInDirty[1].store(0);
@@ -526,6 +527,14 @@ void CompanionLink::publishLiveMap() {
         info_->lmTouchSeq.store(tq);
         lmTouchSeen_ = tq;
         log("LIVE MAP: norns asks for touches (request " + std::to_string((unsigned long long)tq) + ")");
+    }
+    if (kLiveMap) {   // version 16: norns fired the panic itself: the host parameter is touched (the controller does it)
+        const uint64_t pq = cipc_load(&s->comp_panic_seq);
+        if (pq != panicTouchSeen_) {
+            panicTouchSeen_ = pq;
+            info_->panicTouchSeq.fetch_add(1);
+            log("MIDI panic: norns fired it (count " + std::to_string((unsigned long long)pq) + "): the host parameter 'MIDI panic' is touched so that Live lists it in Configure");
+        }
     }
     cipc_store(&s->plug_lm_asked, info_->lmAsked.load());
     cipc_store(&s->plug_lm_ok, info_->lmOk.load());

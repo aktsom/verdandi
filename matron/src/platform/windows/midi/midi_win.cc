@@ -185,7 +185,7 @@ extern "C" void vmidi_win_log(const char *line) {
     fclose(f);
 }
 // ---- MIDI PANIC (the plug-in only). Silences everything that has left Verdandi: on EVERY MIDI output that is enabled now (each port that is open for output, and the "Verdandi host" output unless it is switched off), on all 16 channels:
-// CC 120 (all sound off), CC 123 (all notes off), and a note off for each of the 128 notes. Two ways in: the PANIC row of SYSTEM > DEVICES > MIDI (_norns.midi_panic) and the plug-in's host parameter "MIDI panic" (the shared memory counter
+// CC 120 (all sound off), CC 123 (all notes off), and a note off for each of the 128 notes. Two ways in: the system param MIDI PANIC of the PARAMS menu (_norns.midi_panic) and the plug-in's host parameter "MIDI panic" (the shared memory counter
 // plug_panic_seq). A thread does the work, one channel at a time with a short pause (the host's event list and a driver's buffer are not flooded with 2000 messages at once). A press while one runs is not stacked.
 // A script's own idea of held notes is not touched. Nothing else about any output changes.
 static volatile int PANIC_REQ;
@@ -213,18 +213,31 @@ static void panic_do(const char *why) {
     vmidi_win_log(head);
     uint8_t buf[130 * 3];
     unsigned sent_ports = 0, host_fail = 0;
+#ifdef _WIN32
+    const unsigned long ref0 = vmidi_winmm_refused(), ret0 = vmidi_winmm_retried();
+#endif
     for (unsigned ch = 0; ch < 16; ch++) {
         size_t n = 0;
         buf[n++] = (uint8_t)(0xb0 | ch); buf[n++] = 120; buf[n++] = 0;
         buf[n++] = (uint8_t)(0xb0 | ch); buf[n++] = 123; buf[n++] = 0;
         for (unsigned k = 0; k < 128; k++) { buf[n++] = (uint8_t)(0x80 | ch); buf[n++] = (uint8_t)k; buf[n++] = 0; }
-        for (auto &t : tg) if (vmidi_port_send(t.port, buf, n) >= 0 && ch == 0) sent_ports++;
-        if (host && vcomp_host_midi_out(buf, n) < 0) host_fail++;
-        struct timespec w = {0, 8 * 1000000L};
+        // 26 messages at a time with 1 ms between (a virtual port's buffer takes a burst of 130 badly, and a script's note off that arrives meanwhile must not be the one that is lost)
+        for (size_t at = 0; at < n; at += 78) {
+            const size_t len = (n - at) < 78 ? (n - at) : 78;
+            for (auto &t : tg) if (vmidi_port_send(t.port, buf + at, len) >= 0 && ch == 0 && at == 0) sent_ports++;
+            if (host && vcomp_host_midi_out(buf + at, len) < 0) host_fail++;
+            struct timespec c = {0, 1 * 1000000L};
+            nanosleep(&c, NULL);
+        }
+        struct timespec w = {0, 3 * 1000000L};
         nanosleep(&w, NULL);
     }
     for (auto &t : tg) vmidi_port_unref(t.port);
-    snprintf(head, sizeof head, "MIDI PANIC done: %u of %u port(s) accepted the messages%s", sent_ports, (unsigned)tg.size(), host_fail ? "; the 'Verdandi host' output refused some (it was switched off meanwhile)" : "");
+    char drv[160] = "";
+#ifdef _WIN32
+    snprintf(drv, sizeof drv, "; the system's MIDI driver refused %lu message(s) for good and %lu were tried again", vmidi_winmm_refused() - ref0, vmidi_winmm_retried() - ret0);
+#endif
+    snprintf(head, sizeof head, "MIDI PANIC done: sent to %u port(s) (%u of %u accepted the messages)%s%s", (unsigned)tg.size(), sent_ports, (unsigned)tg.size(), host_fail ? "; the 'Verdandi host' output refused some (it was switched off meanwhile)" : "", drv);
     vmidi_win_log(head);
 }
 
@@ -236,12 +249,15 @@ static void *panic_run(void *) {
         const char *why = NULL;
         uint64_t now = vcomp_panic_seq();
         if (now != seen) { seen = now; why = "the host parameter 'MIDI panic'"; }
-        if (__atomic_exchange_n(&PANIC_REQ, 0, __ATOMIC_ACQ_REL)) why = "the PANIC row of SYSTEM > DEVICES > MIDI";
+        if (__atomic_exchange_n(&PANIC_REQ, 0, __ATOMIC_ACQ_REL)) why = "PARAMS > MIDI PANIC (K3 or a mapped controller)";
         if (why) panic_do(why);
     }
     return NULL;
 }
-extern "C" void vmidi_win_panic(void) { __atomic_store_n(&PANIC_REQ, 1, __ATOMIC_RELEASE); }
+extern "C" void vmidi_win_panic(void) {   // norns fired it (PARAMS > MIDI PANIC): the plug-in also touches its host parameter so that Live lists it in Configure
+    __atomic_store_n(&PANIC_REQ, 1, __ATOMIC_RELEASE);
+    vcomp_panic_touch();
+}
 static void panic_start(void) {
     if (PANIC_STARTED) return;
     PANIC_STARTED = true;
@@ -285,6 +301,9 @@ void vmidi_win_monitor_init(void) {
             }
         }
         vmidi_monitor_set_log(vmidi_win_log);
+#ifdef _WIN32
+        vmidi_winmm_set_retry(1);   // the plug-in only: a message that the driver refuses is tried again (the standalone never calls this)
+#endif
         panic_start();
         vmidi_win_log("MIDI ports: the log of the output rows is on (every switch, every open with the code WinMM answers)");
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");

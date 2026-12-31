@@ -507,6 +507,48 @@ check(#a1 <= 21 and #a2 <= 21 and a1 == "a very very long para", "a long param n
 P.key(3, 1); check(LM.slot_of("deep", "mlre") ~= nil, "a long-named param can still be added")
 P.key(2, 1)
 for pos = 1, #P.rows() do P.pos = pos; P.top = math.max(1, pos - 3); local okr, err = pcall(P.redraw); check(okr, "redraw tree " .. pos .. ": " .. tostring(err)); local g1, g2 = P.guide(); check(guide_ok(g1, g2) or guide_ok(g1), "tree guide fits " .. pos .. ": " .. tostring(g1) .. "/" .. tostring(g2)) end
+-- LIVE MAP small items (fix round 3)
+do
+  local long = "more pressure sensitivity"
+  check(P.window("short name", 5) == "short name", "a name that fits is shown as it is")
+  check(P.window(long, 0) == long:sub(1, 21), "a long name starts at its beginning")
+  check(P.window(long, 0.5) == long:sub(1, 21), "and waits a second")
+  local seen_end, ok_len, moved = false, true, false
+  for i = 0, 120 do
+    local w = P.window(long, i * 0.25)
+    if #w ~= 21 then ok_len = false end
+    if w:sub(-#"sensitivity") == "sensitivity" then seen_end = true end
+    if w ~= long:sub(1, 21) then moved = true end
+  end
+  check(ok_len and moved and seen_end, "a long name moves one character at a time and shows its end (21 characters each time)")
+  check(P.window(long, 1000) == P.window(long, 1000 - 0), "it is a pure function of the time")
+  -- the guide of a selected long-named row moves with the clock of the page
+  local clock = 100
+  P.now = function() return clock end
+  P.view = "list"; P.cur = nil; P.msg = nil; P.hint = false
+  local top
+  for pos = 1, #P.rows() do local r = P.rows()[pos]; if r.kind == "param" or r.kind == "sp" then if #(r.e.name or "") > 14 then top = pos; break end end end
+  check(top ~= nil, "the test script has a param with a long name")
+  if top then
+    P.pos = top
+    local g0 = P.guide()
+    clock = clock + 4
+    local g1 = P.guide()
+    check(#g0 <= 21 and #g1 <= 21, "both guide lines fit")
+    local name = P.rows()[top].e.name
+    if #name > 21 then check(g0 ~= g1, "the guide's name moves after a few seconds: " .. g0 .. " -> " .. g1) end
+    P.pos = 1; P.guide(); P.pos = top; clock = clock + 100; P.guide()
+    check(P.guide() == g0, "a newly selected row starts at its beginning again")
+  end
+  P.now = function() return os.time() end
+  -- two rows that would read the same get different labels (the start and the end of the name)
+  local rowsA = {{kind = "param", e = {name = "more pressure sensitivity"}}, {kind = "param", e = {name = "more pressure curve"}}, {kind = "param", e = {name = "cutoff"}}}
+  local lab = P.labels(rowsA)
+  check(lab[1] ~= lab[2], "two params with names that start alike differ: '" .. tostring(lab[1]) .. "' / '" .. tostring(lab[2]) .. "'")
+  check(#lab[1] <= 14 and #lab[2] <= 14 and lab[3] == "cutoff", "labels fit, and a row that is not alike stays as it was")
+  check(lab[1]:sub(-3) == "ity" and lab[2]:sub(-3) == "rve", "the end of the name is kept")
+end
+
 -- missing: another script is loaded
 load_other("other"); LM.script_ready()
 P.enter()
@@ -521,6 +563,20 @@ a1, a2 = P.guide(); check(a1:find("^%d+: ") and a2:find("missing: mlre") and #a2
 P.redraw()
 local cellm = P.cell; P.key(3, 1); check(LM.slots[cellm].state == "R", "K3 on a missing slot retires it")
 P.key(2, 1)
+
+-- LIVE MAP small items (fix round 3), the second part
+do
+  LM.clear_all(); LM.free_retired()   -- (a clear keeps the emptied slots as retired ones: they are freed first, so that nothing is mapped and nothing is retired)
+  P.view = "list"; P.cur = nil; P.msg = nil; P.alt = false; P.hint = false
+  for pos, r in ipairs(P.rows()) do if r.kind == "clearall" then P.pos = pos end end
+  P.key(3, 1)
+  check(P.view == "list" and P.msg == "Nothing to clear", "CLEAR ALL with nothing mapped: 'Nothing to clear' (" .. tostring(P.msg) .. ")")
+  P.msg = nil
+  for pos, r in ipairs(P.rows()) do if r.kind == "freeret" then P.pos = pos end end
+  P.key(3, 1)
+  check(P.msg == "Nothing to free", "FREE RETIRED with nothing retired says so (" .. tostring(P.msg) .. ")")
+  P.msg = nil
+end
 
 -- ------------------------------------------------------------------ the touched flag, the map text is canonical
 check(reopen(""), "empty: start"); LM.set_on(true); LM.set_on(false)

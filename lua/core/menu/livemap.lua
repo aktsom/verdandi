@@ -26,6 +26,37 @@ local function fit(s, n)
   return s:sub(1, n)
 end
 
+-- a name that does not fit: the start and the END are kept ("more pres~sensitivity"), so that two names that begin alike can be told apart
+local function keep_end(s, n)
+  if #s <= n then return s end
+  local tail = (n - 1) // 2
+  local head = n - 1 - tail
+  return s:sub(1, head) .. "~" .. s:sub(-tail)
+end
+
+-- the guide line for a name of more than GUIDE_MAX characters: the whole name, moving (one character every 0.25 s, a pause of one second at the start and at the end). t = seconds since the row was selected
+function P.window(name, t)
+  if #name <= GUIDE_MAX then return name end
+  local over = #name - GUIDE_MAX
+  local step = math.floor(((t or 0) - 1.0) / 0.25)
+  if step < 0 then step = 0 end
+  step = step % (over + 8)   -- (the end stays 4 steps = one second, then it starts again)
+  if step > over then step = over end
+  return name:sub(1 + step, GUIDE_MAX + step)
+end
+
+-- the clock of the page (seconds); the test sets its own
+function P.now()
+  local ok, t = pcall(function() return util.time() end)
+  return ok and tonumber(t) or os.time()
+end
+P.sel_key, P.sel_t0 = nil, 0
+local function since_selected()
+  local key = tostring(P.cur) .. ":" .. tostring(P.pos) .. ":" .. tostring(P.view)
+  if key ~= P.sel_key then P.sel_key, P.sel_t0 = key, P.now() end
+  return P.now() - P.sel_t0
+end
+
 -- rows. The top has the actions, then SYSTEM > (norns' own params, available in every script), then the script's own params as in PARAMS > EDIT; a group opens with K3, K2 goes back
 local function rows()
   local r = {}
@@ -90,25 +121,26 @@ function P.guide()
   elseif k == "sysgroup" then
     return "K3: norns' own params"
   end
-  -- a group or a param. The row already shows the name, so the guide does not repeat it: line 1 says what the row is (where it stands), line 2 what the keys do. Only a name that the row had to cut (14 characters for a param,
-  -- 17 for a group, 20 for a row that cannot be mapped) is given in full on line 1, because nothing else shows it; line 2 is then the short form of the hint
+  -- a group or a param. The row already shows the name, so the guide does not repeat it: line 1 says what the row is (where it stands), line 2 what the keys do. A name that the row had to cut is given in full on line 1
+  -- (a name of more than 21 characters moves, see P.window), because nothing else shows it; line 2 is then the short form of the hint
   local e = row.e
   local name = e.name or e.short or e.id or ""
   local cut = (k == "grp" and 17) or (k == "np" and 20) or 14
   local long = #name > cut
+  local first = function() return P.window(name, since_selected()) end
   if k == "grp" then
-    return long and fit(name, 21) or "Group of params", "K3: open"
+    return long and first() or "Group of params", "K3: open"
   elseif k == "np" then
-    return long and fit(name, 21) or "Cannot be mapped", "Type: " .. (WHY[e.why] or "this type")
+    return long and first() or "Cannot be mapped", "Type: " .. (WHY[e.why] or "this type")
   end
   local n = LM.slot_of(e.id)
-  if not LM.on then return long and fit(name, 21) or "Mapping is off", "Turn it on at the top" end
+  if not LM.on then return long and first() or "Mapping is off", "Turn it on at the top" end
   if n then
-    if long then return fit(name, 21), "Slot " .. n .. ". K3: remove" end
+    if long then return first(), "Slot " .. n .. ". K3: remove" end
     return "Slot " .. n .. ". K3: remove", "K1+K3: rename"
   end
   local f = LM.first_free()
-  if long then return fit(name, 21), f and ("K3: add to slot " .. f) or "All 128 slots used" end
+  if long then return first(), f and ("K3: add to slot " .. f) or "All 128 slots used" end
   if not f then return "Not in a slot", "All 128 slots used" end
   return "Not in a slot", "K3: add to slot " .. f
 end
@@ -172,15 +204,16 @@ local function do_row(row)
     P.cell = first_missing()
   elseif k == "clearall" then
     local m, r = LM.counts()
-    if m + r > 0 then P.view = "confirm" end
+    if m + r > 0 then P.view = "confirm" else P.msg = "Nothing to clear" end
   elseif k == "freeret" then
-    LM.free_retired()
+    local _, r = LM.counts()
+    if r > 0 then LM.free_retired() else P.msg = "Nothing to free" end
   elseif k == "sysgroup" then
     goto_group("sys", "SYSTEM")
   elseif k == "grp" then
     goto_group(row.e.idx, row.e.name)
   elseif k == "np" then
-    P.msg = {fit(row.e.name or "", 21), "Not offered: " .. (WHY[row.e.why] or "type")}
+    P.msg = {keep_end(row.e.name or "", 21), "Not offered: " .. (WHY[row.e.why] or "type")}
   elseif k == "param" or k == "sp" then
     local id = row.e.id
     local n = LM.slot_of(id)
@@ -245,7 +278,27 @@ function P.enc(n, d)
 end
 
 -- what a row shows: its name on the left (cut so that the number on the right stays readable; the guide line shows the whole name of the row the cursor is on) and a number or mark on the right
-local function row_text(row)
+-- the text of every param row of a list: the first 14 characters, or, where two rows would read the same, the start and the end of the name (so "more pressure sensitivity" and "more pressure curve" differ)
+local function param_labels(all)
+  local lab, count = {}, {}
+  for i, row in ipairs(all) do
+    if row.kind == "param" or row.kind == "sp" then
+      local nm = row.e.short or row.e.name or row.e.id or ""
+      lab[i] = fit(nm, 14)
+      count[lab[i]] = (count[lab[i]] or 0) + 1
+    end
+  end
+  for i, row in ipairs(all) do
+    if lab[i] and count[lab[i]] > 1 then
+      local nm = row.e.short or row.e.name or row.e.id or ""
+      lab[i] = keep_end(nm, 14)
+    end
+  end
+  return lab
+end
+
+P.labels = param_labels -- (the test)
+local function row_text(row, label)
   local m, r, u = LM.counts()
   local k = row.kind
   if k == "mapping" then return "MAPPING", LM.on and "ON" or "OFF" end
@@ -260,7 +313,7 @@ local function row_text(row)
   if k == "np" then return fit(row.e.name or "", 20), "" end
   local n = LM.slot_of(row.e.id)
   local nm = row.e.short or row.e.name or row.e.id or ""
-  return fit(nm, 14), n and tostring(n) or "-"
+  return label or fit(nm, 14), n and tostring(n) or "-"
 end
 
 local function draw_guide(l1, l2, y1, y2)
@@ -337,10 +390,11 @@ function P.redraw()
   screen.level(4); screen.move(0, 8)
   screen.text(P.cur == nil and "LIVE MAP" or fit(P.title, 21))
   local all = rows()
+  local labels = param_labels(all)
   for i = 0, VIEW_ROWS - 1 do
     local row = all[P.top + i]
     if row then
-      local l, rt = row_text(row)
+      local l, rt = row_text(row, labels[P.top + i])
       local y = 18 + i * 9
       local sel = P.top + i == P.pos
       if sel then   -- the marker of the selected row: a filled bar at the left edge (all rows are indented the same, so the text does not jump)

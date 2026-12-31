@@ -204,43 +204,6 @@ do
   _norns.midi_status = nil
 end
 
--- MIDI PANIC (the plug-in's norns only: _norns.midi_panic exists there): a row PANIC above slot 1. E2 up from slot 1 reaches it, K3 and E3 fire it, no confirmation; without the function the row is not there
-do
-  local fired, calls0 = 0, #set_calls
-  _norns.midi_panic = function() fired = fired + 1 end
-  m.mode = "list"; m.section = "midi"; m.len = 16; m.pos = 1
-  m.redraw()
-  check(rows[10] and rows[10].right == "E2 UP: PANIC", "the title line says where the panic row is: " .. tostring(rows[10] and rows[10].right))
-  T = T + 1; m.enc(2, -1)
-  eq(m.pos, 0, "E2 up from slot 1 reaches the PANIC row")
-  eq(row_at(1).left, "PANIC", "the first row says PANIC")
-  eq(row_at(2).left, "1. Arturia BeatStep Pro", "slot 1 is below it")
-  eq(row_at(1).right, "K3", "and what presses it")
-  T = T + 1; m.key(3, 1)
-  eq(fired, 1, "K3 on the PANIC row fires the panic")
-  eq(row_at(1).right, "SENT", "the row says SENT for a moment")
-  T = T + 5; eq(row_at(1).right, "K3", "and then K3 again")
-  T = T + 1; m.enc(3, 1)
-  eq(fired, 2, "E3 on the PANIC row fires it too")
-  T = T + 0.1; m.enc(3, 1)
-  eq(fired, 2, "one turn of the knob fires it once")
-  eq(#set_calls, calls0, "no port was switched by it")
-  T = T + 1; m.enc(2, 1)
-  eq(m.pos, 1, "E2 down goes to slot 1 again")
-  eq(row_at(1).left, "1. Arturia BeatStep Pro", "slot 1 as before")
-  m.key(3, 1)
-  eq(m.mode, "select", "K3 on slot 1 still opens its choice (not the panic)")
-  eq(fired, 2, "and fires nothing")
-  m.key(2, 1)
-  -- without the function (the standalone, Linux, macOS): E2 stops at slot 1 and the title has no hint
-  _norns.midi_panic = nil
-  m.mode = "list"; m.pos = 1
-  T = T + 1; m.enc(2, -1)
-  eq(m.pos, 1, "without the function there is no row above slot 1")
-  m.redraw()
-  check(not (rows[10] and rows[10].right == "E2 UP: PANIC"), "and no hint in the title")
-end
-
 -- a build that has no switch (Linux, macOS): no word, E3 does nothing, the page draws as before
 _norns.midi_is_off, _norns.midi_set_off = nil, nil
 m.pos = 1

@@ -1201,3 +1201,10 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] MIDI panic: the PANIC row in DEVICES > MIDI and the host parameter "MIDI panic" (mapped to a Push pad) silence a held note on every enabled output.
 - [ ] LIVE MAP page: guide line explains the row, the selected row has a bar, the key hint is not cut.
 - [ ] Two ports on at once; two instances on one port (held, or notes merge).
+
+## MIDI ports fix round 3 [owner]
+- [ ] New instance, new set, Push 2 in user mode: PUSH 2 preset connects with no manual step; switching the Push port rows on and off does not break it.
+- [ ] PARAMS > MIDI PANIC (under CLOCK): K3 silences a playing script; repeated 10 times with awake playing: no note hangs. Mapped to a controller in PARAMS > MAP.
+- [ ] Host parameter "MIDI panic" appears in Live's Configure after one press of PARAMS > MIDI PANIC; mapped to a Push pad it fires.
+- [ ] LIVE MAP: long names scroll in the guide line, same-start names differ in the list, CLEAR ALL with nothing says so.
+- [ ] Two ports on at once; two instances on one port.

@@ -1086,6 +1086,44 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         shutdown(D);
         for (const char *k : {"STUB_LMAP_MAP_FILE", "STUB_LMAP_ACK_REPORT", "STUB_LMAP_TOUCH"}) setEnvVar(k, nullptr);
     }
+    // ---- H. version 16: norns fired the panic itself: the plug-in touches the host parameter "MIDI panic" (begin, 1, 0, end: Live lists it in Configure) and that movement is not a press
+    {
+        setEnvVar("STUB_PANIC_TOUCH", "1500");
+        Inst D;
+        CHECK(createInst(mod, host, D, audio, nullptr), "PANIC-TOUCH: create");
+        LmHandler H;
+        D.ctrl->setComponentHandler(&H);
+        CHECK(prepare(D, kRealtime, 1), "PANIC-TOUCH: starts");
+        D.ctx.state = ProcessContext::kPlaying;
+        const size_t pm = logMark();
+        for (int i = 0; i < 400 && H.ended.empty(); i++) { lmPump(D, 1, 10); lmTick(D, 30); }
+        CHECK(H.began.size() == 1 && H.began[0] == (ParamID)kParamPanic && H.ended.size() == 1 && H.ended[0] == (ParamID)kParamPanic, "PANIC-TOUCH: the host parameter was touched once (begin %d, end %d)", (int)H.began.size(), (int)H.ended.size());
+        int up = 0, down = 0;
+        for (auto &pe : H.performed) if (pe.first == (ParamID)kParamPanic) { if (pe.second > 0.5) up++; else down++; }
+        CHECK(up == 1 && down == 1, "PANIC-TOUCH: the touch goes up to 1 and back to 0 (%d, %d)", up, down);
+        CHECK(logHas("MIDI panic: the Configure touch of the host parameter was done", 2000), "PANIC-TOUCH: the log says it was touched");
+        // what the host sends back for the touch (Live does) is not a press
+        D.params.clearQueue();
+        sendParam(D, kParamPanic, 1.0);
+        lmPump(D, 3, 10);
+        D.params.clearQueue();
+        sendParam(D, kParamPanic, 0.0);
+        lmPump(D, 3, 10);
+        D.params.clearQueue();
+        for (int i = 0; i < 30; i++) { lmPump(D, 1, 10); lmTick(D, 60); }
+        CHECK(logCountSince(pm, "MIDI panic: the host parameter 'MIDI panic' was pressed") == 0, "PANIC-TOUCH: the touch and its echo are not counted as a press (%d)", logCountSince(pm, "MIDI panic: the host parameter 'MIDI panic' was pressed"));
+        // a real press afterwards counts as before
+        sendParam(D, kParamPanic, 1.0);
+        lmPump(D, 3, 10);
+        D.params.clearQueue();
+        for (int i = 0; i < 100 && logCountSince(pm, "MIDI panic: the host parameter 'MIDI panic' was pressed") < 1; i++) lmPump(D, 1, 10);
+        CHECK(logCountSince(pm, "MIDI panic: the host parameter 'MIDI panic' was pressed") == 1, "PANIC-TOUCH: a real press after the touch counts once (%d)", logCountSince(pm, "MIDI panic: the host parameter 'MIDI panic' was pressed"));
+        sendParam(D, kParamPanic, 0.0);
+        lmPump(D, 2, 10);
+        D.params.clearQueue();
+        shutdown(D);
+        setEnvVar("STUB_PANIC_TOUCH", nullptr);
+    }
     // ---- G. the 128-slot test: every slot named and touched, the count reported in the log (and the window)
     {
         Inst D;

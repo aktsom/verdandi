@@ -187,6 +187,11 @@ static void *wm_open_out(int index, char *err, size_t en, int *busy) {
     return w;
 }
 
+static volatile LONG g_retry_on = 0, g_refused = 0, g_retried = 0;
+void vmidi_winmm_set_retry(int on) { g_retry_on = on ? 1 : 0; }
+unsigned long vmidi_winmm_refused(void) { return (unsigned long)g_refused; }
+unsigned long vmidi_winmm_retried(void) { return (unsigned long)g_retried; }
+
 static int wm_send(void *h, const uint8_t *d, size_t n) {
     win_out *w = (win_out *)h;
     size_t i = 0;
@@ -219,7 +224,11 @@ static int wm_send(void *h, const uint8_t *d, size_t n) {
         DWORD msg = st;
         if (len > 1) msg |= (DWORD)d[i + 1] << 8;
         if (len > 2) msg |= (DWORD)d[i + 2] << 16;
-        midiOutShortMsg(w->h, msg);
+        MMRESULT sr = midiOutShortMsg(w->h, msg);
+        if (sr != MMSYSERR_NOERROR && g_retry_on) {   // a full driver buffer (a loopMIDI port after a burst) says "not ready"/"busy": the message is tried again, not lost (a lost note off is a hanging note)
+            for (int t = 0; t < 40 && sr != MMSYSERR_NOERROR; t++) { Sleep(1); sr = midiOutShortMsg(w->h, msg); InterlockedIncrement(&g_retried); }
+        }
+        if (sr != MMSYSERR_NOERROR) InterlockedIncrement(&g_refused);
         i += (size_t)len;
     }
     LeaveCriticalSection(&w->cs);

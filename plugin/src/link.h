@@ -58,7 +58,7 @@ class CompanionLink {
     void logDevices(double secs);
     void publishSnapshot(); // P2c: the snapshot of the settings, from the companion
     void publishLiveMap();  // version 13: LIVE MAP (map text, touch requests, answers)
-    uint64_t lmapSeq_ = 0, lmTouchSeen_ = 0;
+    uint64_t lmapSeq_ = 0, lmTouchSeen_ = 0, panicTouchSeen_ = 0;
     void publishDevices(); // P2b: the choice (project record) and the window lines about real grids and arcs, from the companion
 
     SharedInfo *info_;

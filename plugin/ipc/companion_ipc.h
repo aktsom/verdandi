@@ -33,7 +33,7 @@ extern "C" {
 #endif
 
 #define CIPC_MAGIC 0x31435056u /* "VPC1" */
-#define CIPC_VERSION 15u
+#define CIPC_VERSION 16u
 #define CIPC_DESC 64u    /* block descriptors in flight (power of two) */
 #define CIPC_MIDI 1024u  /* MIDI events in flight (power of two) */
 #define CIPC_MIDI_OUT 4096u /* P2v: MIDI events in flight from norns to the plug-in (power of two): a script that plays a thousand notes in one go does not drop one */
@@ -181,6 +181,7 @@ typedef struct {
     cipc_lm_ev lm_in[CIPC_LM_RING];
     cipc_lm_ev lm_out[CIPC_LM_RING];
     volatile uint64_t plug_panic_seq;    /* version 15 (MIDI panic): +1 per press of the plug-in's host parameter "MIDI panic" (the change from 0 to 1; released and pressed again counts again). The companion silences every MIDI output at each count */
+    volatile uint64_t comp_panic_seq;    /* version 16: companion -> plug-in: +1 each time norns fired the panic itself (the PARAMS entry "MIDI PANIC", a mapped controller). The plug-in then touches the host parameter "MIDI panic" (begin / perform / end edit) so that Live lists it in Configure; the touch is not a press */
     volatile uint64_t plug_offline;      /* 1: the host renders offline: no descriptors are sent */
     volatile uint64_t plug_dropped_blocks; /* descriptors the plug-in could not queue (the companion is behind) */
     volatile uint64_t plug_underruns;    /* host blocks that found the FIFO short */

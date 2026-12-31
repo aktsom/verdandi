@@ -74,6 +74,10 @@ class CompanionController : public Steinberg::Vst::EditController, public Steinb
         std::vector<std::pair<int, int64_t>> grace; // (slot, when its "touching" bit may go)
     } lmJob_;
     uint64_t lmSeqHandled_ = 0;
+    // version 16: the touch of the host parameter "MIDI panic" (so that Live lists it in Configure): 0 -> 1 -> 0 as one edit, flagged so that the audio thread does not count it as a press
+    struct PanicTouch { int phase = 0; int64_t nextAt = 0, clearAt = 0; bool pending = false; bool ok = true; } panicTouch_;
+    uint64_t panicTouchHandled_ = 0;
+    void panicTouchStep(int64_t now);
     bool lmInternal_ = false;           // our own setParamNormalized calls (a touch, a value from norns, the project's values) are not the owner's moves
     void lmDeliver();                   // norns' values to the host
     void *lmWnd_ = nullptr;

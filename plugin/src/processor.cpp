@@ -858,7 +858,7 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                     ParamValue pv = 0;
                     if (queue->getPoint(p, poff, pv) != kResultTrue) continue;
                     if (pv > 0.5) {
-                        if (!panicArmed_) { panicArmed_ = true; info_->panicRequests.fetch_add(1, std::memory_order_relaxed); }
+                        if (!panicArmed_) { panicArmed_ = true; if (!info_->panicTouching.load(std::memory_order_relaxed)) info_->panicRequests.fetch_add(1, std::memory_order_relaxed); } // (a touch by the plug-in itself, to get the parameter listed in Live, is not a press)
                     } else {
                         panicArmed_ = false;
                     }

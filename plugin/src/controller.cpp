@@ -364,9 +364,49 @@ void CompanionController::lmapTick() {
             lmSeqHandled_ = seq;
             const uint64_t mask[2] = {info_->lmTouchReq[0].load(), info_->lmTouchReq[1].load()};
             lmTouchStart(seq, mask, false);
+            panicTouch_.pending = true; // version 16: the host parameter "MIDI panic" is touched in every touch pass (it is one parameter beside the 128 slots)
         }
     }
     if (lmJob_.running) lmTouchStep(now);
+    panicTouchStep(now);
+}
+
+void CompanionController::panicTouchStep(int64_t now) {
+    PanicTouch &t = panicTouch_;
+    const uint64_t ps = info_->panicTouchSeq.load();
+    if (ps != panicTouchHandled_) { panicTouchHandled_ = ps; t.pending = true; } // norns fired the panic itself
+    if (t.phase == 0 && t.pending && !lmJob_.running) {   // (after a touch pass of the slots, never in the middle of one)
+        t.pending = false;
+        const char *why = nullptr;
+        if (!componentHandler) why = "the host gave no component handler";
+        else if (info_->ctxFlags.load() & ProcessContext::kRecording) why = "Live is recording (a touch would be written into the automation)";
+        if (why) { if (info_->logTag) logText(info_->logTag, std::string("MIDI panic: the Configure touch of the host parameter was NOT done: ") + why); return; }
+        info_->panicTouching.store(true);
+        lmInternal_ = true;
+        const ParamID id = (ParamID)kParamPanic;
+        const tresult a = componentHandler->beginEdit(id);
+        const tresult b = componentHandler->performEdit(id, 1.0);
+        setParamNormalized(id, 1.0);
+        lmInternal_ = false;
+        t.ok = (a == kResultOk && b == kResultOk);
+        t.phase = 1;
+        t.nextAt = now;
+        return;
+    }
+    if (t.phase == 1 && now > t.nextAt) {
+        lmInternal_ = true;
+        const ParamID id = (ParamID)kParamPanic;
+        setParamNormalized(id, 0.0);
+        const tresult a = componentHandler->performEdit(id, 0.0);
+        const tresult b = componentHandler->endEdit(id);
+        lmInternal_ = false;
+        t.ok = t.ok && a == kResultOk && b == kResultOk;
+        if (info_->logTag) logText(info_->logTag, std::string("MIDI panic: the Configure touch of the host parameter was done (begin, 1, 0, end edit): the host answered ") + (t.ok ? "OK" : "with an error") + ". With Configure on in Live it is listed now");
+        t.clearAt = now + 400;
+        t.phase = 2;
+        return;
+    }
+    if (t.phase == 2 && now >= t.clearAt) { info_->panicTouching.store(false); t.phase = 0; }
 }
 
 void CompanionController::lmapTestToggle() {

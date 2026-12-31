@@ -57,6 +57,7 @@ unsigned vcomp_port_base(void); /* 0 = the usual fixed ports */
 /* status the supervisor in the plug-in shows */
 void vcomp_set_state(int state);               /* CIPC_ST_* */
 void vcomp_set_text(const char *text);
+void vcomp_panic_touch(void);              /* version 16: norns fired the panic itself: the plug-in touches its host parameter "MIDI panic" (so that Live lists it in Configure) */
 uint64_t vcomp_panic_seq(void);             /* version 15: the plug-in's host parameter "MIDI panic": a counter (+1 per press) */
 uint64_t vcomp_show_seq(void);              /* P2h: the plug-in's button "Show or hide the norns window": a counter */
 void vcomp_set_window_hidden(int hidden);   /* P2h: 1 while the norns window is hidden (the plug-in's window shows it) */

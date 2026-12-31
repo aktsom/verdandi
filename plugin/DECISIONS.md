@@ -445,3 +445,8 @@ The P2c wording of these used the same numbers for other questions; to keep them
 
 ## D-MIDIPANIC-1: the MIDI panic button in Live (owner asked to be told whether it costs a LIVE MAP slot)
 Chosen: a separate fixed host parameter "MIDI panic" (id 104, after the 128 slots; not in the map, not saved). All 128 slots stay free. Alternative (one of the slots) rejected. Protocol 14 to 15 for the counter. Row in DEVICES > MIDI for the keys.
+
+## D-MIDIPANIC-2: where the panic lives, how the host parameter is made visible (owner's decisions, round 3)
+Panic is a system param MIDI PANIC (PARAMS, under CLOCK), not a row of DEVICES > MIDI. The host parameter stays separate from the 128 slots; it is made visible by a touch (begin, 1, 0, end) when norns fires the panic and in every LIVE MAP touch pass. Cost: none of the 128 slots; one open question: with all 128 slots mapped, Live's cap of 128 configured sliders could leave one out (not seen). Protocol 15 to 16 for the counter `comp_panic_seq`.
+## D-PUSHROWS-1 (open, asked in the report): output rows for the Push's own ports
+Option A (recommended): do not list output rows for ports whose name contains "Push" (Live needs them; the Push connects through Live's route). Option B: keep them with the WARNING in the log. Option C: keep them, off, with a word in the row. Not built; waiting for the owner.

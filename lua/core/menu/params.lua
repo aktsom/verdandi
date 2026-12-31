@@ -235,7 +235,7 @@ m.key = function(n,z)
       elseif t == params.tBINARY and m.mode == mEDIT then
         params:delta(i,1)
         if params:lookup_param(i).behavior == 'trigger' then
-          _menu.binarystates.triggered[i] = 2
+          _menu.binarystates.triggered[i] = (params:get_id(i) == "midi_panic") and 6 or 2 -- (MIDI PANIC says SENT for about a second)
         else _menu.binarystates.on[i] = params:get(i) end
       elseif m.mode == mMAP and params:get_allow_pmap(i) then
         local n = params:get_id(i)
@@ -522,6 +522,8 @@ m.redraw = function()
               screen.rect(124, 10 * i - 4, 3, 3)
               screen.fill()
             end
+          elseif t == params.tBINARY and params:get_id(p) == "midi_panic" then   -- the plug-in's MIDI PANIC (core/clock.lua): the word SENT for about a second, where other triggers show a small square
+            if _menu.binarystates.triggered[p] and _menu.binarystates.triggered[p] > 0 then screen.text_right("SENT") end
           elseif t == params.tBINARY then
             fill = _menu.binarystates.on[p] or _menu.binarystates.triggered[p]
             if fill and fill > 0 then

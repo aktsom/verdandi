@@ -2,6 +2,7 @@
 #include "midi_monitor.h"
 
 #include <pthread.h>
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -135,6 +136,12 @@ static std::string norm(const std::string &s) {
     return o;
 }
 
+// MIDI PORTS fix round 3: a Push's own ports are the ones Live needs for the Push in user mode. An output-only row that is switched on holds the output of the port; the first program to open it holds the other out (WinMM)
+static const char *push_warn(const vmidi::Device &d) {
+    std::string n = d.name;
+    for (auto &c : n) c = (char)tolower((unsigned char)c);
+    return n.find("push") == std::string::npos ? "" : " WARNING: this is a port of an Ableton Push. Live needs the Push's outputs for the Push in user mode, and WinMM lets only one program hold an output: if the Push shows as not connected in Live, switch this row off";
+}
 static std::string port_label(const vmidi::Device &d, int k) { return d.nports > 1 ? d.name + " " + std::to_string(k + 1) : d.name; }
 
 // P2s: one port as the file's rules see it: the exact name Windows gives it (the input's, else the output's), the device's base name, the raw names of this port
@@ -333,12 +340,12 @@ int vmidi_monitor_scan(void) {
                     mlog("MIDI row '%s': OFF (nothing opened)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
                 } else if (d.exposed[k] && !d.port_off[k] && !OFF_TOLD[tk] && !RESTORE_TOLD[tk]) {
                     RESTORE_TOLD[tk] = true;   // on from the first scan: it comes from the project's file (this instance's midi_outputs.conf)
-                    mlog("MIDI row '%s': ON, restored from the project (midi_outputs.conf): its output will be opened now [output-only row of this instance]", port_label(d, k).c_str());
+                    mlog("MIDI row '%s': ON, restored from the project (midi_outputs.conf): its output will be opened now [output-only row of this instance]%s", port_label(d, k).c_str(), push_warn(d));
                 } else if (!d.port_off[k] && OFF_TOLD[tk]) {
                     OFF_TOLD[tk] = false;
                     RESTORE_TOLD[tk] = true; // (said as "switched on": not a restore from the project)
                     fprintf(stderr, "midi: %s is switched on\n", port_label(d, k).c_str());
-                    mlog("MIDI row '%s': ON (the output will be opened now)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
+                    mlog("MIDI row '%s': ON (the output will be opened now)%s%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "", d.exposed[k] ? push_warn(d) : "");
                 }
             }
         }
@@ -366,7 +373,9 @@ int vmidi_monitor_scan(void) {
         for (auto &d : scan) {
             std::string sig;
             if (track) {
-                for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? '1' : '0';
+                // MIDI PORTS fix round 3 (the Push): a port is '1' (opened for what a mapping names: input and output), 'x' (an output-only row of the MIDI page: no input) or '0'. Before, 'x' and '1' were the same letter: a port that
+                // had been switched on as an output row and was named by the mapping afterwards (the PUSH 2 preset adopts the Push's port a moment after the instance starts) stayed output-only for good, and the Push never connected
+                for (int k = 0; k < d.nports; k++) sig += (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) ? (d.exposed[k] ? 'x' : '1') : '0';
             }
             std::string offsig;
             for (int k = 0; k < d.nports; k++) offsig += d.port_off[k] ? 'o' : '-';
@@ -380,6 +389,7 @@ int vmidi_monitor_scan(void) {
                 if (was_ports != sig) {
                     LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
                     resync.push_back(d.key);
+                    if (LOGFN) mlog("device '%s': what is opened for its ports changed (%s -> %s; 1 = input and output as a mapping names it, x = output only as a MIDI page row, 0 = nothing): the device is taken out and put in again with the new ports", d.name.c_str(), was_ports.c_str(), sig.c_str());
                 } else if (was_off != offsig) {
                     for (int k = 0; k < d.nports && k < (int)was_off.size(); k++)
                         if (was_off[k] != offsig[k]) port_resync.push_back({d.key, k});

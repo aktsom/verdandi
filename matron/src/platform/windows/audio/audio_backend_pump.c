@@ -134,6 +134,10 @@ uint64_t vcomp_show_seq(void) {
 uint64_t vcomp_panic_seq(void) {
     return mapped ? cipc_load(&C.sh->plug_panic_seq) : 0;
 }
+/* version 16: norns fired the panic itself (PARAMS > MIDI PANIC, a mapped controller): the plug-in touches its host parameter "MIDI panic" so that Live lists it in Configure */
+void vcomp_panic_touch(void) {
+    if (mapped) cipc_add(&C.sh->comp_panic_seq, 1);
+}
 void vcomp_set_window_hidden(int hidden) {
     if (mapped) cipc_store(&C.sh->comp_win_hidden, hidden ? 1u : 0u);
 }

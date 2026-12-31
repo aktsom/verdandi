@@ -407,6 +407,13 @@ function clock.add_params()
       norns.state.clock.crow_in_div = x
     end)
   params:set_save("clock_crow_in_div", false)
+  -- MIDI PANIC (the plug-in's norns only: _norns.midi_panic exists there and nowhere else): a system param right below the CLOCK group, in every script. K3 fires it (no confirmation, the page says SENT),
+  -- it can be mapped to a MIDI controller in PARAMS > MAP (a trigger-type binary is what norns allows to map). It sends CC 120, CC 123 and 128 note-offs on 16 channels to every open MIDI output
+  if _norns.midi_panic then
+    params:add_binary("midi_panic", "MIDI PANIC", "trigger")
+    params:set_action("midi_panic", function() _norns.midi_panic() end)
+    params:set_save("midi_panic", false)
+  end
   --params:add_trigger("crow_clear", "crow clear")
   --params:set_action("crow_clear",
     --function() crow.reset() crow.clear() end)
