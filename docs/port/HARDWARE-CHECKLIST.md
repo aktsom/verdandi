@@ -1182,3 +1182,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - Load another script: the slots are "missing" (page opens with "script not loaded: n slots missing"), their Live sliders stay, nothing is sent; load mlre again: they wake up.
 - Gain, Test value, Test tones are not listed in Live's device or on Push (assumption: hidden parameters are not listed).
 - A toggle: mlre has none (its binary params are triggers and a momentary); a toggle is only checked by test.
+
+## MIDI output probe (three plug-ins, Windows 11, Ableton Live 12.4) [owner]
+- [ ] Install with install.cmd, rescan; the three instruments appear (Verdandi MIDI Probe A / B / C).
+- [ ] For each: add it as an instrument on a MIDI track; add a second MIDI track with MIDI From = the first track. Count the entries of the second chooser and read their names. Pick each entry, record a clip, read the notes (pitch 48 + 3 (n - 1), channel n). Not the MIDI Monitor.
+- [ ] The window text lists the declared buses and what the host activated (Win32 window not compiled-tested here beyond CI).
+- [ ] uninstall.cmd removes only the three folders.

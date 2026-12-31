@@ -9,6 +9,8 @@ on:
       - 'plugin/probe/**'
       - 'plugin/ci/*probe*'
       - '.github/workflows/plugin-probe.yml'
+      - '!plugin/probe/midi/**'
+      - '!plugin/ci/*midiprobe*'
   workflow_dispatch:
 
 permissions:

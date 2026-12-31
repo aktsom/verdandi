@@ -1,3 +1,8 @@
+## MIDI output probe (owner's request: probe only; docs: `plugin/probe/midi/NOTES.md`, decisions D-MIDIPROBE-1) - built, waiting for CI and the owner's test
+- A separate project `plugin/probe/midi/`: three instrument plug-ins that declare 16 VST3 event output buses (A: all on; B: 1 main on + 15 off by default; C: 1 main + 15 auxiliary), each active bus plays one note a second (pitch 48 + 3 (n - 1), channel n). Own workflow `plugin-probe-midi.yml`, own zip `Verdandi-MIDI-Probe-<commit>.zip`; the parameter probe, the Verdandi plug-ins, the standalone, macOS and Linux are untouched (`plugin-p1.yml` and `plugin-probe.yml` got only path filters so a probe push does not start them).
+- Checked here (Linux): test host 1023 / 879 / 1023 checks, 0 failed; validator 47/47 on all three. NOT tested here: Live (does the second chooser list several outputs; what arrives), the Win32 window, install/uninstall: see `docs/port/HARDWARE-CHECKLIST.md`.
+- Also written down (no build): how a loopMIDI fallback could split by channel (`plugin/docs/design-midi-ports.md`, last section before the decisions).
+
 ## LIVE MAP, third build (script params; owner's request after d37e7cc passed) - built, waiting for CI and the owner's test
 
 Result of d37e7cc in Live 12.4 / Push 2 (the owner): everything passed (names, touches, both value directions, load banner, MAPPING OFF at start, clear one / all, 128 test). One leftover: Live listed Gain, Test value and Test tones.

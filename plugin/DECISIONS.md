@@ -432,3 +432,9 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - **Binary toggle in Live is a continuous slider** with norns values 0/1 (>= 0.5 is on). A per-slot step count would need Live to re-read parameter info; not verified.
 - **Test parameters hidden, not removed.** kIsHidden without kCanAutomate in the SINGLE plug-in only. They stay in the host's list (hidden), because the window's test buttons and the saved state use host parameters; Live is not known to list hidden parameters (it did not list the MIDI controllers or the state revision). If Live still lists them, the next step is to move the test buttons to a controller-to-processor message and drop the parameters.
 - **Map text limit:** a slot that would make the text longer than 15,000 bytes (the plug-in keeps 16,383) is not added ("map text is full").
+
+## D-MIDIPROBE-1: MIDI output per channel (owner's decisions after the discussion; probe first)
+- Run the probe first (three plug-ins, `plugin/probe/midi/NOTES.md`): yes.
+- If Live lists several outputs: 16 outputs, one per MIDI channel, named "MIDI ch 1".."MIDI ch 16" if Live shows names. "All MIDI on one output" stays the default; "split by channel" is a per-project setting saved in the plug-in state, shown as a row next to the "Verdandi host" row in norns.
+- If the probe fails: real loopMIDI ports (Windows first), see `plugin/docs/design-midi-ports.md` ("Splitting by channel with ports"). The Max for Live channel filter is not wanted for now.
+- Nothing of the real feature is built.
