@@ -66,6 +66,7 @@ struct Status {
     std::atomic<long> sent[kBuses];
     std::atomic<long> activateCalls{0}, processCalls{0}, refused{0}, noEventList{0}, skippedInactive{0};
     std::atomic<int> sampleRate{0};
+    std::atomic<bool> inActive{false};
     Status() { for (int i = 0; i < kBuses; i++) { active[i] = false; sent[i] = 0; } }
 };
 static Status g_status;
@@ -130,7 +131,15 @@ static void plog(const char *fmt, ...) {
                       d.type == BusTypes::kMain ? "main" : "aux", (d.flags & BusInfo::kDefaultActive) ? "yes" : "no", g_status.active[i].load() ? "yes" : "no", g_status.sent[i].load());
         s += b;
     }
-    std::snprintf(b, sizeof b, "\r\nHOST: activateBus calls %ld, process calls %ld, sample rate %d, notes refused by host %ld, no event list %ld, skipped (bus not active) %ld\r\n",
+    std::snprintf(b, sizeof b, "\r\nEVENT INPUT bus 'MIDI in' (16 channels, default on): host active: %s\r\n", g_status.inActive.load() ? "yes" : "no");
+    s += b;
+    {
+        int on = 0;
+        for (int i = 0; i < g_status.declaredCount; i++) on += g_status.active[i].load();
+        std::snprintf(b, sizeof b, "Event output buses the host activated: %d of %d\r\n", on, g_status.declaredCount);
+        s += b;
+    }
+    std::snprintf(b, sizeof b, "HOST: activateBus calls %ld, process calls %ld, sample rate %d, notes refused by host %ld, no event list %ld, skipped (bus not active) %ld\r\n",
                   g_status.activateCalls.load(), g_status.processCalls.load(), g_status.sampleRate.load(), g_status.refused.load(), g_status.noEventList.load(), g_status.skippedInactive.load());
     s += b;
     s += "\r\nEach active bus plays one note a second (0.4 s long) on the MIDI channel of its bus number.\r\n";
@@ -146,7 +155,8 @@ public:
     tresult PLUGIN_API initialize(FUnknown *context) SMTG_OVERRIDE {
         tresult r = AudioEffect::initialize(context);
         if (r != kResultOk) return r;
-        addAudioOutput(STR16("Out"), SpeakerArr::kStereo);
+        addEventInput(STR16("MIDI in"), 16); // Live refuses an instrument without an event input bus (same declaration as the Verdandi plug-in)
+        addAudioOutput(STR16("Main"), SpeakerArr::kStereo, BusTypes::kMain, BusInfo::kDefaultActive);
         for (int i = 0; i < kBuses; i++) {
             char nm[24];
             std::snprintf(nm, sizeof nm, "MIDI ch %d", i + 1);
@@ -176,6 +186,7 @@ public:
                 g_status.active[i] = false;
                 g_status.sent[i] = 0;
             }
+            g_status.inActive = false;
             g_status.activateCalls = g_status.processCalls = g_status.refused = g_status.noEventList = g_status.skippedInactive = 0;
         }
         plog("---- Verdandi MIDI Probe %s build %s: %d event output buses declared", MIDIPROBE_LETTER, PROBE_BUILD, g_status.declaredCount);
@@ -193,6 +204,7 @@ public:
             g_status.activateCalls++;
             plog("host: activateBus event output %d -> %s", index + 1, state ? "ON" : "off");
         } else if (type == kEvent) {
+            if (dir == kInput && index == 0) g_status.inActive.store(state != 0);
             plog("host: activateBus event %s %d -> %s", dir == kInput ? "input" : "output", (int)index, state ? "ON" : "off");
         }
         return r;
@@ -341,7 +353,7 @@ public:
 
 BEGIN_FACTORY_DEF("Verdandi project", "", "")
 
-DEF_CLASS2(INLINE_UID_FROM_FUID(midiprobe::kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass, MIDIPROBE_NAME, 0, PlugType::kInstrument, "0.1.0", kVstVersionString, midiprobe::ProbeProcessor::createInstance)
+DEF_CLASS2(INLINE_UID_FROM_FUID(midiprobe::kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass, MIDIPROBE_NAME, 0, PlugType::kInstrumentSynth, "0.1.0", kVstVersionString, midiprobe::ProbeProcessor::createInstance)
 
 DEF_CLASS2(INLINE_UID_FROM_FUID(midiprobe::kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass, MIDIPROBE_NAME " Controller", 0, "", "0.1.0", kVstVersionString, midiprobe::ProbeController::createInstance)
 

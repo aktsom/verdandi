@@ -1,3 +1,5 @@
+## MIDI output probe round 2: 4ad201e did not load in Live (instrument without event input bus); fixed by adding `MIDI in` and category Instrument|Synth; waiting for CI and the owner's test
+
 ## MIDI output probe (owner's request: probe only; docs: `plugin/probe/midi/NOTES.md`, decisions D-MIDIPROBE-1) - built, waiting for CI and the owner's test
 - A separate project `plugin/probe/midi/`: three instrument plug-ins that declare 16 VST3 event output buses (A: all on; B: 1 main on + 15 off by default; C: 1 main + 15 auxiliary), each active bus plays one note a second (pitch 48 + 3 (n - 1), channel n). Own workflow `plugin-probe-midi.yml`, own zip `Verdandi-MIDI-Probe-<commit>.zip`; the parameter probe, the Verdandi plug-ins, the standalone, macOS and Linux are untouched (`plugin-p1.yml` and `plugin-probe.yml` got only path filters so a probe push does not start them).
 - Checked here (Linux): test host 1023 / 879 / 1023 checks, 0 failed; validator 47/47 on all three. NOT tested here: Live (does the second chooser list several outputs; what arrives), the Win32 window, install/uninstall: see `docs/port/HARDWARE-CHECKLIST.md`.

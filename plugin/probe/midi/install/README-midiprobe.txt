@@ -6,7 +6,7 @@ does Ableton Live list several MIDI outputs of ONE plug-in (VST3 event output bu
 Install: unzip the whole zip, double-click install.cmd (Windows asks once for administrator rights), close Live, start it, rescan.
 Remove:  uninstall.cmd. It removes only the three folders listed in %ProgramData%\Verdandi MIDI Probe\installed.txt.
 
-Three plug-ins are installed (instruments). They differ only in how the 16 MIDI outputs are declared:
+Three plug-ins are installed (instruments, category Instrument|Synth, with one MIDI input like the Verdandi plug-in; Live refuses an instrument without it). They differ only in how the 16 MIDI outputs are declared:
   A  "Verdandi MIDI Probe A 16 buses"          16 outputs, all on by default.
   B  "Verdandi MIDI Probe B 1 main plus 15 off" 1 main output on, 15 more outputs of the same kind that are OFF by default.
   C  "Verdandi MIDI Probe C 15 aux"            1 main output on, 15 more declared as auxiliary (on by default).

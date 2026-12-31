@@ -33,7 +33,8 @@ static void play(const VST3::Hosting::Module::Ptr &mod, HostApplication &host, c
     FUnknownPtr<IAudioProcessor> proc(comp);
     CHECK(proc, "has IAudioProcessor");
     CHECK(comp->getBusCount(kEvent, kOutput) == 16, "16 event output buses declared");
-    CHECK(comp->getBusCount(kEvent, kInput) == 0, "no event input bus");
+    CHECK(comp->getBusCount(kEvent, kInput) == 1, "one event input bus");
+    { BusInfo bi{}; CHECK(comp->getBusInfo(kEvent, kInput, 0, bi) == kResultOk && bi.channelCount == 16 && (bi.flags & BusInfo::kDefaultActive) && bi.busType == BusTypes::kMain, "event input: 16 channels, main, default active"); comp->activateBus(kEvent, kInput, 0, 1); }
     CHECK(comp->getBusCount(kAudio, kOutput) == 1 && comp->getBusCount(kAudio, kInput) == 0, "one audio output, no audio input");
     bool active[16] = {};
     for (int i = 0; i < 16; i++) {
@@ -145,7 +146,7 @@ int main(int argc, char **argv) {
     const auto classes = factory.classInfos();
     for (auto &ci : classes) if (ci.category() == kVstAudioEffectClass) audio = &ci;
     CHECK(classes.size() == 2, "the module has two classes (processor, controller)");
-    CHECK(audio && audio->subCategories().size() == 1 && audio->subCategories()[0] == "Instrument", "category Instrument");
+    CHECK(audio && audio->subCategories().size() == 2 && audio->subCategories()[0] == "Instrument" && audio->subCategories()[1] == "Synth", "category Instrument|Synth (as the Verdandi plug-in)");
     const char *want[] = {"Verdandi MIDI Probe A 16 buses", "Verdandi MIDI Probe B 1 main plus 15 off", "Verdandi MIDI Probe C 15 aux"};
     CHECK(audio && variant >= 0 && variant < 3 && audio->name() == want[variant], "class name");
     if (!audio) return 2;
