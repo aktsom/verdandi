@@ -152,6 +152,33 @@ extern "C" void vmidi_win_host_allow(const char *names) {
     vmidi_monitor_poke();
 }
 extern "C" int vmidi_win_host_ports(char *buf, size_t n) { return vmidi_monitor_all_ports(buf, n); }
+// MIDI PORTS step 1: one line to the plug-in's log file (companion-test.log, the same file and place the plug-in uses: VERDANDI_COMPANION_LOG, else %USERPROFILE%\\Verdandi\\logs), with the time, and to stderr (norns.log).
+// Written by appending (the plug-in's own log thread has the file open too); when it cannot be written, the line is only in norns.log
+extern "C" void vmidi_win_log(const char *line) {
+    if (!line) return;
+    fprintf(stderr, "midi: %s\n", line);
+    std::string path;
+    if (const char *e = getenv("VERDANDI_COMPANION_LOG")) path = e;
+    if (path.empty()) {
+        const char *up = getenv("USERPROFILE");
+        if (!up || !*up) up = getenv("HOME");
+        if (up && *up) path = std::string(up) + "/Verdandi/logs/companion-test.log";
+    }
+    if (path.empty()) return;
+    time_t t = time(NULL);
+    struct tm tmv;
+#ifdef _WIN32
+    localtime_s(&tmv, &t);
+#else
+    localtime_r(&t, &tmv);
+#endif
+    char ts[48];
+    snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    FILE *f = fopen(path.c_str(), "ab");
+    if (!f) return;
+    fprintf(f, "%s.000 [companion %s] %s\n", ts, "midi", line);
+    fclose(f);
+}
 // MIDI PORTS step 1: a script stopped (or another one is loaded): the notes and pedals it left on any output port of this instance are let go. returns how many messages were written
 extern "C" unsigned vmidi_win_flush_outputs(void) {
     unsigned n = 0;
@@ -162,6 +189,7 @@ extern "C" unsigned vmidi_win_flush_outputs(void) {
     return n;
 }
 #endif
+extern "C" int vmidi_win_set_off_label(const char *label, int off) { return vmidi_monitor_label_set_off(label, off); }
 
 void vmidi_win_monitor_init(void) {
 #ifdef VERDANDI_COMPANION
@@ -180,6 +208,8 @@ void vmidi_win_monitor_init(void) {
                 fprintf(stderr, "midi: output ports: every output port of the system is a row in SYSTEM > DEVICES > MIDI, off until it is switched on (kept in %s with the project)\n", op.c_str());
             }
         }
+        vmidi_monitor_set_log(vmidi_win_log);
+        vmidi_win_log("MIDI ports: the log of the output rows is on (every switch, every open with the code WinMM answers)");
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
         fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");
         return;

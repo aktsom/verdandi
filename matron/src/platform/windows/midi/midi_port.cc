@@ -242,6 +242,10 @@ static double release_due_pend(vmidi_port *p, double now) {
     return -1;
 }
 
+/* what the backend said at the last failed open of this thread: "input: ..." / "output: ..." with the system's own words and code (for the log of the plug-in; the page gets the shorter note) */
+static __thread char LAST_OPEN_ERR[260];
+const char *vmidi_port_last_open_error(void) { return LAST_OPEN_ERR; }
+
 vmidi_port *vmidi_port_open(const vmidi_backend *be, int in_index, int out_index, const vmidi_hooks *hooks, const volatile uint8_t *clock_enabled, char *note, size_t noten) {
     vmidi_port *p = (vmidi_port *)calloc(1, sizeof *p);
     if (!p) return NULL;
@@ -252,10 +256,12 @@ vmidi_port *vmidi_port_open(const vmidi_backend *be, int in_index, int out_index
     pthread_mutex_init(&p->lock, NULL);
     pthread_cond_init(&p->cond, NULL);
     if (note && noten) note[0] = 0;
+    LAST_OPEN_ERR[0] = 0;
     char err[160] = "";
     int busy = 0;
     if (in_index >= 0) {
         p->in = be->open_in(in_index, rx, p, err, sizeof err, &busy);
+        if (!p->in) snprintf(LAST_OPEN_ERR, sizeof LAST_OPEN_ERR, "input: %s%s", busy ? "[busy] " : "", err[0] ? err : "no reason given");
         if (!p->in && note) {
             snprintf(note, noten, "%s", busy ? "held by another program (its input)" : (err[0] ? err : "the input did not open"));
         }
@@ -264,6 +270,10 @@ vmidi_port *vmidi_port_open(const vmidi_backend *be, int in_index, int out_index
     busy = 0;
     if (out_index >= 0) {
         p->out = be->open_out(out_index, err, sizeof err, &busy);
+        if (!p->out) {
+            size_t l = strlen(LAST_OPEN_ERR);
+            snprintf(LAST_OPEN_ERR + l, sizeof LAST_OPEN_ERR - l, "%soutput: %s%s", l ? "; " : "", busy ? "[busy] " : "", err[0] ? err : "no reason given");
+        }
         if (!p->out && note && !note[0]) {
             snprintf(note, noten, "%s", busy ? "held by another program (its output)" : (err[0] ? err : "the output did not open"));
         }

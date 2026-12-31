@@ -36,6 +36,8 @@ void vmidi_monitor_set_extra(const char *key, const char *name);
 void vmidi_monitor_set_allow(const char *names_or_null);
 /* MIDI PORTS step 1 (the plug-in's companion only; with the allow list set): every OUTPUT port of the system is listed in norns' device list too, for its output only (the input stays closed unless a mapping names it), off until
    it is switched on. The ones that are on are kept in this file (midi_outputs_conf.h: "on=<port name>"), which belongs to the instance and its project. NULL or "": nothing is listed beyond the old rules (the standalone, the tests). */
+/* the plug-in's companion: a function that writes one line to the plug-in's log (companion-test.log); NULL = none (the standalone). Used for the switches of the output rows and the list of output ports. */
+void vmidi_monitor_set_log(void (*fn)(const char *line));
 void vmidi_monitor_set_outputs(const char *path_or_null);
 /* the ports of the system that have an input, "\n" separated, in the names norns shows (opened or not). returns how many */
 int vmidi_monitor_all_ports(char *buf, size_t n);
@@ -44,6 +46,7 @@ int vmidi_monitor_all_ports(char *buf, size_t n);
 void vmidi_monitor_set_devices_conf(const char *path_or_null);
 /* P2s: switch ONE PORT (port_index, 0 based) of the device with this key on or off: writes the file (atomically), takes effect within one scan (that port leaves norns' list and comes back in the same slot, the other ports of the device are not touched). returns 1 done, 0 not a port of the last scan, -1 the file could not be written */
 int vmidi_monitor_set_off(const char *key, int port_index, int off);
+int vmidi_monitor_label_set_off(const char *label, int off); /* MIDI PORTS step 1: an output-only row by its label (no device needed): 1 done, 0 no such row, -1 not written */
 int vmidi_monitor_name_set_off(const char *name, int off); /* P2v: the plug-in's own device "Verdandi host", by its exact name: 1 done, 0 no file, -1 not written */
 /* 1 if every port of the device with this key is off now (of the last scan) */
 int vmidi_monitor_key_off(const char *key);

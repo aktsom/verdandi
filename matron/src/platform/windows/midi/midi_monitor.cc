@@ -2,6 +2,7 @@
 #include "midi_monitor.h"
 
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -46,6 +47,8 @@ static std::vector<std::string> OFFLABELS;               // normalised labels of
 static std::string OUT_PATH;                             // MIDI PORTS step 1: midi_outputs.conf of this instance ("" = the output rows are not listed: the standalone and the tests)
 static vmidi::outconf::Store OUTCONF;
 static long long OUT_STAMP = -1;
+static std::map<std::string, std::pair<std::string, int>> EXPLABEL; // normalised label of an output-only row -> (device key, port index)
+static std::map<std::string, bool> EXPOFF;               // MIDI PORTS step 1: normalised label of an output-only row -> is it off (this instance's own file); the page asks the monitor by label
 static std::map<std::string, std::vector<std::string>> EXPNAME; // key -> per port: the exact output name of an output-only row ("" = not one)
 static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
 
@@ -77,6 +80,18 @@ static void devconf_refresh(void) {
     if (st == DEVCONF_STAMP) return;
     DEVCONF_STAMP = st;
     vmidi::devconf::load(DEVCONF_PATH, &DEVCONF);
+}
+
+static void (*LOGFN)(const char *) = NULL;
+void vmidi_monitor_set_log(void (*fn)(const char *line)) { LOGFN = fn; }
+static void mlog(const char *fmt, ...) {
+    if (!LOGFN) return;
+    char b[600];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    LOGFN(b);
 }
 
 void vmidi_monitor_set_outputs(const char *path) {
@@ -181,6 +196,15 @@ int vmidi_monitor_scan(void) {
         pthread_mutex_unlock(&LK);
         if (changed && log_it) fprintf(stderr, "midi: the system's input ports (WinMM index, name as Windows gives it): %s\n", logline.empty() ? "none" : logline.c_str());
     }
+    if (LOGFN) {   // the system's output ports, with the numbers WinMM gives them, once and again when they change
+        std::string ol;
+        for (int i = 0; i < no; i++) ol += (i ? ", " : "") + std::string("out") + std::to_string(i) + "='" + outs[i] + "'";
+        static std::string LAST_OUTS = "-";
+        if (ol != LAST_OUTS) {
+            LAST_OUTS = ol;
+            mlog("the system's MIDI output ports (WinMM index, name as Windows gives it): %s", ol.empty() ? "none" : ol.c_str());
+        }
+    }
     {   // P2r: the file (when it changed) and which ports belong to a device that is off, before the allow list or anything else leaves devices out
         std::vector<std::string> offl, known;
         pthread_mutex_lock(&LK);
@@ -231,6 +255,8 @@ int vmidi_monitor_scan(void) {
     vmidi::outconf::Store outst = OUTCONF;
     pthread_mutex_unlock(&LK);
     std::map<std::string, std::vector<std::string>> expname;
+    std::map<std::string, bool> expoff;
+    std::map<std::string, std::pair<std::string, int>> explabel;
     for (auto &dd : all) {
         vmidi::Device &d = dd;
         if (allow_on) {
@@ -274,6 +300,8 @@ int vmidi_monitor_scan(void) {
                     if (d.port_off[k]) offn++;
                     expname[d.key].resize(d.nports);
                     expname[d.key][k] = ps[k].name;
+                    expoff[norm(port_label(d, k))] = d.port_off[k];
+                    explabel[norm(port_label(d, k))] = std::make_pair(d.key, k);
                 } else if (have && vmidi::devconf::is_off(DEVCONF, ps[k])) {
                     d.port_off[k] = true;
                     offn++;
@@ -287,9 +315,11 @@ int vmidi_monitor_scan(void) {
                 if (d.port_off[k] && !OFF_TOLD[tk]) {
                     OFF_TOLD[tk] = true;
                     fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing of it is opened\n", port_label(d, k).c_str());
+                    mlog("MIDI row '%s': OFF (nothing opened)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
                 } else if (!d.port_off[k] && OFF_TOLD[tk]) {
                     OFF_TOLD[tk] = false;
                     fprintf(stderr, "midi: %s is switched on\n", port_label(d, k).c_str());
+                    mlog("MIDI row '%s': ON (the output will be opened now)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
                 }
             }
         }
@@ -305,6 +335,8 @@ int vmidi_monitor_scan(void) {
     pthread_mutex_lock(&LK);
     SCAN = scan;
     EXPNAME = expname;
+    EXPOFF = expoff;
+    EXPLABEL = explabel;
     RAWNAMES = raw;
     VIRT = virt;
     std::vector<std::string> resync;
@@ -454,6 +486,14 @@ int vmidi_monitor_port_off(const char *label) {
     int r = 0;
     pthread_mutex_lock(&LK);
     devconf_refresh();
+    {   // MIDI PORTS step 1: an output-only row is answered by this instance's own file; the user-wide file does not govern it (the page used to ask only the user-wide list, which does not know these rows)
+        auto eo = EXPOFF.find(n);
+        if (eo != EXPOFF.end()) {
+            r = eo->second ? 1 : 0;
+            pthread_mutex_unlock(&LK);
+            return r;
+        }
+    }
     if (std::find(OFFLABELS.begin(), OFFLABELS.end(), n) != OFFLABELS.end()) r = 1;
     if (!r && !DEVCONF_PATH.empty() && std::find(KNOWNLABELS.begin(), KNOWNLABELS.end(), n) == KNOWNLABELS.end()) {   // a port that is not connected: by the saved name (the exact name Windows gave it is what the file holds, so only an exact name, or a whole-device or "contains" line, can match a label)
         vmidi::devconf::Seen s;
@@ -490,14 +530,16 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
             pthread_mutex_unlock(&LK);
             if (!ok) {
                 fprintf(stderr, "midi: could not write %s: the switch is not kept\n", OUT_PATH.c_str());
+                mlog("MIDI port '%s': the switch could NOT be written to %s (the file system refused): not kept", nm.c_str(), OUT_PATH.c_str());
                 return -1;
             }
             fprintf(stderr, "midi: output port '%s' switched %s by the page (this instance only; kept with the project)\n", nm.c_str(), off ? "off" : "on");
+            mlog("MIDI port '%s' (row of this instance, key %s port %d): switched %s by the page; written to %s", nm.c_str(), key, port_index + 1, off ? "OFF" : "ON", OUT_PATH.c_str());
             vmidi_monitor_poke_now();
             return 1;
         }
     }
-    if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); return 0; }
+    if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); mlog("MIDI switch for %s port %d: no row of this instance and no user file: nothing switched", key, port_index + 1); return 0; }
     for (auto &d : SCAN) {
         auto ps = PSEEN.find(d.key);
         if (ps == PSEEN.end()) continue;
@@ -507,7 +549,7 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
             if (d.key == key && k == port_index) { me = ps->second[k]; found = true; }
         }
     }
-    if (!found) { pthread_mutex_unlock(&LK); return 0; }
+    if (!found) { pthread_mutex_unlock(&LK); mlog("MIDI switch for %s port %d: not a port the monitor knows (not in its last scan): nothing switched", key, port_index + 1); return 0; }
     vmidi::devconf::Store st;
     vmidi::devconf::load(DEVCONF_PATH, &st);   // what another program wrote a moment ago is kept
     vmidi::devconf::set_off(&st, me, off != 0, seen);
@@ -524,6 +566,18 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
     fprintf(stderr, "midi: port '%s' switched %s by the page\n", me.name.c_str(), off ? "off" : "on");
     vmidi_monitor_poke_now();
     return 1;
+}
+
+int vmidi_monitor_label_set_off(const char *label, int off) {
+    if (!label || !*label) return 0;
+    std::string key;
+    int k = -1;
+    pthread_mutex_lock(&LK);
+    auto it = EXPLABEL.find(norm(label));
+    if (it != EXPLABEL.end()) { key = it->second.first; k = it->second.second; }
+    pthread_mutex_unlock(&LK);
+    if (k < 0) return 0;
+    return vmidi_monitor_set_off(key.c_str(), k, off);
 }
 
 // P2v: the device "Verdandi host" (the plug-in's own, it has no port of the system) is switched by name: the exact name is what the file holds

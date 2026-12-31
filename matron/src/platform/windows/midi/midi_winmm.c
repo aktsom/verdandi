@@ -134,7 +134,7 @@ static void *wm_open_in(int index, vmidi_rx_fn rx, void *user, char *err, size_t
         }
         char t[MAXERRORLENGTH] = "";
         midiInGetErrorTextA(r, t, sizeof t);
-        snprintf(err, en, "%s", t);
+        snprintf(err, en, "%s (WinMM code %u)", t, (unsigned)r);
         free(w);
         return NULL;
     }
@@ -179,7 +179,7 @@ static void *wm_open_out(int index, char *err, size_t en, int *busy) {
         }
         char t[MAXERRORLENGTH] = "";
         midiOutGetErrorTextA(r, t, sizeof t);
-        snprintf(err, en, "%s", t);
+        snprintf(err, en, "%s (WinMM code %u)", t, (unsigned)r);
         free(w);
         return NULL;
     }

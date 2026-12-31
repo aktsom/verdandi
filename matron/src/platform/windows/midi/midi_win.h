@@ -23,6 +23,10 @@ int vgrid_win_serialosc_stop(void);
 int vmidi_win_port_off(const char *label);
 /* MIDI PORTS step 1 (the plug-in only): lets go of the notes and pedals that are on at the output ports (a script stopped). returns the number of messages written */
 unsigned vmidi_win_flush_outputs(void);
+/* MIDI PORTS step 1 (the plug-in only): one line to companion-test.log (and norns.log) */
+void vmidi_win_log(const char *line);
+/* MIDI PORTS step 1 (the plug-in only): switch an output row by its label ("loopMIDI", "Name 2"); 1 done, 0 no such row, -1 not written. For a row that has no device because its port did not open */
+int vmidi_win_set_off_label(const char *label, int off);
 /* the UDP port of the OSC input (audio.conf osc_in_port=, default 9201, 0 = off) */
 int vmidi_win_osc_port(void);
 /* the MIDI layer in one table for the DEVICES page: devices, virtual cables, notes ("name: text\n..."), the OSC port, the clock statistics, the last route test. one text, "key=value" lines */

@@ -136,8 +136,19 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
         midi->win_osc = true;
     } else {
         p = vmidi_port_open(&vmidi_winmm_backend, f.in_idx[port_index], f.out_idx[port_index], &WIN_HOOKS, (const volatile uint8_t *)&midi->clock_enabled, note, sizeof note);
+#ifdef VERDANDI_COMPANION
+        if (vcomp_is_companion()) {   // MIDI PORTS step 1: every open of a port of the system and what WinMM answered, in companion-test.log
+            char ll[480];
+            snprintf(ll, sizeof ll, "open '%s' (WinMM input %d, output %d): %s%s%s", shown, f.in_idx[port_index], f.out_idx[port_index], p ? "OK" : "FAILED", p ? "" : ": ", p ? (note[0] ? note : "") : vmidi_port_last_open_error());
+            vmidi_win_log(ll);
+        }
+#endif
         if (p == NULL) {
-            vmidi_note_set(base->path, shown, note[0] ? note : "did not open");
+            char full[260];
+            const char *le = vmidi_port_last_open_error();
+            const char *cp = strstr(le, "(WinMM code");   // the number WinMM answered stays in the note (the page shows it in the row: "fail n"), also when the words are "held by another program"
+            snprintf(full, sizeof full, "%s%s%s", note[0] ? note : "did not open", (cp && !strstr(note, "WinMM code")) ? " " : "", (cp && !strstr(note, "WinMM code")) ? cp : "");
+            vmidi_note_set(base->path, shown, full);
             return -1;
         }
     }

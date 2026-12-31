@@ -74,8 +74,12 @@ static void devices() {
     OUTS = {"Verdandi", "Verdandi 2", "GS Synth", "Ableton Push 2", "MIDIOUT2 (Ableton Push 2)"};
 }
 
+static std::vector<std::string> LOGS;
+static void logfn(const char *l) { LOGS.push_back(l); }
+
 static int child(const char *path) {
     vmidi_monitor_init(&BE, &SINK, NULL);
+    vmidi_monitor_set_log(logfn);
     vmidi_monitor_set_allow("");
     vmidi_monitor_set_outputs(path);
     devices();
@@ -104,6 +108,7 @@ int main(int argc, char **argv) {
 
     // ---- the monitor
     vmidi_monitor_init(&BE, &SINK, NULL);
+    vmidi_monitor_set_log(logfn);
     vmidi_monitor_set_allow(""); // the companion: nothing is opened until a mapping names a port
     devices();
     // 0. no file given (the old behaviour, the standalone's and the P2k tests'): nothing is listed
@@ -126,11 +131,28 @@ int main(int argc, char **argv) {
         CHECK(n == 4 && !strstr(all, "GS Synth"), "the list of input ports (the MIDI MAP DEVICE row) is still inputs only (%d)", n);
     }
 
+    // 1b. what the page asks (by label) for an output row comes from this instance's file; a user-wide off line for the same name does not decide it
+    CHECK(vmidi_monitor_port_off("Verdandi") == 1 && vmidi_monitor_port_off("Verdandi 2") == 1, "the page asks by label: output rows are off");
+    CHECK(LOGS.size() >= 1 && LOGS[0].find("output ports") != std::string::npos, "the log line with the system's output ports and their WinMM numbers is written");
+
     // 2. switch ONE port on: it opens, once; nothing else
     int o0 = OPENS, c0 = CLOSES;
     CHECK(vmidi_monitor_set_off("winmm:verdandi", 0, 0) == 1, "Verdandi on");
     vmidi_monitor_scan();
     CHECK(OPENS - o0 == 1 && CLOSES == c0 && open_of("Verdandi") == 1 && off_of("Verdandi 2") == 1, "one port opened, the others still off");
+    CHECK(vmidi_monitor_port_off("Verdandi") == 0 && vmidi_monitor_port_off("Verdandi 2") == 1, "the page's answer by label follows: Verdandi on, Verdandi 2 off");
+    {
+        bool sw = false, row = false;
+        for (auto &l : LOGS) { sw = sw || (l.find("'Verdandi'") != std::string::npos && l.find("switched ON") != std::string::npos); row = row || l.find("MIDI row 'Verdandi': ON") != std::string::npos; }
+        CHECK(sw && row, "the log says the switch and the row's new state");
+    }
+    // a row without a device (its port did not open) is switched by its label
+    CHECK(vmidi_monitor_label_set_off("Verdandi", 1) == 1 && vmidi_monitor_label_set_off("nothing here", 1) == 0, "an output row is switched off by its label; an unknown label is no row");
+    vmidi_monitor_scan();
+    CHECK(open_of("Verdandi") == 0 && vmidi_monitor_port_off("Verdandi") == 1, "off again by label");
+    CHECK(vmidi_monitor_label_set_off("Verdandi", 0) == 1, "and on by label");
+    vmidi_monitor_scan();
+    o0 = OPENS - 1; c0 = CLOSES; // (the port was closed and opened again by the two switches: count from here as before)
     {
         vmidi::outconf::Store st;
         vmidi::outconf::load(path, &st);

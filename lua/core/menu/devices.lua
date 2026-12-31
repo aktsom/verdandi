@@ -258,10 +258,35 @@ local function onoff_on() return _norns ~= nil and _norns.midi_is_off ~= nil and
 local pending = {}   -- vport number -> {off = wanted state, at = time}
 local function onoff_now() return (util and util.time and util.time()) or os.clock() end
 local PENDING_SECONDS = 3
+-- MIDI PORTS step 1: a port that is on but did not open is not a device of the list; the MIDI layer keeps its reason ("name: held by another program (its output)", "name: ... (WinMM code n)"): the row says
+-- `held` or `fail n` (n = the code WinMM answered) instead of nothing. The text is asked once in a while, not at every redraw
+local note_cache = {at = -1000, text = ""}
+local function open_note_word(name)
+  if not (name and name ~= "none" and _norns and _norns.midi_status) then return nil end
+  local t = onoff_now()
+  if t - note_cache.at > 0.5 then
+    note_cache.at = t
+    note_cache.text = tostring(_norns.midi_status())
+  end
+  for line in note_cache.text:gmatch("[^\n]+") do
+    local body = line:match("^note=(.*)$")
+    if body and body:sub(1, #name + 2) == name .. ": " then
+      local rest = body:sub(#name + 3)
+      if rest:sub(1, 4) == "held" then return "held" end
+      local code = rest:match("code (%d+)")
+      return code and ("fail " .. code) or "fail"
+    end
+  end
+  return nil
+end
 local function onoff_word(i)
   if not onoff_on() then return nil end
   local vp = midi.vports[i]
   local dev = vp and vp.device
+  if vp and (dev == nil or dev.dev == nil) then
+    local w = open_note_word(vp.name)
+    if w then return w end
+  end
   local actual = nil
   if dev and dev.dev ~= nil then actual = _norns.midi_is_off(dev.dev) end -- (true, false or nil: not `and ... or`, which would turn false into nil)
   -- P2s: what the shared file says wins when it is not the same (another program switched this port: the device of the slot is replaced only at the next scan, up to 2 s later)
@@ -287,6 +312,14 @@ local function onoff_toggle(i)
   if not onoff_on() then return false end
   local vp = midi.vports[i]
   local dev = vp and vp.device
+  if (not dev or dev.dev == nil) and vp and open_note_word(vp.name) and _norns.midi_set_off_label then
+    -- MIDI PORTS step 1: the port is on but did not open (held, or an error): the row has no device; E3 switches it off by its name (the file), as for any row
+    if _norns.midi_set_off_label(vp.name, true) then
+      pending[i] = {off = true, at = onoff_now()}
+      return true
+    end
+    return false
+  end
   if not dev or dev.dev == nil then return false end
   local actual = _norns.midi_is_off(dev.dev)
   if actual == nil then return false end
@@ -773,7 +806,7 @@ m.redraw = function()
             local word = onoff_word(m.pos+(j-1))
             if marks_on() then
               local room = 127 - screen.text_extents(prefix)
-              if word then room = room - screen.text_extents("off") - 6 end
+              if word then room = room - screen.text_extents(word) - 6 end
               screen.text(prefix .. entry_name(midi.vports[m.pos+(j-1)], room))
             else
               screen.text(clip(prefix .. midi.vports[m.pos+(j-1)].name, 127))

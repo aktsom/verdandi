@@ -44,6 +44,7 @@ typedef struct vmidi_stats {
 typedef struct vmidi_port vmidi_port;
 
 /* in_index / out_index: -1 = none. *clock_enabled is read for every realtime byte (NULL = always). returns NULL if neither opened; `note` then (or when only one side opened) says in plain words what is wrong */
+const char *vmidi_port_last_open_error(void); /* the backend's words (and code) for the last failed open of this thread; "" when it did not fail */
 vmidi_port *vmidi_port_open(const vmidi_backend *be, int in_index, int out_index, const vmidi_hooks *hooks, const volatile uint8_t *clock_enabled, char *note, size_t noten);
 /* an input that has no driver behind it: bytes come through vmidi_port_push() (the OSC input). it has no output */
 vmidi_port *vmidi_port_new_push(const vmidi_hooks *hooks, const volatile uint8_t *clock_enabled);

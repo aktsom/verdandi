@@ -186,6 +186,24 @@ do
   eq(redraws, 1 + 0, "nothing more changed: no more redraws")
 end
 
+-- MIDI PORTS step 1: a port that is on but did not open has no device: the row says why, in the words of the MIDI layer (held / fail n), and E3 switches it off by its name
+do
+  local statusline = "backend=WinMM\nnote=loopMIDI: held by another program (its output) (WinMM code 4)\nnote=loop 02: output did not open (WinMM code 2)\n"
+  _norns.midi_status = function() return statusline end
+  local labels = {}
+  _norns.midi_set_off_label = function(label, off) labels[#labels + 1] = label .. ":" .. tostring(off); return true end
+  midi.vports[5].name = "loopMIDI"; midi.vports[5].device = nil
+  midi.vports[6].name = "loop 02"; midi.vports[6].device = nil
+  m.pos = 5
+  eq(row_at(1).right, "held", "a port that is held by another program: the row says held")
+  eq(row_at(2).right, "fail 2", "a port that did not open: the row says fail and the code WinMM answered")
+  local nn = #labels
+  T = T + 1; m.enc(3, 1)
+  eq(labels[nn + 1], "loopMIDI:true", "E3 on a row without a device switches it off by its name")
+  midi.vports[5].name = "none"; midi.vports[6].name = "none"
+  _norns.midi_status = nil
+end
+
 -- a build that has no switch (Linux, macOS): no word, E3 does nothing, the page draws as before
 _norns.midi_is_off, _norns.midi_set_off = nil, nil
 m.pos = 1
