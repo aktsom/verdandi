@@ -131,6 +131,9 @@ void vcomp_set_text(const char *text) {
 uint64_t vcomp_show_seq(void) {
     return mapped ? cipc_load(&C.sh->plug_show_seq) : 0;
 }
+uint64_t vcomp_panic_seq(void) {
+    return mapped ? cipc_load(&C.sh->plug_panic_seq) : 0;
+}
 void vcomp_set_window_hidden(int hidden) {
     if (mapped) cipc_store(&C.sh->comp_win_hidden, hidden ? 1u : 0u);
 }

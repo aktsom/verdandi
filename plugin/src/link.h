@@ -52,6 +52,7 @@ class CompanionLink {
     uint64_t diagSeen_ = 0; // P2q: the debug lines about claims already logged
     uint64_t pushSeen_ = 0; // P2o: the handovers of the active instance already looked at (supervisor thread)
     uint64_t showSent_ = 0; // P2h: the presses of the show/hide button already handed to the companion (the supervisor thread only)
+    uint64_t panicSent_ = 0; // version 15: the presses of the MIDI panic parameter already handed to the companion (the supervisor thread only)
     void logTrouble(double secs);
     void logMidiSummary(double secs);
     void logDevices(double secs);

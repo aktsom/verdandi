@@ -175,10 +175,86 @@ extern "C" void vmidi_win_log(const char *line) {
     char ts[48];
     snprintf(ts, sizeof ts, "%04d-%02d-%02d %02d:%02d:%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
     FILE *f = fopen(path.c_str(), "ab");
+    for (int tries = 0; !f && tries < 5; tries++) {   // the plug-in's log thread may have the file open for a moment
+        struct timespec w = {0, 20 * 1000000L};
+        nanosleep(&w, NULL);
+        f = fopen(path.c_str(), "ab");
+    }
     if (!f) return;
     fprintf(f, "%s.000 [companion %s] %s\n", ts, "midi", line);
     fclose(f);
 }
+// ---- MIDI PANIC (the plug-in only). Silences everything that has left Verdandi: on EVERY MIDI output that is enabled now (each port that is open for output, and the "Verdandi host" output unless it is switched off), on all 16 channels:
+// CC 120 (all sound off), CC 123 (all notes off), and a note off for each of the 128 notes. Two ways in: the PANIC row of SYSTEM > DEVICES > MIDI (_norns.midi_panic) and the plug-in's host parameter "MIDI panic" (the shared memory counter
+// plug_panic_seq). A thread does the work, one channel at a time with a short pause (the host's event list and a driver's buffer are not flooded with 2000 messages at once). A press while one runs is not stacked.
+// A script's own idea of held notes is not touched. Nothing else about any output changes.
+static volatile int PANIC_REQ;
+static volatile int PANIC_BUSY;
+static pthread_t PANIC_TH;
+static bool PANIC_STARTED;
+static volatile int PANIC_STOP;
+
+static void panic_do(const char *why) {
+    struct Tgt { std::string name; vmidi_port *port; };
+    std::vector<Tgt> tg;
+    pthread_mutex_lock(&OLK);
+    for (auto &o : OPEN) {
+        if (vmidi_port_has_output(o.port)) {
+            vmidi_port_ref(o.port);
+            tg.push_back({o.name, o.port});
+        }
+    }
+    pthread_mutex_unlock(&OLK);
+    const bool host = !vcomp_host_out_is_off();
+    std::string names;
+    for (auto &t : tg) names += (names.empty() ? "" : ", ") + std::string("'") + t.name + "'";
+    char head[700];
+    snprintf(head, sizeof head, "MIDI PANIC (%s): CC 120, CC 123 and 128 note-offs on 16 channels to %u output port(s)%s%s; the 'Verdandi host' output: %s", why, (unsigned)tg.size(), names.empty() ? "" : ": ", names.c_str(), host ? "yes" : "no (it is switched off)");
+    vmidi_win_log(head);
+    uint8_t buf[130 * 3];
+    unsigned sent_ports = 0, host_fail = 0;
+    for (unsigned ch = 0; ch < 16; ch++) {
+        size_t n = 0;
+        buf[n++] = (uint8_t)(0xb0 | ch); buf[n++] = 120; buf[n++] = 0;
+        buf[n++] = (uint8_t)(0xb0 | ch); buf[n++] = 123; buf[n++] = 0;
+        for (unsigned k = 0; k < 128; k++) { buf[n++] = (uint8_t)(0x80 | ch); buf[n++] = (uint8_t)k; buf[n++] = 0; }
+        for (auto &t : tg) if (vmidi_port_send(t.port, buf, n) >= 0 && ch == 0) sent_ports++;
+        if (host && vcomp_host_midi_out(buf, n) < 0) host_fail++;
+        struct timespec w = {0, 8 * 1000000L};
+        nanosleep(&w, NULL);
+    }
+    for (auto &t : tg) vmidi_port_unref(t.port);
+    snprintf(head, sizeof head, "MIDI PANIC done: %u of %u port(s) accepted the messages%s", sent_ports, (unsigned)tg.size(), host_fail ? "; the 'Verdandi host' output refused some (it was switched off meanwhile)" : "");
+    vmidi_win_log(head);
+}
+
+static void *panic_run(void *) {
+    uint64_t seen = vcomp_panic_seq(); // a count left over from an earlier companion of this plug-in is not a press
+    while (!PANIC_STOP) {
+        struct timespec w = {0, 10 * 1000000L};
+        nanosleep(&w, NULL);
+        const char *why = NULL;
+        uint64_t now = vcomp_panic_seq();
+        if (now != seen) { seen = now; why = "the host parameter 'MIDI panic'"; }
+        if (__atomic_exchange_n(&PANIC_REQ, 0, __ATOMIC_ACQ_REL)) why = "the PANIC row of SYSTEM > DEVICES > MIDI";
+        if (why) panic_do(why);
+    }
+    return NULL;
+}
+extern "C" void vmidi_win_panic(void) { __atomic_store_n(&PANIC_REQ, 1, __ATOMIC_RELEASE); }
+static void panic_start(void) {
+    if (PANIC_STARTED) return;
+    PANIC_STARTED = true;
+    PANIC_STOP = 0;
+    pthread_create(&PANIC_TH, NULL, panic_run, NULL);
+}
+static void panic_stop(void) {
+    if (!PANIC_STARTED) return;
+    PANIC_STOP = 1;
+    pthread_join(PANIC_TH, NULL);
+    PANIC_STARTED = false;
+}
+
 // MIDI PORTS step 1: a script stopped (or another one is loaded): the notes and pedals it left on any output port of this instance are let go. returns how many messages were written
 extern "C" unsigned vmidi_win_flush_outputs(void) {
     unsigned n = 0;
@@ -209,6 +285,7 @@ void vmidi_win_monitor_init(void) {
             }
         }
         vmidi_monitor_set_log(vmidi_win_log);
+        panic_start();
         vmidi_win_log("MIDI ports: the log of the output rows is on (every switch, every open with the code WinMM answers)");
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
         fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");
@@ -240,6 +317,7 @@ void vmidi_win_monitor_init(void) {
 void vmidi_win_monitor_deinit(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
+        panic_stop();
         vmidi_win_flush_outputs(); // MIDI PORTS step 1: the instance ends in an orderly way: what hangs on the output ports is let go first
         vmidi_monitor_stop();
         return;

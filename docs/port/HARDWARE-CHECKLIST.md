@@ -1195,3 +1195,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] A script sending on a chosen channel plays only the Live track set to that port and channel.
 - [ ] Hanging notes: a held note ends when the port is switched off, the script is stopped, or the device is removed from the track.
 - [ ] Two ports on at once; two Verdandi instances (or the standalone and the plug-in) on one port: what the second one shows (held, or shared).
+
+## MIDI ports fix round 2 [owner]
+- [ ] Switch loopMIDI on, save the Live project, close Live, reopen: the row is still on and the sound arrives on the right channel; a port left off stays off.
+- [ ] MIDI panic: the PANIC row in DEVICES > MIDI and the host parameter "MIDI panic" (mapped to a Push pad) silence a held note on every enabled output.
+- [ ] LIVE MAP page: guide line explains the row, the selected row has a bar, the key hint is not cut.
+- [ ] Two ports on at once; two instances on one port (held, or notes merge).

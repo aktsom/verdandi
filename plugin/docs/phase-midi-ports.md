@@ -42,3 +42,26 @@ What the owner saw: rows listed (all off) as built; E3 shows `on`, after about 3
 * **In the row:** a port that is on but did not open shows `held` (another program has it) or `fail n` (n = the code WinMM answered) where `on` / `off` stands; the same words as before are on the MIDI routes page (the line now ends with the code). E3 on such a row switches it off (by its name, since it has no device); the retry every 3 s goes on while it is on.
 * Font and size are the same as the `on` / `off` word; the name is shortened to make room for the longer word.
 * Windows only, plug-in only: the standalone writes no such lines and shows no such word (its monitor has no log function and no output rows).
+
+## Fix round 2 (the owner's test of f456b0a: rows stay on, awake splits channels; the setting was lost on save and reopen)
+**Change 1, the lost setting. Cause found in code (tag: [code], not reproduced on Windows):** `csn_path_ok()` in `comp_snap.cc` is the whitelist of files a project snapshot may write back into the instance's home when the project is opened. `midi_outputs.conf` was not on it, so `csn_restore` counted it as "refused" and never wrote it. The save side was fine (`companion_snapshot.lua` collects the file). Because the home folder is a fresh one at every start, every row came back off. Fixed: the file name is on the whitelist (only that exact name; `restart/midi_outputs.conf` and `midi_outputs.conf.tmp1` stay refused). Test: `comp_snap_test` (path rule, and a snapshot with two ports is written back as the same file).
+**Why the later switches (18:51 to 18:52) were not in the log: not proven.** In code every switch ends in a log line; the likeliest cause is that the log file could not be opened for a moment (the plug-in's own log thread has it open) and the line was dropped. Not shown: whether those switches reached the file. Now: every switch asked by the page is logged first, in the entry of the switch function (`the page asks: switch '...' ON/OFF`), and the log writer retries the open five times (20 ms apart).
+**New log lines (companion-test.log):**
+* at save: `state SAVED: the project keeps a snapshot of N bytes; midi_outputs.conf: ports on: 'loopMIDI', 'loop 02'` (or `no port on`, or `the snapshot holds no midi_outputs.conf`), and from norns `project snapshot: midi_outputs.conf is in the project snapshot with N port(s) on: ...` when the content changes;
+* at load: `state RESTORED: the project hands over midi_outputs.conf: ports on: ...`; the monitor says `midi_outputs.conf found at <path>: N port(s) are on in this project: ...` or `not found`;
+* per port: `MIDI row 'X': ON, restored from the project (midi_outputs.conf) ...`, followed by the open line;
+* a project port that is not in the system (a deleted loopMIDI port): `project port 'X' is on in midi_outputs.conf but is not in the system now: no row, nothing opened, the project still keeps it`; when it returns, `is back in the system`. The project loads cleanly in that case.
+
+## Change 2, MIDI panic
+* **Row:** SYSTEM > DEVICES > MIDI has a PANIC row above slot 1 (E2 up from slot 1; the title line says `E2 UP: PANIC`). K3 or E3 fires it, no confirmation; the row says `SENT` for 1.2 s. Plug-in only (the row exists only where `_norns.midi_panic` exists).
+* **Host button:** a visible, automatable parameter "MIDI panic" (id 104, 2 states). 0 to 1 fires it, back to 0 re-arms it. It is **not one of the 128 LIVE MAP slots**: it is a separate fixed parameter placed after the slots, not saved in the map. Protocol version 15 (`plug_panic_seq`).
+* **What is sent:** to the "Verdandi host" output (if on) and every port that is open, on all 16 channels: CC 120 (all sound off), CC 123 (all notes off) and a note-off for each of the 128 notes, one channel at a time (8 ms apart). Log: `MIDI PANIC (why): ... to N output port(s): names`, then `MIDI PANIC done`. The port's own bookkeeping of held notes is cleared by it.
+* A script's own idea of held notes is not changed. Ports opened for MIDI MAP (a Push, for example) are also open outputs and get the same bytes (note-offs can clear pad lights until the script sends them again).
+
+## Change 3, LIVE MAP page
+* The guide no longer repeats the row's name: line 1 says what the row is (`Not in a slot`, `Slot 3. K3: remove`, `Group of params`, `Cannot be mapped`), line 2 what the keys do (`K3: add to slot 5`, `K1+K3: rename`). A name the row had to cut is shown in full on line 1.
+* The selected row has a filled bar at the left edge (all rows are indented by the same 5 pixels); the selected slot in the SLOTS view has a box around it.
+* No more cut-off hint: every guide line is at most 21 characters (tested), same font and size 8 as the page.
+
+## Not changed
+macOS, Linux and the standalone: the whitelist entry is in the Windows companion code; the panic, the host button and the new log lines exist only where the companion functions exist (gated by `VERDANDI_COMPANION` and `_norns.midi_panic`); `livemap.lua` runs only in the plug-in. Not testable here: Windows build of the glue (CI), Live, Push, loopMIDI.

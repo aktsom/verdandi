@@ -381,6 +381,7 @@ tresult PLUGIN_API CompanionProcessor::getState(IBStream *state) {
     {   // P2c: the snapshot of the settings (script, params, mods, system settings, grid slots, audio settings): nothing else of the folder, no audio, tape or samples
         std::string snap = dropRestartOnly(info_->getSnapshot()); // P2k: what is for a restart only is not the project's
         if (snap.size() > kMaxSnap) snap.clear();
+        logText(&tag_, ("state SAVED: the project keeps a snapshot of " + std::to_string(snap.size()) + " bytes; " + outputsForLog(snap)).c_str()); // MIDI PORTS: which output ports go into the Live project
         if (!snap.empty()) {
             s.writeInt32u(kChunkSnap);
             s.writeInt32u((uint32_t)snap.size());
@@ -513,6 +514,7 @@ tresult PLUGIN_API CompanionProcessor::setState(IBStream *state) {
     {   // P2c: what the project handed over about devices and settings (so that a project that comes back without them can be told from one that never had them), and whether the companion had started already
         std::string one = newRec;
         for (auto &c : one) if (c == '\n') c = ';';
+        logText(&tag_, ("state RESTORED: the project hands over " + outputsForLog(newSnap)).c_str()); // MIDI PORTS: which output ports come back with the Live project
         std::string t = "state RESTORED: record of real grids and arcs: " + (one.empty() ? std::string("(none)") : one) + "; snapshot of settings: " + std::to_string(newSnap.size()) + " bytes; companion already started: " + (wasStarted ? "YES" : "no");
         logText(&tag_, t.c_str());
     }
@@ -848,6 +850,19 @@ tresult PLUGIN_API CompanionProcessor::process(ProcessData &data) {
                 int32 loff = 0;
                 ParamValue lv = 0;
                 if (queue->getPoint(pts - 1, loff, lv) == kResultTrue) info_->lmFromHost((int)(id - kParamLiveBase), lv); // (a change goes to norns by the supervisor thread; nothing here allocates or waits)
+                continue;
+            }
+            if (kLiveMap && id == (ParamID)kParamPanic) { // version 15: the MIDI panic button: every change from 0 to 1 is a press (every point of the block is looked at); going back to 0 arms it again
+                for (int32 p = 0; p < pts; p++) {
+                    int32 poff = 0;
+                    ParamValue pv = 0;
+                    if (queue->getPoint(p, poff, pv) != kResultTrue) continue;
+                    if (pv > 0.5) {
+                        if (!panicArmed_) { panicArmed_ = true; info_->panicRequests.fetch_add(1, std::memory_order_relaxed); }
+                    } else {
+                        panicArmed_ = false;
+                    }
+                }
                 continue;
             }
             if (id >= kParamMidiBase) {

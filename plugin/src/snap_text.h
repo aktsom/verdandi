@@ -42,4 +42,48 @@ inline std::string dirtyView(const std::string &snap) {
     });
 }
 
+// MIDI PORTS step 1 (fix round 2): the text of one entry of a snapshot (for the log: which ports the project keeps). found = false when the entry is not there
+inline std::string snapEntry(const std::string &snap, const std::string &rel, bool *found) {
+    if (found) *found = false;
+    if (snap.compare(0, 7, "VSNAP1\n") != 0) return "";
+    size_t p = 7;
+    while (p < snap.size()) {
+        if (snap.compare(p, 3, "@@ ") != 0) return "";
+        size_t q = p + 3;
+        char *e = nullptr;
+        unsigned long len = std::strtoul(snap.c_str() + q, &e, 10);
+        if (e == snap.c_str() + q || *e != ' ') return "";
+        size_t nameStart = (size_t)(e - snap.c_str()) + 1;
+        size_t nl = snap.find('\n', nameStart);
+        if (nl == std::string::npos) return "";
+        size_t dataStart = nl + 1, end = dataStart + len;
+        if (end > snap.size()) return "";
+        if (snap.compare(nameStart, nl - nameStart, rel) == 0) {
+            if (found) *found = true;
+            return snap.substr(dataStart, len);
+        }
+        if (end < snap.size() && snap[end] == '\n') end++;
+        p = end;
+    }
+    return "";
+}
+
+// the ports an entry "midi_outputs.conf" lists as on, as text for the log: 'loopMIDI', 'loop 02' (or "none"); "(the project holds no midi_outputs.conf)" when the entry is not there
+inline std::string outputsForLog(const std::string &snap) {
+    bool found = false;
+    std::string t = snapEntry(snap, "midi_outputs.conf", &found);
+    if (!found) return "(the snapshot holds no midi_outputs.conf: no port was switched on)";
+    std::string out;
+    size_t pos = 0;
+    while (pos <= t.size()) {
+        size_t e = t.find('\n', pos);
+        if (e == std::string::npos) e = t.size();
+        std::string l = t.substr(pos, e - pos);
+        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+        if (l.compare(0, 3, "on=") == 0 && l.size() > 3) out += (out.empty() ? "'" : ", '") + l.substr(3) + "'";
+        pos = e + 1;
+    }
+    return out.empty() ? "midi_outputs.conf: no port on" : "midi_outputs.conf: ports on: " + out;
+}
+
 } // namespace companion

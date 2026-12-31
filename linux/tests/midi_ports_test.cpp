@@ -232,6 +232,23 @@ int main(int argc, char **argv) {
         CHECK(count_msgs(0x80, 62, -1) == 0 && count_msgs(0x83, 70, -1) == 0, "nothing for 62 (the script ended it) or for the note that ended with velocity 0");
         CHECK(count_msgs(0xb0, 64, 0) == 1 && count_msgs(0xb0, 123, 0) == 1 && count_msgs(0xb2, 123, 0) == 1 && count_msgs(0xb3, 123, -1) == 0, "pedal up on ch1, all-notes-off on the channels with notes (not ch4: nothing hung)");
         CHECK(vmidi_port_flush(p) == 0, "a second flush has nothing to let go");
+        {   // MIDI PANIC: CC 120, CC 123 and a note off for each of the 128 notes, on 16 channels (as midi_win.cc sends it, one channel at a time): the port's own tracking of held notes is cleared by it
+            uint8_t on[] = {0x91, 50, 100, 0x9f, 51, 100};
+            vmidi_port_send(p, on, sizeof on);
+            SENT.clear();
+            for (unsigned ch = 0; ch < 16; ch++) {
+                uint8_t buf[130 * 3];
+                size_t k = 0;
+                buf[k++] = (uint8_t)(0xb0 | ch); buf[k++] = 120; buf[k++] = 0;
+                buf[k++] = (uint8_t)(0xb0 | ch); buf[k++] = 123; buf[k++] = 0;
+                for (unsigned note = 0; note < 128; note++) { buf[k++] = (uint8_t)(0x80 | ch); buf[k++] = (uint8_t)note; buf[k++] = 0; }
+                vmidi_port_send(p, buf, k);
+            }
+            CHECK(SENT.size() == 16 * 130 * 3, "panic: 130 messages on each of the 16 channels all reached the port (%zu bytes)", SENT.size());
+            CHECK(count_msgs(0xb0, 120, 0) == 1 && count_msgs(0xbf, 123, 0) == 1 && count_msgs(0x80, 0, 0) == 1 && count_msgs(0x8f, 127, 0) == 1 && count_msgs(0x85, 64, 0) == 1, "panic: CC 120 and CC 123 on channel 1 and 16, note offs 0 .. 127 on every channel");
+            SENT.clear();
+            CHECK(vmidi_port_flush(p) == 0, "after a panic the port holds no note and no pedal any more: nothing more to let go on close");
+        }
         // close: what hangs goes before close_out
         uint8_t m6[] = {0x95, 40, 100};
         vmidi_port_send(p, m6, sizeof m6);

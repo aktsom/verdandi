@@ -442,3 +442,6 @@ The P2c wording of these used the same numbers for other questions; to keep them
 ## D-MIDIPORTS-1: MIDI ports, step 1 (owner's decisions; built)
 - One port first; a channel -> port page is not wanted now. Max for Live check skipped. The script writes through its own device slot (DEVICES > MIDI). "Verdandi host" and "all MIDI on one output" stay as they are.
 - All Windows output ports are listed, off until switched on; the choice is per project (instance file in the snapshot), not global. Design changes: `phase-midi-ports.md`.
+
+## D-MIDIPANIC-1: the MIDI panic button in Live (owner asked to be told whether it costs a LIVE MAP slot)
+Chosen: a separate fixed host parameter "MIDI panic" (id 104, after the 128 slots; not in the map, not saved). All 128 slots stay free. Alternative (one of the slots) rejected. Protocol 14 to 15 for the counter. Row in DEVICES > MIDI for the keys.

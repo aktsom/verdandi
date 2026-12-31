@@ -335,6 +335,17 @@ end
 m.onoff_toggle = onoff_toggle
 onoff_word_sig = function(i) return onoff_word(i) or "" end
 
+-- MIDI PANIC (the plug-in's norns only: _norns.midi_panic exists there and nowhere else): a row "PANIC" above slot 1 of the MIDI list (E2 up from slot 1). K3 or E3 on it silences every output that is on
+local function panic_on() return _norns ~= nil and _norns.midi_panic ~= nil end
+local function panic_fire()
+  if not panic_on() then return false end
+  _norns.midi_panic()
+  m.panic_at = onoff_now()
+  return true
+end
+m.panic_fire = panic_fire
+m.panic_on = panic_on
+
 local function set_len_for_list()
   if m.section == "midi" then
     m.len = 16
@@ -476,6 +487,9 @@ m.key = function(n,z)
       m.len = #m.list
       m.pos = 1
       _menu.redraw()
+    elseif n==3 and z==1 and m.section == "midi" and m.pos == 0 and panic_on() then
+      panic_fire()
+      _menu.redraw()
     elseif n==3 and z==1 then
       m.last_pos = m.pos
       m.refresh()
@@ -554,6 +568,15 @@ m.enc = function(n,delta)
   end
   sync_list()
   if m.mode == "serialosc" or m.mode == "confirm_serialosc" or m.mode == "virmidi" or m.mode == "confirm_virmidi" then return end
+  if n==3 and m.mode == "list" and m.section == "midi" and m.pos == 0 and panic_on() then
+    local t = onoff_now()
+    if t - last_e3 >= E3_GAP then
+      panic_fire()
+      _menu.redraw()
+    end
+    last_e3 = t
+    return
+  end
   if n==3 and m.mode == "list" and m.section == "midi" and onoff_on() then
     -- P2r: E3 switches the device of this row on or off (one switch per turn of the knob)
     local t = onoff_now()
@@ -565,7 +588,7 @@ m.enc = function(n,delta)
   end
   if n==2 then
     prev_pos = m.pos
-    m.pos = util.clamp(m.pos + delta, 1, m.len)
+    m.pos = util.clamp(m.pos + delta, (m.mode == "list" and m.section == "midi" and panic_on()) and 0 or 1, m.len)
     if prev_pos ~= m.pos then
       _menu.redraw()
     end
@@ -757,6 +780,12 @@ m.redraw = function()
     screen.move(0,10)
     screen.level(4)
     screen.text(string.upper(m.section))
+    if m.section == "midi" and panic_on() and m.pos > 0 then
+      screen.move(127, 10)
+      screen.level(2)
+      screen.text_right("E2 UP: PANIC")
+      screen.move(0, 10)
+    end
     -- Linux: a port that another program holds is skipped (and added by itself when it is free): said at the right of the title
     if m.section == "midi" then
       local n, names = midi_busy()
@@ -796,7 +825,13 @@ m.redraw = function()
       if m.section == "midi" then
         for j = 1,4 do
           screen.move(0,10*j+20)
-          if m.pos+(j-1) <= m.len then
+          if m.pos+(j-1) == 0 then
+            -- the PANIC row: the same font; "SENT" for a moment after it was pressed
+            screen.level(j == 1 and 15 or 3)
+            screen.text("PANIC")
+            screen.move(127, 10*j+20)
+            screen.text_right((m.panic_at and onoff_now() - m.panic_at < 1.2) and "SENT" or "K3")
+          elseif m.pos+(j-1) <= m.len then
             local prefix = m.pos+(j-1)..". "
             if j == 1 then
               screen.level(15)

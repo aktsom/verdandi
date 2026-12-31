@@ -217,6 +217,8 @@ static int _adc_rev(lua_State *l);
 static int _osc_send(lua_State *l);
 #ifdef VERDANDI_COMPANION
 static int _companion_note(lua_State *l);
+static int _midi_panic(lua_State *l);
+static int _companion_midi_log(lua_State *l);
 static int _companion_claim(lua_State *l);
 static int _companion_claim_tape(lua_State *l);
 static int _companion_mkdir(lua_State *l);
@@ -829,6 +831,8 @@ void w_init(void) {
     lua_register_norns("companion_replace", &_companion_replace); // P2e: a file written under a temporary name replaces the real one in one step (a half-written file is never seen)
     lua_register_norns("companion_running", &_companion_running); // P2e: which other plug-in instances run the same script
     lua_register_norns("companion_status", &_companion_status);   // P2e: a line for the plug-in's status window
+    lua_register_norns("midi_panic", &_midi_panic);                 // MIDI PANIC: silences every enabled MIDI output (the DEVICES page's PANIC row); only in the companion
+    lua_register_norns("companion_midi_log", &_companion_midi_log); // a line into companion-test.log (the plug-in's log file) from Lua; only in the companion
     lua_register_norns("companion_note", &_companion_note); // plug-in fix round: a line for norns.log (stderr) from Lua; only in the companion
     lua_register_norns("companion_dev_wanted", &_companion_dev_wanted);       // P2b: real grids and arcs of this plug-in instance (lua/core/companion_devices.lua); only in the companion
     lua_register_norns("companion_dev_choice", &_companion_dev_choice);
@@ -1883,6 +1887,23 @@ int _adc_rev(lua_State *l) {
 }
 
 #ifdef VERDANDI_COMPANION
+extern "C" void vmidi_win_panic(void);
+extern "C" void vmidi_win_log(const char *line);
+/***
+ * the plug-in companion only: MIDI panic (CC 120, CC 123 and a note off for each note, on all 16 channels, to every enabled MIDI output)
+ * @function midi_panic */
+int _midi_panic(lua_State *l) {
+    (void)l;
+    vmidi_win_panic();
+    return 0;
+}
+/***
+ * the plug-in companion only: one line into companion-test.log (and norns.log)
+ * @function companion_midi_log */
+int _companion_midi_log(lua_State *l) {
+    vmidi_win_log(luaL_checkstring(l, 1));
+    return 0;
+}
 /***
  * the plug-in companion only: one line of text into norns.log (stderr), for what a script or a mod does that the plug-in cannot see from outside (a grid key at a handler)
  * @function companion_note

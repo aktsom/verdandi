@@ -32,6 +32,7 @@ static std::map<std::string, std::string> EXTRA;        // key -> name
 static std::map<std::string, std::string> NOTES;        // key -> "name: text"
 static std::map<std::string, bool> IGNORE_TOLD;
 static std::map<std::string, bool> OFF_TOLD;
+static std::map<std::string, bool> RESTORE_TOLD; // MIDI PORTS step 1: the output rows said to be on from the project
 static std::vector<std::string> VIRT;
 static bool ALLOW_ALL;                                   // P2l: the list holds "*" (the plug-in's ANY): every port is opened, as in the standalone
 static bool ALLOW_ON;                                    // P2k: only the ports named in ALLOW are opened (the companion)
@@ -108,7 +109,11 @@ static void outconf_refresh(void) {
     long long st = vmidi::devconf::stamp(OUT_PATH);
     if (st == OUT_STAMP) return;
     OUT_STAMP = st;
-    vmidi::outconf::load(OUT_PATH, &OUTCONF);
+    bool found = vmidi::outconf::load(OUT_PATH, &OUTCONF);
+    std::string l;
+    for (auto &n : OUTCONF.on) l += (l.empty() ? "" : ", ") + std::string("'") + n + "'";
+    if (found) mlog("midi_outputs.conf found at %s: %u port(s) are on in this project: %s", OUT_PATH.c_str(), (unsigned)OUTCONF.on.size(), l.empty() ? "none" : l.c_str());
+    else mlog("midi_outputs.conf not found at %s: no output port is on (a new project, or the project had none on)", OUT_PATH.c_str());
 }
 
 void vmidi_monitor_set_extra(const char *key, const char *name) {
@@ -254,6 +259,15 @@ int vmidi_monitor_scan(void) {
     outconf_refresh();
     vmidi::outconf::Store outst = OUTCONF;
     pthread_mutex_unlock(&LK);
+    if (out_rows && LOGFN) {   // a port the project has on that is not in the system now (unplugged, a loopMIDI port that was deleted): said once; the line stays in the file, and the row comes back when the port does
+        static std::map<std::string, bool> ABSENT_TOLD;
+        for (auto &n : outst.on) {
+            bool here = false;
+            for (auto &o : vo) here = here || vmidi::devconf::exact(n, o);
+            if (!here && !ABSENT_TOLD[n]) { ABSENT_TOLD[n] = true; mlog("project port '%s' is on in midi_outputs.conf but is not in the system now: no row, nothing opened, the project still keeps it (it comes back when the port does)", n.c_str()); }
+            if (here && ABSENT_TOLD[n]) { ABSENT_TOLD[n] = false; mlog("project port '%s' is back in the system: its row follows the file again", n.c_str()); }
+        }
+    }
     std::map<std::string, std::vector<std::string>> expname;
     std::map<std::string, bool> expoff;
     std::map<std::string, std::pair<std::string, int>> explabel;
@@ -314,10 +328,15 @@ int vmidi_monitor_scan(void) {
                 std::string tk = d.key + "|" + std::to_string(k);
                 if (d.port_off[k] && !OFF_TOLD[tk]) {
                     OFF_TOLD[tk] = true;
+                    RESTORE_TOLD[tk] = false;
                     fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing of it is opened\n", port_label(d, k).c_str());
                     mlog("MIDI row '%s': OFF (nothing opened)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
+                } else if (d.exposed[k] && !d.port_off[k] && !OFF_TOLD[tk] && !RESTORE_TOLD[tk]) {
+                    RESTORE_TOLD[tk] = true;   // on from the first scan: it comes from the project's file (this instance's midi_outputs.conf)
+                    mlog("MIDI row '%s': ON, restored from the project (midi_outputs.conf): its output will be opened now [output-only row of this instance]", port_label(d, k).c_str());
                 } else if (!d.port_off[k] && OFF_TOLD[tk]) {
                     OFF_TOLD[tk] = false;
+                    RESTORE_TOLD[tk] = true; // (said as "switched on": not a restore from the project)
                     fprintf(stderr, "midi: %s is switched on\n", port_label(d, k).c_str());
                     mlog("MIDI row '%s': ON (the output will be opened now)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
                 }

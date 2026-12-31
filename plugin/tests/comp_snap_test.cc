@@ -114,6 +114,14 @@ int main(int argc, char **argv) {
         CHECK(st.find("script = '/home/we/dust/code/awake/awake.lua'") != std::string::npos, "system.state: the script path is back");
         CHECK(st.find("mix.output = -12") != std::string::npos, "system.state: the mixer setting is back");
     }
+    {   // MIDI PORTS step 1, fix round 2: the output ports an instance switched on (midi_outputs.conf) are part of the project: they were refused when a project was reopened (the file was not on the list of paths a snapshot may hold)
+        std::string home6 = dir + "/id-outputs/home";
+        CHECK(csn_path_ok("midi_outputs.conf") && !csn_path_ok("restart/midi_outputs.conf") && !csn_path_ok("midi_outputs.conf.tmp1"), "midi_outputs.conf is a path a snapshot may hold (and nothing like it)");
+        std::string sn = "VSNAP1\n" + entry("midi_outputs.conf", "# Verdandi\non=loopMIDI\non=loop 02\n");
+        int w = csn_restore(sn.c_str(), home6.c_str(), rep, sizeof rep);
+        CHECK(w == 1 && slurp(home6 + "/midi_outputs.conf") == "# Verdandi\non=loopMIDI\non=loop 02\n", "reopen: midi_outputs.conf is written back with both ports");
+        CHECK(std::string(rep).find("refused") == std::string::npos, "and nothing is refused");
+    }
     {   // P2k: "restart/" entries (the look, the MIDI MAP settings, the screen window) are written to the home under the name after "restart/"; a file that is there stays; other names after restart/ are refused
         std::string home4 = dir + "/id-restart/home";
         CHECK(csn_path_ok("restart/box.conf") && csn_path_ok("restart/midimap.conf") && csn_path_ok("restart/screen-window.conf") && !csn_path_ok("restart/audio.conf") && !csn_path_ok("restart/../x") && !csn_path_ok("restart/"), "the restart-only paths");

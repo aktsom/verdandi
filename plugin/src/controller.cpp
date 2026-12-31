@@ -53,6 +53,11 @@ tresult PLUGIN_API CompanionController::initialize(FUnknown *context) {
             UString128 t(lmTitles_[i].c_str());
             parameters.addParameter(new Parameter(static_cast<const TChar *>(t), (ParamID)(kParamLiveBase + i), nullptr, 0.0, 0, ParameterInfo::kCanAutomate, kRootUnitId, static_cast<const TChar *>(t)));
         }
+        // version 15: the MIDI panic button, a fixed parameter AFTER the 128 slots (the slots keep their places on Push and in Live's lists): 0 -> 1 fires it, back to 0 arms it again. It is not a slot and is not saved with the project
+        {
+            UString128 pt("MIDI panic");
+            parameters.addParameter(new Parameter(static_cast<const TChar *>(pt), (ParamID)kParamPanic, nullptr, 0.0, 1, ParameterInfo::kCanAutomate, kRootUnitId, static_cast<const TChar *>(pt)));
+        }
         lmT0_ = std::chrono::steady_clock::now();
         lmTimerCreate();
     }

@@ -114,6 +114,20 @@ function M.window_text()
   return "pin=" .. ((on == true or on == 1) and "1" or "0") .. "\n"
 end
 
+--- MIDI PORTS step 1: what the project snapshot holds of the output ports (midi_outputs.conf), said in companion-test.log when it changes: the plug-in saves the newest snapshot with the Live project
+local outputs_said = false
+function M.note_outputs(text)
+  local list = {}
+  for line in tostring(text or ""):gmatch("[^\r\n]+") do
+    local v = line:match("^on=(.+)$")
+    if v then list[#list + 1] = "'" .. v .. "'" end
+  end
+  local now = text and ("midi_outputs.conf is in the project snapshot with " .. #list .. " port(s) on: " .. (#list > 0 and table.concat(list, ", ") or "none")) or "midi_outputs.conf is not in the project snapshot (no file: no port was ever switched on in this instance)"
+  if now == outputs_said then return end
+  outputs_said = now
+  if _norns and _norns.companion_midi_log then _norns.companion_midi_log("project snapshot: " .. now .. " (the plug-in saves this with the Live project)") end
+end
+
 --- the text of the snapshot now (nil when there is nothing to keep)
 function M.collect()
   local parts, size, n = {"VSNAP1\n"}, 7, 0
@@ -134,6 +148,7 @@ function M.collect()
   add(PARAMS_REL, M.pending and M.pending.text or M.params_text())
   add(WINDOW_REL, M.window_text())
   for _, f in ipairs(M.files()) do add(f[1], read_all(f[2])) end
+  M.note_outputs(read_all(home() .. "/midi_outputs.conf"))
   if n == 0 then return nil end
   return table.concat(parts)
 end

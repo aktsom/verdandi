@@ -114,6 +114,7 @@ struct SharedInfo {
     std::atomic<uint64_t> linkCompPid{0};
     // P2h: the button "Show or hide the norns window" (window thread counts, the supervisor copies the count to the shared memory) and what the companion says about its window
     std::atomic<uint64_t> showRequests{0};
+    std::atomic<uint64_t> panicRequests{0}; // version 15: presses of the host parameter "MIDI panic" (counted by the audio thread, handed to the companion by the link thread)
     std::atomic<bool> normsWinHidden{false};
     std::atomic<double> compTempo{0}, compPpq{0};
     std::atomic<uint64_t> compFlags{0}, compLastMidi{0}, compJumps{0};

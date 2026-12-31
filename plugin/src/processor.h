@@ -105,6 +105,7 @@ class CompanionProcessor : public Steinberg::Vst::AudioEffect {
     uint32_t seenEpoch_ = 0;
     bool priming_ = true, wasOffline_ = false, offlineSaid_ = false, wasRunning_ = false;
     uint64_t blockNo_ = 0;
+    bool panicArmed_ = false; // version 15: the MIDI panic parameter is up (a press counts again after it went back to 0); the audio thread only
     cipc_midi mbuf_[256];
     uint32_t nMidi_ = 0;
     bool traceCtl_ = false;  // P2j: VERDANDI_PUSH_TRACE=1 in the host's environment: every controller point the host gives is logged (block, point number, value, offset)

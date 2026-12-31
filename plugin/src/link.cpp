@@ -323,6 +323,14 @@ void CompanionLink::publishStats() {
         }
         info_->normsWinHidden.store(cipc_load(&s->comp_win_hidden) != 0, std::memory_order_relaxed);
     }
+    {   // version 15: the host parameter "MIDI panic": every press is one count in the shared memory (the companion silences every MIDI output at each count)
+        uint64_t want = info_->panicRequests.load(std::memory_order_relaxed);
+        if (want != panicSent_) {
+            cipc_store(&s->plug_panic_seq, cipc_load(&s->plug_panic_seq) + (want - panicSent_));
+            log("MIDI panic: the host parameter 'MIDI panic' was pressed (" + std::to_string(want - panicSent_) + " time(s)): asked norns to silence every MIDI output");
+            panicSent_ = want;
+        }
+    }
     info_->linkUnderruns.store(cipc_load(&s->plug_underruns), std::memory_order_relaxed);
     info_->linkDropped.store(cipc_load(&s->plug_dropped_blocks), std::memory_order_relaxed);
     info_->linkCompBlocks.store(cipc_load(&s->comp_blocks), std::memory_order_relaxed);

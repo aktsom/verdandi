@@ -1,5 +1,5 @@
 --- LIVE MAP page (PARAMS > LIVE >). Only reachable in the SINGLE plug-in's norns (core/menu/params.lua shows the row only when core/livemap says it is available).
--- Keys: E2 scroll, K3 act on the row, K1+K3 rename a mapped row, K2 back. A one-line guide at the bottom says what K3 does here.
+-- Keys: E2 scroll, K3 act on the row, K1+K3 rename a mapped row, K2 back. The two guide lines at the bottom say what the selected row is and what the keys do (they do not repeat the row's name).
 -- @module menu.livemap
 
 local LM = require 'core/livemap'
@@ -90,24 +90,27 @@ function P.guide()
   elseif k == "sysgroup" then
     return "K3: norns' own params"
   end
-  -- a group or a param: line 1 is its name in full (a name of more than 21 characters takes both lines), line 2 says what K3 does
+  -- a group or a param. The row already shows the name, so the guide does not repeat it: line 1 says what the row is (where it stands), line 2 what the keys do. Only a name that the row had to cut (14 characters for a param,
+  -- 17 for a group, 20 for a row that cannot be mapped) is given in full on line 1, because nothing else shows it; line 2 is then the short form of the hint
   local e = row.e
   local name = e.name or e.short or e.id or ""
-  local act
-  if k == "grp" then act = "K3: open"
-  elseif k == "np" then act = "Not offered: " .. (WHY[e.why] or "type")
-  else
-    local id = e.id
-    local n = LM.slot_of(id)
-    if not LM.on then act = "Mapping off: K3 no"
-    elseif n then act = "K3: remove K1+K3 name"
-    else
-      local f = LM.first_free()
-      act = f and ("K3: add to slot " .. f) or "All 128 slots used"
-    end
+  local cut = (k == "grp" and 17) or (k == "np" and 20) or 14
+  local long = #name > cut
+  if k == "grp" then
+    return long and fit(name, 21) or "Group of params", "K3: open"
+  elseif k == "np" then
+    return long and fit(name, 21) or "Cannot be mapped", "Type: " .. (WHY[e.why] or "this type")
   end
-  if #name > 21 then return fit(name, 21), fit(name:sub(22), 21) end
-  return name, act
+  local n = LM.slot_of(e.id)
+  if not LM.on then return long and fit(name, 21) or "Mapping is off", "Turn it on at the top" end
+  if n then
+    if long then return fit(name, 21), "Slot " .. n .. ". K3: remove" end
+    return "Slot " .. n .. ". K3: remove", "K1+K3: rename"
+  end
+  local f = LM.first_free()
+  if long then return fit(name, 21), f and ("K3: add to slot " .. f) or "All 128 slots used" end
+  if not f then return "Not in a slot", "All 128 slots used" end
+  return "Not in a slot", "K3: add to slot " .. f
 end
 
 -- splits a one-line guide into at most two lines of GUIDE_MAX characters (at a space)
@@ -288,6 +291,7 @@ local function draw_slots()
     local miss = LM.missing(n)
     local lvl = (n == P.cell) and 15 or (s and (s.state == "M" and (miss and 7 or 9) or 4) or 2)
     screen.level(lvl)
+    if n == P.cell then screen.level(15); screen.rect(x - 1.5, y - 1, 8, 6); screen.stroke(); screen.level(lvl) end -- the marker of the selected slot: a box around it
     if s and s.state == "M" and not miss then
       screen.rect(x, y, 5, 4); screen.fill()
     elseif s and miss then -- (missing: an open box with a dot, so that it can be told from a retired slot)
@@ -339,8 +343,11 @@ function P.redraw()
       local l, rt = row_text(row)
       local y = 18 + i * 9
       local sel = P.top + i == P.pos
+      if sel then   -- the marker of the selected row: a filled bar at the left edge (all rows are indented the same, so the text does not jump)
+        screen.level(15); screen.rect(0, y - 7, 2, 9); screen.fill()
+      end
       screen.level(sel and 15 or (row.kind == "np" and 3 or 6))
-      screen.move(0, y); screen.text(l)
+      screen.move(5, y); screen.text(l)
       screen.move(127, y); screen.text_right(rt)
     end
   end

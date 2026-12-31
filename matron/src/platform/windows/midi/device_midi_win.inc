@@ -260,6 +260,13 @@ int dev_midi_win_set_off(void *self, int off) {
     if (base == NULL || base->path == NULL || strncmp(base->path, "winmm:", 6) != 0) {
         return 0;
     }
+#ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion()) {   // MIDI PORTS step 1: every switch the page asks for is in the log, before and whatever follows (a switch that is not seen in the log did not reach this function)
+        char ll[300];
+        snprintf(ll, sizeof ll, "the page asks: switch '%s' (key %s, port %u) %s", base->name ? base->name : "?", base->path, ((struct dev_midi *)self)->port_index + 1, off ? "OFF" : "ON");
+        vmidi_win_log(ll);
+    }
+#endif
     return vmidi_monitor_set_off(base->path, (int)((struct dev_midi *)self)->port_index, off);
 }
 

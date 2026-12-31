@@ -25,6 +25,8 @@ int vmidi_win_port_off(const char *label);
 unsigned vmidi_win_flush_outputs(void);
 /* MIDI PORTS step 1 (the plug-in only): one line to companion-test.log (and norns.log) */
 void vmidi_win_log(const char *line);
+/* MIDI PANIC (the plug-in only): asks for it (the PANIC row of the DEVICES page); the worker thread silences every enabled MIDI output */
+void vmidi_win_panic(void);
 /* MIDI PORTS step 1 (the plug-in only): switch an output row by its label ("loopMIDI", "Name 2"); 1 done, 0 no such row, -1 not written. For a row that has no device because its port did not open */
 int vmidi_win_set_off_label(const char *label, int off);
 /* the UDP port of the OSC input (audio.conf osc_in_port=, default 9201, 0 = off) */

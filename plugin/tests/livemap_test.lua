@@ -320,7 +320,7 @@ check(G() == "K3: mapping on", "guide on the mapping row: " .. G())
 local SYSROW = 7
 local function enter_sys() P.pos = SYSROW; P.key(3, 1) end
 enter_sys(); check(P.cur == "sys" and #P.rows() == #LM.eligible(), "SYSTEM > opens norns' own params")
-P.pos = 1; check(G() == "out level" and select(2, G()) == "Mapping off: K3 no", "guide: mapping off: " .. tostring(select(2, G())))
+P.pos = 1; check(G() == "Mapping is off" and select(2, G()) == "Turn it on at the top", "guide: mapping off: " .. tostring(select(2, G())))
 P.key(2, 1); check(P.cur == nil and P.pos == SYSROW, "K2 goes back to the top, the cursor is where it was")
 P.pos = 1; P.key(3, 1)
 check(LM.on and P.hint, "mapping on: the first-time hint shows")
@@ -329,9 +329,10 @@ P.redraw(); P.key(3, 1); check(not P.hint, "any key ends the hint")
 P.key(3, 1); check(LM.on == false and not P.hint, "off again")
 P.key(3, 1); check(LM.on and not P.hint, "the hint only shows the first time")
 enter_sys(); P.pos = 1
-local g1, g2 = G(); check(g1 == "out level" and g2 == "K3: add to slot 1", "guide: " .. g1 .. " / " .. tostring(g2))
+local g1, g2 = G(); check(g1 == "Not in a slot" and g2 == "K3: add to slot 1", "guide: " .. g1 .. " / " .. tostring(g2))
+check(g1 ~= "out level", "the guide does not repeat the name of the row")
 P.key(3, 1); check(LM.slot_of("output_level") == 1, "K3 adds")
-g1, g2 = G(); check(g1 == "out level" and g2 == "K3: remove K1+K3 name", "guide on a mapped row: " .. g1 .. " / " .. tostring(g2))
+g1, g2 = G(); check(g1 == "Slot 1. K3: remove" and g2 == "K1+K3: rename", "guide on a mapped row (the word rename is there, both lines fit): " .. g1 .. " / " .. tostring(g2))
 P.key(1, 1); P.key(3, 1); P.key(1, 0); check(LM.slots[1].name == "renamed", "K1+K3 renames")
 P.key(2, 1); P.pos = 2; check(G() == "Turn on Configure in Live, then K3", "guide send: " .. G()); check(guide_ok(G()), "guide wraps")
 P.key(3, 1); check(touch_seq >= 1 and LM.touch_wait ~= nil, "K3 on SEND TOUCHES sends")
@@ -492,13 +493,13 @@ P.enter()
 check(#P.rows() == 7 + 5, "page top: 6 actions, SYSTEM, 5 script entries (" .. #P.rows() .. ")")
 P.pos = 8; local a1, a2 = P.guide(); check(a1 == "filter frequency" and a2 == "K3: add to slot 1", "guide on a script param: " .. a1 .. " / " .. tostring(a2))
 P.key(3, 1); check(LM.slot_of("cutoff", "mlre") == 1, "K3 adds a script param")
-a1, a2 = P.guide(); check(a2 == "K3: remove K1+K3 name", "guide on a mapped script param: " .. tostring(a2))
-P.pos = 10; a1, a2 = P.guide(); check(a1 == "voice 1" and a2 == "K3: open", "guide on a group: " .. a1 .. " / " .. tostring(a2))
+a1, a2 = P.guide(); check(a1 == "filter frequency" and a2 == "Slot 1. K3: remove", "guide on a mapped script param with a name the row cuts: " .. tostring(a1) .. " / " .. tostring(a2))
+P.pos = 10; a1, a2 = P.guide(); check(a1 == "Group of params" and a2 == "K3: open", "guide on a group: " .. a1 .. " / " .. tostring(a2))
 P.key(3, 1); check(P.cur == params.lookup["g1"] and #P.rows() == 5 and P.pos == 1, "K3 opens the group")
 P.redraw()
-P.pos = 2; a1, a2 = P.guide(); check(a1 == "mode" and a2 == "Not offered: option", "guide on an option: " .. a1 .. " / " .. tostring(a2))
+P.pos = 2; a1, a2 = P.guide(); check(a1 == "Cannot be mapped" and a2 == "Type: option", "guide on an option: " .. a1 .. " / " .. tostring(a2))
 P.key(3, 1); check(type(P.msg) == "table" and P.msg[2] == "Not offered: option", "K3 on an option says why")
-P.pos = 5; a1, a2 = P.guide(); check(a2 == "Not offered: button", "guide on a momentary button: " .. tostring(a2))
+P.pos = 5; a1, a2 = P.guide(); check(a2 == "Type: button", "guide on a momentary button: " .. tostring(a2))
 P.pos = 1; P.key(3, 1); check(LM.slot_of("v1_level", "mlre") == 2 and LM.slots[2].name == "voice 1", "K3 adds a param inside a group: " .. tostring(LM.slots[2] and LM.slots[2].name))
 P.key(2, 1); check(P.cur == nil and P.pos == 10, "K2 leaves the group, the cursor is where it was")
 P.pos = 12; P.key(3, 1); P.pos = 1; a1, a2 = P.guide()
@@ -548,6 +549,31 @@ check(table.concat(rows3, ","):find("LIVE") == nil, "no LIVE MAP: the list is ED
 local m4, rows4 = menu_rows(true)
 check(m4.mode_pos == 4 and table.concat(rows4, ","):find("LIVE >", 1, true), "with LIVE MAP: a fourth row LIVE >")
 cap = true
+
+-- the selected row has a marker: a filled bar at the left edge of its line (and a box around the selected slot); the other rows have none
+do
+  local rects, fills = {}, 0
+  local saved = screen
+  screen = setmetatable({}, {__index = function(_, k) return function(...) if k == "rect" then rects[#rects + 1] = {...} elseif k == "fill" then fills = fills + 1 end end end})
+  P = require 'core/menu/livemap'
+  P.view = "list"; P.cur = nil; P.hint = false; P.msg = nil; P.pos = 2; P.top = 1
+  P.redraw()
+  local bars = 0
+  for _, r in ipairs(rects) do if r[1] == 0 and r[3] == 2 then bars = bars + 1 end end
+  check(bars == 1 and fills == 1, "the selected row has one marker bar at the left (" .. bars .. " bars, " .. fills .. " fills)")
+  rects = {}
+  P.pos = 3; P.redraw()
+  bars = 0
+  for _, r in ipairs(rects) do if r[1] == 0 and r[3] == 2 then bars = bars + 1 end end
+  check(bars == 1, "and it moves with the cursor (" .. bars .. ")")
+  rects = {}
+  P.view = "slots"; P.cell = 5; P.redraw()
+  local boxes = 0
+  for _, r in ipairs(rects) do if r[3] == 8 and r[4] == 6 then boxes = boxes + 1 end end
+  check(boxes == 1, "the selected slot has a box around it (" .. boxes .. ")")
+  P.view = "list"
+  screen = saved
+end
 
 print(fails == 0 and "livemap_test: all passed" or ("livemap_test: " .. fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

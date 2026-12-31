@@ -796,6 +796,17 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         }
         CHECK(n == 128 && allOk, "LM-A: 128 visible, automatable, continuous parameters named Slot 001 .. Slot 128 (%d)", n);
         CHECK(!lmHasParam(D, kParamLiveBase + 128) && !lmHasParam(D, kParamLiveBase - 1), "LM-A: no more and no fewer");
+        { // version 15: the MIDI panic button: one more visible, automatable parameter with two steps, NOT one of the 128 slots
+            int seen = 0; bool ok = false;
+            for (int k = 0; k < D.ctrl->getParameterCount(); k++) {
+                ParameterInfo pi{};
+                D.ctrl->getParameterInfo(k, pi);
+                if (pi.id != (ParamID)kParamPanic) continue;
+                seen++;
+                ok = (pi.flags & ParameterInfo::kCanAutomate) && !(pi.flags & ParameterInfo::kIsHidden) && pi.stepCount == 1 && lmTitle(D, kParamPanic) == "MIDI panic";
+            }
+            CHECK(seen == 1 && ok && !(kParamPanic >= kParamLiveBase && kParamPanic < kParamLiveBase + 128), "LM-A: 'MIDI panic' is a visible button parameter of its own (%d), not a LIVE MAP slot", seen);
+        }
         { // the test parameters (Gain, Test value, Test tones) are not listed to the host: hidden, not automatable (the same as the MIDI controllers and the state revision)
             int seen = 0; bool hid = true;
             for (int k = 0; k < D.ctrl->getParameterCount(); k++) {
@@ -941,6 +952,28 @@ static void scenarioLiveMap(const VST3::Hosting::Module::Ptr &mod, HostApplicati
         lmPump(D, 3, 10);
         D.params.clearQueue();
         CHECK(fileHas(inF, "9 0.7500"), "LM-D: a slot's value from the host reaches norns: %s", fileText(inF).c_str());
+        { // version 15: the MIDI panic button: 0 -> 1 is a press; staying up is not another press; back to 0 and up again is
+            size_t pm = logMark();
+            sendParam(D, kParamPanic, 1.0);
+            lmPump(D, 3, 10);
+            D.params.clearQueue();
+            sendParam(D, kParamPanic, 1.0);
+            lmPump(D, 3, 10);
+            D.params.clearQueue();
+            for (int i = 0; i < 100 && logCountSince(pm, "MIDI panic: the host parameter") < 1; i++) lmPump(D, 1, 10);
+            CHECK(logCountSince(pm, "MIDI panic: the host parameter") == 1, "PANIC: one press counted; the value staying up is not another (%d)", logCountSince(pm, "MIDI panic: the host parameter"));
+            sendParam(D, kParamPanic, 0.0);
+            lmPump(D, 3, 10);
+            D.params.clearQueue();
+            sendParam(D, kParamPanic, 1.0);
+            lmPump(D, 3, 10);
+            D.params.clearQueue();
+            for (int i = 0; i < 100 && logCountSince(pm, "MIDI panic: the host parameter") < 2; i++) lmPump(D, 1, 10);
+            CHECK(logCountSince(pm, "MIDI panic: the host parameter") == 2, "PANIC: released and pressed again: counted again (%d)", logCountSince(pm, "MIDI panic: the host parameter"));
+            sendParam(D, kParamPanic, 0.0);
+            lmPump(D, 2, 10);
+            D.params.clearQueue();
+        }
         sendParam(D, kParamLiveBase + 9, 0.75);   // the same value again: no change, nothing goes
         lmPump(D, 5, 10);
         D.params.clearQueue();

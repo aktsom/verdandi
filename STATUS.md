@@ -1,3 +1,6 @@
+## MIDI ports fix round 2 (owner's test of f456b0a) - built, waiting for CI and the owner's test
+- Lost setting after save/reopen: cause found in code (the snapshot whitelist refused `midi_outputs.conf`); fixed + tested (`comp_snap_test`); log lines for save, load and every restored port. MIDI panic (DEVICES > MIDI row, and host parameter "MIDI panic", separate from the 128 LIVE MAP slots). LIVE MAP page: guide without repeated name, marker for the selected row, hint fits. Docs: `plugin/docs/phase-midi-ports.md` "Fix round 2". NOT tested here: Windows glue (CI), Live, Push, loopMIDI.
+
 ## MIDI ports step 1, fix round 1 (the owner's test of f7b28f2: the row goes back to off after 3 s) - built, waiting for CI and the owner's log
 - Found in code (not reproduced): the page took the word from the user-wide list, which does not know the new rows. Fixed (the instance's file answers for output rows). Cause of the owner's case NOT proven.
 - Every open of a port, every switch and the system's output ports (with WinMM numbers) now go to `companion-test.log` (`[companion midi]`), failures with the WinMM code; the row says `held` or `fail n` for a port that is on but did not open; E3 switches such a row off.

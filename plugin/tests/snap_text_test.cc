@@ -13,6 +13,15 @@ int main() {
     CHECK(dropRestartOnly("") == "", "no text");
     CHECK(dropRestartOnly("VSNAP1\n@@ 99 x\nshort") == "VSNAP1\n@@ 99 x\nshort", "a cut text is returned as it is");
     CHECK(dropRestartOnly("VSNAP1\n" + a + b) == "VSNAP1\n" + a, "the last entry too");
+    {   // MIDI PORTS step 1 (fix round 2): the log says which output ports the project keeps
+        using companion::outputsForLog;
+        std::string o = entry("midi_outputs.conf", "# Verdandi\non=loopMIDI\non=loop 02\n");
+        CHECK(outputsForLog("VSNAP1\n" + a + o + c) == "midi_outputs.conf: ports on: 'loopMIDI', 'loop 02'", "the ports of the project are listed for the log");
+        CHECK(outputsForLog("VSNAP1\n" + a + entry("midi_outputs.conf", "# Verdandi\n")) == "midi_outputs.conf: no port on", "a file with no port on");
+        CHECK(outputsForLog("VSNAP1\n" + a + c).find("no midi_outputs.conf") != std::string::npos, "no file in the snapshot is said so");
+        CHECK(outputsForLog("").find("no midi_outputs.conf") != std::string::npos, "no snapshot at all");
+        CHECK(dropRestartOnly("VSNAP1\n" + a + o) == "VSNAP1\n" + a + o, "the outputs file is part of the project: kept when the restart-only entries are dropped");
+    }
     if (!fails) printf("snap_text: all passed\n");
     return fails != 0;
 }
