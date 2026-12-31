@@ -21,6 +21,8 @@ int vgrid_win_serialosc_status(char *buf, size_t n);
 int vgrid_win_serialosc_stop(void);
 /* P2r: does this port label ("Name", "Name 2") or device name belong to a MIDI device that is switched off (also one that is not connected)? 1 yes. Used by the MIDI MAP DEVICE row for "(off)" */
 int vmidi_win_port_off(const char *label);
+/* MIDI PORTS step 1 (the plug-in only): lets go of the notes and pedals that are on at the output ports (a script stopped). returns the number of messages written */
+unsigned vmidi_win_flush_outputs(void);
 /* the UDP port of the OSC input (audio.conf osc_in_port=, default 9201, 0 = off) */
 int vmidi_win_osc_port(void);
 /* the MIDI layer in one table for the DEVICES page: devices, virtual cables, notes ("name: text\n..."), the OSC port, the clock statistics, the last route test. one text, "key=value" lines */

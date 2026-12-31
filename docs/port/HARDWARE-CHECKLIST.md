@@ -1188,3 +1188,10 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] For each: add it as an instrument on a MIDI track; add a second MIDI track with MIDI From = the first track. Count the entries of the second chooser and read their names. Pick each entry, record a clip, read the notes (pitch 48 + 3 (n - 1), channel n). Not the MIDI Monitor.
 - [ ] The window text lists the declared buses and what the host activated (Win32 window not compiled-tested here beyond CI).
 - [ ] uninstall.cmd removes only the three folders.
+
+## MIDI ports, step 1 (Windows 11, loopMIDI, Ableton Live 12.4) [owner]
+- [ ] loopMIDI ports "Verdandi" and "Verdandi 2" exist; Live: Preferences > MIDI: Track on for the input of each, output off.
+- [ ] SYSTEM > DEVICES > MIDI in the plug-in lists the ports as rows, all `off`; E3 switches one `on`; reopening the project keeps it.
+- [ ] A script sending on a chosen channel plays only the Live track set to that port and channel.
+- [ ] Hanging notes: a held note ends when the port is switched off, the script is stopped, or the device is removed from the track.
+- [ ] Two ports on at once; two Verdandi instances (or the standalone and the plug-in) on one port: what the second one shows (held, or shared).

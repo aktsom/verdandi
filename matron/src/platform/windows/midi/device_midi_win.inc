@@ -149,6 +149,7 @@ int dev_midi_init(void *self, unsigned int port_index, bool multiport_device) {
     midi->win_port = p;
     midi->win_push = false;
 #ifdef VERDANDI_COMPANION
+    if (vcomp_is_companion() && !f.extra) vmidi_port_set_flush(p, 1); // MIDI PORTS step 1: notes a script leaves on an output are let go when the port goes (switched off, removed, the instance ends) or the script stops
     if (vcomp_is_companion() && !f.extra && vmidi_port_has_input(p) && vcomp_name_is_push(f.name)) {
         vmidi_port_set_gate(p, vcomp_push_gate_fn, NULL, 80000.0);
         vcomp_push_readers(1);

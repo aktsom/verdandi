@@ -94,6 +94,9 @@ jobs:
           "$RUNNER_TEMP/midi_devices_conf_test"
           g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src linux/tests/midi_onoff_test.cpp matron/src/platform/windows/midi/midi_monitor.cc -o "$RUNNER_TEMP/midi_onoff_test"
           "$RUNNER_TEMP/midi_onoff_test"
+          # MIDI PORTS step 1: every output port is a row (off until switched on, the choice in the instance's own file), two ports open at once, hanging notes let go on close / flush, a held port says so
+          g++ -std=c++17 -O1 -Wall -Wextra -pthread -Imatron/src linux/tests/midi_ports_test.cpp matron/src/platform/windows/midi/midi_monitor.cc matron/src/platform/windows/midi/midi_port.cc -o "$RUNNER_TEMP/midi_ports_test"
+          "$RUNNER_TEMP/midi_ports_test"
           NORNS_PLATFORM=windows lua5.3 linux/tests/midi_onoff_page_test.lua
           NORNS_PLATFORM=windows lua5.3 linux/tests/midi_page_windows_test.lua
           lua5.3 plugin/tests/companion_log_test.lua

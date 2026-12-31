@@ -50,6 +50,11 @@ struct vmidi_port {
     struct { double t; uint8_t n, b[HELD_BYTES]; } held[HELD];
     size_t held_head, held_count;
     unsigned long long gate_dropped, gate_replayed;
+
+    /* MIDI PORTS step 1 (the plug-in's companion; vmidi_port_set_flush): what a script has left ON on the output: the notes (16 channels x 128 bits), the sustain pedals that are down, the channels that were used. */
+    int flush_on_close;
+    uint8_t notes_on[16][16];
+    uint16_t sustain_down, chan_used;
 };
 
 static void rx_core(vmidi_port *p, const uint8_t *d, size_t n, int timed, double seconds, double mono_us);
@@ -322,13 +327,93 @@ long vmidi_port_read(vmidi_port *p, uint8_t *buf, size_t max) {
     return closed ? 0 : (long)n;
 }
 
+/* the output side keeps count of the notes that are on (only for a port that asked for it): channel messages, with running status; a system exclusive and the real-time bytes pass */
+static void track_out(vmidi_port *p, const uint8_t *d, size_t n) {
+    pthread_mutex_lock(&p->lock);
+    uint8_t status = 0;
+    int need = 0, have = 0;
+    uint8_t a = 0;
+    int in_sysex = 0;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t b = d[i];
+        if (b >= 0xf8) continue;
+        if (in_sysex) { if (b < 0x80) continue; in_sysex = 0; if (b == 0xf7) continue; }
+        if (b == 0xf0) { in_sysex = 1; status = 0; continue; }
+        if (b >= 0xf0) { status = 0; continue; }
+        if (b >= 0x80) {
+            status = b;
+            have = 0;
+            need = ((b & 0xf0) == 0xc0 || (b & 0xf0) == 0xd0) ? 1 : 2;
+            continue;
+        }
+        if (!status) continue;
+        if (have == 0 && need == 1) {
+            have = 0; /* program change / channel pressure: nothing to track beyond the channel being used */
+            p->chan_used |= (uint16_t)(1u << (status & 15));
+            continue;
+        }
+        if (have == 0) { a = b; have = 1; continue; }
+        have = 0;
+        int ch = status & 15;
+        uint8_t kind = status & 0xf0;
+        p->chan_used |= (uint16_t)(1u << ch);
+        if (kind == 0x90 && b > 0) p->notes_on[ch][a >> 3] |= (uint8_t)(1u << (a & 7));
+        else if (kind == 0x80 || kind == 0x90) p->notes_on[ch][a >> 3] &= (uint8_t)~(1u << (a & 7));
+        else if (kind == 0xb0 && a == 64) { if (b >= 64) p->sustain_down |= (uint16_t)(1u << ch); else p->sustain_down &= (uint16_t)~(1u << ch); }
+        else if (kind == 0xb0 && (a == 123 || a == 120)) memset(p->notes_on[ch], 0, 16);
+    }
+    pthread_mutex_unlock(&p->lock);
+}
+
 long vmidi_port_send(vmidi_port *p, const uint8_t *data, size_t n) {
     if (!p->be || !p->out || n == 0) return -1;
+    if (p->flush_on_close) track_out(p, data, n);
     return p->be->send(p->out, data, n);
+}
+
+void vmidi_port_set_flush(vmidi_port *p, int on) {
+    if (!p) return;
+    pthread_mutex_lock(&p->lock);
+    p->flush_on_close = on ? 1 : 0;
+    pthread_mutex_unlock(&p->lock);
+}
+
+/* lets go of what hangs: a note-off for every note that is on, pedal up (CC 64 = 0) where it was down, all notes off (CC 123) on every channel that was used since the last flush. Nothing is sent for a port with nothing
+ * to let go. returns the number of messages written */
+int vmidi_port_flush(vmidi_port *p) {
+    if (!p || !p->be || !p->out) return 0;
+    uint8_t msg[3 * (16 * 128 + 32)];
+    size_t m = 0;
+    pthread_mutex_lock(&p->lock);
+    for (int ch = 0; ch < 16; ch++) {
+        int any = 0;
+        for (int note = 0; note < 128; note++) {
+            if (p->notes_on[ch][note >> 3] & (1u << (note & 7))) {
+                msg[m++] = (uint8_t)(0x80 | ch);
+                msg[m++] = (uint8_t)note;
+                msg[m++] = 0;
+                any = 1;
+            }
+        }
+        if (p->sustain_down & (1u << ch)) {
+            msg[m++] = (uint8_t)(0xb0 | ch); msg[m++] = 64; msg[m++] = 0;
+            any = 1;
+        }
+        if (any) {
+            msg[m++] = (uint8_t)(0xb0 | ch); msg[m++] = 123; msg[m++] = 0;
+        }
+    }
+    memset(p->notes_on, 0, sizeof p->notes_on);
+    p->sustain_down = 0;
+    p->chan_used = 0;
+    pthread_mutex_unlock(&p->lock);
+    for (size_t i = 0; i + 3 <= m; i += 3) p->be->send(p->out, msg + i, 3);
+    return (int)(m / 3);
 }
 
 void vmidi_port_close(vmidi_port *p) {
     if (!p) return;
+    if (p->flush_on_close && p->out) vmidi_port_flush(p); /* MIDI PORTS step 1: what hangs is let go before the port goes */
     if (p->be && p->in) p->be->close_in(p->in); /* after this the backend calls rx no more */
     if (p->be && p->out) p->be->close_out(p->out);
     pthread_mutex_lock(&p->lock);

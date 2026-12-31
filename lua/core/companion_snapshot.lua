@@ -64,7 +64,8 @@ function M.files()
   -- P2f: where the owner left the norns window (size and place), the grid and the arc window: the standalone's own files, kept by the project so that a reopened project looks as it was left (the working folder is a borrowed one)
   for _, n in ipairs({"main-window.conf", "grid-window.conf", "arc-window.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
   -- P2l: the look of the box (box.conf: style and colours) and the MIDI MAP settings (midimap.conf: the DEVICE rows too) belong to the instance: the project keeps them (P2k kept them for a restart only)
-  for _, n in ipairs({"box.conf", "midimap.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
+  -- MIDI PORTS step 1: the output ports this instance switched on (midi_outputs.conf) are part of the project too
+  for _, n in ipairs({"box.conf", "midimap.conf", "midi_outputs.conf"}) do out[#out + 1] = {n, h .. "/" .. n} end
   -- P2k: for a restart of the companion only (the plug-in never writes "restart/" entries into the project): the detached screen's place (a window position belongs to the computer)
   out[#out + 1] = {"restart/screen-window.conf", h .. "/screen-window.conf"}
   local name = norns and norns.state and norns.state.name or ""

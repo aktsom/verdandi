@@ -52,6 +52,10 @@ int vmidi_port_has_output(const vmidi_port *p);
 /* blocks until bytes are there; 0 = the port was closed */
 long vmidi_port_read(vmidi_port *p, uint8_t *buf, size_t max);
 long vmidi_port_send(vmidi_port *p, const uint8_t *data, size_t n);
+/* MIDI PORTS step 1 (the plug-in's companion only): keep count of the notes and pedals this port's output has left on, and let go of them when the port is closed (vmidi_port_close) or on vmidi_port_flush. Off by default: the standalone's ports do neither. */
+void vmidi_port_set_flush(vmidi_port *p, int on);
+/* note-off for every note that is on, CC 64 = 0 where the pedal is down, CC 123 on the channels concerned; returns how many messages were written (0 when nothing hangs) */
+int vmidi_port_flush(vmidi_port *p);
 /* bytes that come from elsewhere than a MIDI driver (the OSC input): the same path as rx */
 void vmidi_port_push(vmidi_port *p, const uint8_t *data, size_t n);
 /* P2i: the same, but the message (1 to 3 bytes) goes into the ring only after delay_us microseconds (the reader releases it). delay_us <= 0 = at once. Messages keep their order among themselves */

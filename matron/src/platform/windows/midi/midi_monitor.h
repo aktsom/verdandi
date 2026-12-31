@@ -23,6 +23,7 @@ typedef struct vmidi_found {
     int out_idx[32];
     int extra; /* not a MIDI driver's device (the OSC input): no indices */
     int off;   /* P2r: every port of the device is switched off */
+    int port_out_only[32]; /* MIDI PORTS step 1 (the plug-in's companion): this port is listed for its OUTPUT only; its on/off is the instance's own file (vmidi_monitor_set_outputs) */
     int port_off[32]; /* P2s: this port is switched off: registered in its slot, nothing of it is opened */
     char base[96]; /* P2r: the name without the wrapper and without a number */
 } vmidi_found;
@@ -33,6 +34,9 @@ void vmidi_monitor_set_extra(const char *key, const char *name);
 /* P2k (the plug-in's companion only): opens nothing by itself. The ports that are opened are the ones named in this list ("\n" separated, the names norns shows: "Name" for a device with one port, "Name 2" for port 2 of
    one with several; the name of the whole device allows every port of it). A line "*" opens every port (the plug-in's ANY). NULL: every port is opened (the standalone). The ports of the system are listed with vmidi_monitor_all_ports even when they are not opened. */
 void vmidi_monitor_set_allow(const char *names_or_null);
+/* MIDI PORTS step 1 (the plug-in's companion only; with the allow list set): every OUTPUT port of the system is listed in norns' device list too, for its output only (the input stays closed unless a mapping names it), off until
+   it is switched on. The ones that are on are kept in this file (midi_outputs_conf.h: "on=<port name>"), which belongs to the instance and its project. NULL or "": nothing is listed beyond the old rules (the standalone, the tests). */
+void vmidi_monitor_set_outputs(const char *path_or_null);
 /* the ports of the system that have an input, "\n" separated, in the names norns shows (opened or not). returns how many */
 int vmidi_monitor_all_ports(char *buf, size_t n);
 /* P2r (Windows): the file that says which devices are off (midi_devices_conf.h). NULL = no file: nothing is off (the Linux tests, and the old behaviour). The file is read again by every scan when it changed

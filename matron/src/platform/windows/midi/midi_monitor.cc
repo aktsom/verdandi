@@ -13,6 +13,7 @@
 
 #include "midi_core.h"
 #include "midi_devices_conf.h"
+#include "midi_outputs_conf.h"
 
 static const vmidi_backend *BE;
 static vmidi_sink SINK;
@@ -42,6 +43,10 @@ static long long DEVCONF_STAMP = -1;
 static std::map<std::string, std::vector<vmidi::devconf::Seen>> PSEEN; // key -> one entry per port (index = port - 1): the names the system gave it (P2s)
 static std::vector<std::string> KNOWNLABELS;             // P2s: normalised labels and names of every device and port of the last scan (a label that is not here is a port that is not connected)
 static std::vector<std::string> OFFLABELS;               // normalised labels of the ports (and names) of the devices that are off
+static std::string OUT_PATH;                             // MIDI PORTS step 1: midi_outputs.conf of this instance ("" = the output rows are not listed: the standalone and the tests)
+static vmidi::outconf::Store OUTCONF;
+static long long OUT_STAMP = -1;
+static std::map<std::string, std::vector<std::string>> EXPNAME; // key -> per port: the exact output name of an output-only row ("" = not one)
 static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
 
 static double mono(void) {
@@ -72,6 +77,23 @@ static void devconf_refresh(void) {
     if (st == DEVCONF_STAMP) return;
     DEVCONF_STAMP = st;
     vmidi::devconf::load(DEVCONF_PATH, &DEVCONF);
+}
+
+void vmidi_monitor_set_outputs(const char *path) {
+    pthread_mutex_lock(&LK);
+    OUT_PATH = path ? path : "";
+    OUTCONF = vmidi::outconf::Store();
+    OUT_STAMP = -1;
+    pthread_mutex_unlock(&LK);
+}
+
+// (LK held) the instance's file again when it changed
+static void outconf_refresh(void) {
+    if (OUT_PATH.empty()) return;
+    long long st = vmidi::devconf::stamp(OUT_PATH);
+    if (st == OUT_STAMP) return;
+    OUT_STAMP = st;
+    vmidi::outconf::load(OUT_PATH, &OUTCONF);
 }
 
 void vmidi_monitor_set_extra(const char *key, const char *name) {
@@ -204,7 +226,11 @@ int vmidi_monitor_scan(void) {
     bool track = ALLOW_ON;                 // the plug-in's companion: the ports that are open for a device are watched
     bool allow_on = ALLOW_ON && !ALLOW_ALL; // and only the named ones are opened (not with ANY)
     std::vector<std::string> allow = ALLOW;
+    bool out_rows = allow_on && !OUT_PATH.empty(); // MIDI PORTS step 1: every output port is listed too, for its output only
+    outconf_refresh();
+    vmidi::outconf::Store outst = OUTCONF;
     pthread_mutex_unlock(&LK);
+    std::map<std::string, std::vector<std::string>> expname;
     for (auto &dd : all) {
         vmidi::Device &d = dd;
         if (allow_on) {
@@ -213,8 +239,11 @@ int vmidi_monitor_scan(void) {
             bool whole = std::find(allow.begin(), allow.end(), norm(d.name)) != allow.end();
             for (int k = 0; k < d.nports; k++) {
                 bool ok = whole || std::find(allow.begin(), allow.end(), norm(port_label(d, k))) != allow.end();
-                if (!ok) { d.in_idx[k] = -1; d.out_idx[k] = -1; }
-                else if (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) any = true;
+                if (!ok) {
+                    d.in_idx[k] = -1; // nobody named it as an input: the input stays closed
+                    if (out_rows && d.out_idx[k] >= 0) { d.exposed[k] = true; any = true; } // but its output is a row of its own (off until switched on)
+                    else d.out_idx[k] = -1;
+                } else if (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) any = true;
             }
             if (!any) continue;
         }
@@ -240,7 +269,12 @@ int vmidi_monitor_scan(void) {
                 if (d.in_idx[k] < 0 && d.out_idx[k] < 0) continue;
                 ps[k] = seen_of(d, k, vi, vo);
                 usedn++;
-                if (have && vmidi::devconf::is_off(DEVCONF, ps[k])) {
+                if (d.exposed[k]) {   // an output-only row: on only when this instance's own file says so (the user-wide file does not govern it)
+                    d.port_off[k] = !vmidi::outconf::is_on(outst, ps[k].name);
+                    if (d.port_off[k]) offn++;
+                    expname[d.key].resize(d.nports);
+                    expname[d.key][k] = ps[k].name;
+                } else if (have && vmidi::devconf::is_off(DEVCONF, ps[k])) {
                     d.port_off[k] = true;
                     offn++;
                 }
@@ -270,6 +304,7 @@ int vmidi_monitor_scan(void) {
     std::vector<std::string> retry;
     pthread_mutex_lock(&LK);
     SCAN = scan;
+    EXPNAME = expname;
     RAWNAMES = raw;
     VIRT = virt;
     std::vector<std::string> resync;
@@ -303,13 +338,17 @@ int vmidi_monitor_scan(void) {
             PORTSIG[d.key] = sig + "|" + offsig;
         }
     }
+    std::vector<vmidi::Device> extra_devs;
     for (auto &kv : EXTRA) {
         vmidi::Device d;
         d.key = kv.first;
         d.name = kv.second;
         d.nports = 1;
-        scan.push_back(d);
+        extra_devs.push_back(d);
     }
+    // MIDI PORTS step 1: with every output port listed, "Verdandi host" is added FIRST, so that it keeps the first free slot on a new instance, as it had when it was the only device
+    if (out_rows) scan.insert(scan.begin(), extra_devs.begin(), extra_devs.end());
+    else scan.insert(scan.end(), extra_devs.begin(), extra_devs.end());
     vmidi::Diff df = vmidi::diff(LISTED, scan);
     for (auto &k : df.remove) LISTED.erase(std::find(LISTED.begin(), LISTED.end(), k));
     for (auto &d : df.add) LISTED.push_back(d.key);
@@ -386,6 +425,7 @@ int vmidi_monitor_find(const char *key, vmidi_found *out) {
             snprintf(out->base, sizeof out->base, "%s", d.base.c_str());
             out->off = d.off ? 1 : 0;
             for (int i = 0; i < 32; i++) out->port_off[i] = d.port_off[i] ? 1 : 0;
+            for (int i = 0; i < 32; i++) out->port_out_only[i] = d.exposed[i] ? 1 : 0;
             out->nports = d.nports;
             for (int i = 0; i < 32; i++) { out->in_idx[i] = d.in_idx[i]; out->out_idx[i] = d.out_idx[i]; }
             ok = 1;
@@ -435,6 +475,28 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
     vmidi::devconf::Seen me;
     bool found = false;
     pthread_mutex_lock(&LK);
+    {   // MIDI PORTS step 1: an output-only row is switched in this instance's own file
+        auto en = EXPNAME.find(key);
+        if (!OUT_PATH.empty() && en != EXPNAME.end() && port_index >= 0 && port_index < (int)en->second.size() && !en->second[port_index].empty()) {
+            std::string nm = en->second[port_index];
+            vmidi::outconf::Store st;
+            vmidi::outconf::load(OUT_PATH, &st);
+            vmidi::outconf::set_on(&st, nm, off == 0);
+            bool ok = vmidi::outconf::save(OUT_PATH, st);
+            if (ok) {
+                OUTCONF = st;
+                OUT_STAMP = vmidi::devconf::stamp(OUT_PATH);
+            }
+            pthread_mutex_unlock(&LK);
+            if (!ok) {
+                fprintf(stderr, "midi: could not write %s: the switch is not kept\n", OUT_PATH.c_str());
+                return -1;
+            }
+            fprintf(stderr, "midi: output port '%s' switched %s by the page (this instance only; kept with the project)\n", nm.c_str(), off ? "off" : "on");
+            vmidi_monitor_poke_now();
+            return 1;
+        }
+    }
     if (DEVCONF_PATH.empty()) { pthread_mutex_unlock(&LK); return 0; }
     for (auto &d : SCAN) {
         auto ps = PSEEN.find(d.key);

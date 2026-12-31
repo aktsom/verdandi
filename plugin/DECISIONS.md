@@ -438,3 +438,7 @@ The P2c wording of these used the same numbers for other questions; to keep them
 - If Live lists several outputs: 16 outputs, one per MIDI channel, named "MIDI ch 1".."MIDI ch 16" if Live shows names. "All MIDI on one output" stays the default; "split by channel" is a per-project setting saved in the plug-in state, shown as a row next to the "Verdandi host" row in norns.
 - If the probe fails: real loopMIDI ports (Windows first), see `plugin/docs/design-midi-ports.md` ("Splitting by channel with ports"). The Max for Live channel filter is not wanted for now.
 - Nothing of the real feature is built.
+
+## D-MIDIPORTS-1: MIDI ports, step 1 (owner's decisions; built)
+- One port first; a channel -> port page is not wanted now. Max for Live check skipped. The script writes through its own device slot (DEVICES > MIDI). "Verdandi host" and "all MIDI on one output" stay as they are.
+- All Windows output ports are listed, off until switched on; the choice is per project (instance file in the snapshot), not global. Design changes: `phase-midi-ports.md`.

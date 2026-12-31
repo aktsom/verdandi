@@ -152,6 +152,15 @@ extern "C" void vmidi_win_host_allow(const char *names) {
     vmidi_monitor_poke();
 }
 extern "C" int vmidi_win_host_ports(char *buf, size_t n) { return vmidi_monitor_all_ports(buf, n); }
+// MIDI PORTS step 1: a script stopped (or another one is loaded): the notes and pedals it left on any output port of this instance are let go. returns how many messages were written
+extern "C" unsigned vmidi_win_flush_outputs(void) {
+    unsigned n = 0;
+    pthread_mutex_lock(&OLK);
+    for (auto &o : OPEN) n += (unsigned)vmidi_port_flush(o.port);
+    pthread_mutex_unlock(&OLK);
+    if (n) fprintf(stderr, "midi: a script stopped: %u note-off / pedal-up / all-notes-off messages sent to the output ports that had notes on\n", n);
+    return n;
+}
 #endif
 
 void vmidi_win_monitor_init(void) {
@@ -163,6 +172,14 @@ void vmidi_win_monitor_init(void) {
         vmidi_monitor_init(&vmidi_winmm_backend, &csink, cig.empty() && !getenv("VERDANDI_MIDI_IGNORE") ? NULL : cig.c_str());
         devices_conf_init(); // P2l/P2r: ANY opens every port of the devices that are on, as in the standalone; the ones that are off are in their slots with no port open
         vmidi_monitor_set_allow(""); // nothing is opened until a mapping names a port
+        {   // MIDI PORTS step 1: every output port of the system is listed too (off until switched on); the choice is this instance's own file, kept with the project
+            const char *h = getenv("HOME");
+            if (h && *h) {
+                std::string op = std::string(h) + "/midi_outputs.conf";
+                vmidi_monitor_set_outputs(op.c_str());
+                fprintf(stderr, "midi: output ports: every output port of the system is a row in SYSTEM > DEVICES > MIDI, off until it is switched on (kept in %s with the project)\n", op.c_str());
+            }
+        }
         vmidi_monitor_set_extra("host:plugin", "Verdandi host");
         fprintf(stderr, "midi: plug-in companion: no MIDI port is opened until a mapping names it (SYSTEM > CONTROLS > MIDI MAP > DEVICE); the device 'Verdandi host' carries the host's notes and controllers\n");
         return;
@@ -193,6 +210,7 @@ void vmidi_win_monitor_init(void) {
 void vmidi_win_monitor_deinit(void) {
 #ifdef VERDANDI_COMPANION
     if (vcomp_is_companion()) {
+        vmidi_win_flush_outputs(); // MIDI PORTS step 1: the instance ends in an orderly way: what hangs on the output ports is let go first
         vmidi_monitor_stop();
         return;
     }

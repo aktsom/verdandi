@@ -101,6 +101,7 @@ struct Device {
     std::string base; // P2r: the name without the wrapper and without a number (what "off" is stored under)
     int nports = 0;
     bool off = false; // P2r: every port of it is switched off
+    bool exposed[MAX_PORTS_FOR_OFF] = {}; // MIDI PORTS step 1 (the plug-in's companion): an OUTPUT-only row: the port is listed for its output, its input is not opened (nobody named it); on or off by the instance's own file
     bool port_off[MAX_PORTS_FOR_OFF] = {}; // P2s: this port is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing opened
     int in_idx[MAX_PORTS];  // the WinMM input index of port k+1, -1 = none
     int out_idx[MAX_PORTS]; // the WinMM output index, -1 = none

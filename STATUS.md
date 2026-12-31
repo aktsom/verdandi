@@ -1,3 +1,8 @@
+## MIDI ports, step 1 (owner's request; docs: `plugin/docs/phase-midi-ports.md`) - built, waiting for CI and the owner's test
+- Plug-in only (Windows): SYSTEM > DEVICES > MIDI lists every Windows MIDI output port as a row (output side only, **off until switched on** with E3); the choice is per project (`midi_outputs.conf` in the instance home, part of the project snapshot). A port that is on opens its output; several ports at once. Notes a script leaves on an output (and pedals) are let go when the port closes, is switched off, the instance ends in an orderly way, or the script stops. "held by another program (its output)" and the 3 s retry are the existing ones.
+- Checked here (Linux): new `midi_ports_test` (rows, off by default, one and two ports on, file kept by a new program, unplug/replug, a named port is not an output-only row, flush rules, close order, held output), old MIDI tests unchanged and passing, `companion_snapshot_test` 96/0. NOT tested here: the Windows build of the glue (CI), real loopMIDI, Live, whether two programs can open one loopMIDI port. See `docs/port/HARDWARE-CHECKLIST.md`.
+- Standalone, macOS, Linux: unchanged (the new rules are switched on only by the companion; the flush flag is set only on plug-in ports).
+
 ## MIDI output probe round 2: 4ad201e did not load in Live (instrument without event input bus); fixed by adding `MIDI in` and category Instrument|Synth; waiting for CI and the owner's test
 
 ## MIDI output probe (owner's request: probe only; docs: `plugin/probe/midi/NOTES.md`, decisions D-MIDIPROBE-1) - built, waiting for CI and the owner's test

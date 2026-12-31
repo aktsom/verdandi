@@ -2049,6 +2049,7 @@ int _companion_dev_choice(lua_State *l) {
 extern "C" {
 int vmidi_win_host_ports(char *buf, size_t n);
 void vmidi_win_host_allow(const char *names);
+unsigned vmidi_win_flush_outputs(void); // MIDI PORTS step 1
 }
 /*** the MIDI input ports of the system, in the names norns shows (opened or not), one per line (P2k, the plug-in's companion)
  * @function host_midi_ports */
@@ -2170,7 +2171,7 @@ int _companion_lmap_touch_state(lua_State *l) {
 }
 
 int _host_midi_flush(lua_State *l) {
-    lua_pushinteger(l, (lua_Integer)vcomp_host_midi_flush());
+    lua_pushinteger(l, (lua_Integer)vcomp_host_midi_flush() + (lua_Integer)vmidi_win_flush_outputs()); // (MIDI PORTS step 1: and the notes left on the output ports)
     return 1;
 }
 int _companion_snapshot_put(lua_State *l) {

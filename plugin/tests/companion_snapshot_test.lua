@@ -13,6 +13,7 @@ put(home .. "/audio.conf", "monome_serial=m1000123\n")
 put(home .. "/ui.conf", "theme=amber\n")
 put(home .. "/box.conf", "style=pixel\npixel_look=retro\nbox=000000\n") -- P2l: the look (style and colours): the project keeps it
 put(home .. "/screen-window.conf", "x=10\ny=20\n") -- P2k: the detached screen's place: for a restart only
+put(home .. "/midi_outputs.conf", "on=Verdandi\n") -- MIDI PORTS step 1: the output ports this instance switched on belong to the project
 put(home .. "/midimap.conf", "on_clash=both\nglobal.dev=Ableton Push 2 2\nctl.e1.dev=UC MIDI PORT 1\n")
 put(home .. "/dust/data/awake/awake-01.pset", "-- pset\n\"tempo\": 123\n")
 put(home .. "/dust/data/awake/pset-last.txt", "1\n")
@@ -44,6 +45,7 @@ check(t:find("@@ %d+ dust/data/system.state\n", 1) ~= nil, "system.state is in")
 check(t:find("@@ %d+ dust/data/system.mods\n") ~= nil, "the enabled mods are in")
 check(t:find("@@ %d+ dust/data/system.display\n") ~= nil, "the screen colour settings are in")
 check(t:find("@@ %d+ box.conf\n") ~= nil and t:find("@@ %d+ midimap.conf\n") ~= nil, "P2l: the look and the MIDI MAP settings are in, as the project's own entries")
+check(t:find("@@ %d+ midi_outputs.conf\n") ~= nil, "MIDI PORTS step 1: the switched-on output ports are in the project's snapshot")
 check(t:find("@@ %d+ restart/box.conf\n") == nil and t:find("@@ %d+ restart/midimap.conf\n") == nil, "P2l: they are no longer restart-only")
 check(t:find("@@ %d+ restart/screen%-window.conf\n") ~= nil, "P2k: the detached screen's place is in, for a restart only")
 check(t:find("@@ %d+ audio.conf\n") ~= nil and t:find("@@ %d+ ui.conf\n") ~= nil, "audio.conf and ui.conf are in")
