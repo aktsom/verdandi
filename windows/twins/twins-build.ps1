@@ -118,8 +118,12 @@ try {
         $i++
         Set-Status 'building' "unpacking the compiler ($i of $($pk.Count))" '' ''
         $file = Join-Path $dl "$($p.Name)-$($p.Ver)-any.pkg.tar.zst"
-        $r = Run (Join-Path $env:SystemRoot 'System32\cmd.exe') @('/c', ('""' + $zstd + '" -d -c -q "' + $file + '" | "' + $tar + '" -x -f - -C "' + $root + '" ucrt64"')) "unpack $($p.Name)"
-        if ($r.Code -ne 0) { Fail 'tools' "the compiler file $($p.Name) could not be unpacked (exit $($r.Code))" }
+        $tarf = $file.Substring(0, $file.Length - 4)   # .pkg.tar.zst -> .pkg.tar
+        $r = Run $zstd @('-d', '-q', '-f', $file, '-o', $tarf) "zstd $($p.Name)"
+        if ($r.Code -ne 0) { Fail 'tools' "the compiler file $($p.Name) could not be unpacked (zstd exit $($r.Code))" }
+        $r = Run $tar @('-x', '-f', $tarf, '-C', $root, 'ucrt64') "unpack $($p.Name)"
+        Remove-Item -LiteralPath $tarf, $file -Force -ErrorAction SilentlyContinue
+        if ($r.Code -ne 0) { Fail 'tools' "the compiler file $($p.Name) could not be unpacked (tar exit $($r.Code))" }
     }
     $bin = Join-Path $root 'ucrt64\bin'
     $gpp = Join-Path $bin 'g++.exe'
