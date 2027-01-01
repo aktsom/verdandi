@@ -6,6 +6,9 @@ the changes file says what differs from the old lock (added, removed, version ch
 import re
 import sys
 
+# the packages of the set twins: the compiler the owner's PC downloads to build the engine of the script twins (windows/twins/twins-build.ps1): the closure of gcc (g++)
+TWINS = set("binutils cc-libs crt gcc gettext-runtime gmp headers isl libgcc libiconv libstdc++ libwinpthread mpc mpfr windows-default-manifest winpthreads zlib zstd".split())
+
 
 def read(path):
     d = {}
@@ -38,13 +41,16 @@ def main(argv):
         return 1
     lines = [
         "# windows/ci/msys2-packages.lock (M49): the MSYS2 UCRT64 packages of the Windows build (written by the workflow windows-update-pins; see docs/port/PINS.md).",
-        "# format: ucrt64 <package> <version> <sha256 of the file name-version-any.pkg.tar.zst> <jobs that need it: norns, asio>",
+        "# format: ucrt64 <package> <version> <sha256 of the file name-version-any.pkg.tar.zst> <jobs that need it: norns, asio, twins>",
         "# the build installs exactly these (windows/ci/msys2-pin.sh install <job>) and stops when anything else is installed. never changed by hand.",
         "# runner image of that build (information only, the build prints a note when it differs): windows-2022 %s" % image,
     ]
     for name in sorted(n):
         ver, sha = n[name]
-        lines.append("ucrt64 %s %s %s %s" % (name, ver, sha, "norns,asio" if name in a else "norns"))
+        sets = "norns,asio" if name in a else "norns"
+        if re.sub(r"^mingw-w64-ucrt-x86_64-", "", name) in TWINS:
+            sets += ",twins"
+        lines.append("ucrt64 %s %s %s %s" % (name, ver, sha, sets))
     open(new_path, "w").write("\n".join(lines) + "\n")
     added = sorted(set(n) - set(old))
     removed = sorted(set(old) - set(n))

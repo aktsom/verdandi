@@ -1,0 +1,113 @@
+# The proof of the recipe that builds the engine of the script twins ON THE OWNER'S PC (plugin/docs/phase-twins-engine.md, D-TWINS-1). twins has no licence: nothing compiled from it is ever kept or published.
+# This workflow takes twins at a pinned commit (a test input only), runs the real worker (windows/twins/twins-build.ps1: downloads the pinned compiler, checks the checksums, compiles), then runs the result in a REAL scsynth
+# (windows/twins/ci/twins_proof.py: buffers, SynthDefs twvoice/twfx, the /twst replies, twpeaks, no crash) and throws everything away. It uploads NO artifact.
+name: plugin-twins-recipe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [plugin]
+    paths:
+      - 'windows/twins/**'
+      - '.github/workflows/plugin-twins-recipe.yml'
+      - 'windows/ci/msys2-packages.lock'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: plugin-twins-recipe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recipe:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git base-devel
+      - name: Pinned UCRT64 packages of the set twins (the compiler and zstd, exactly as the owner's PC will download them)
+        shell: msys2 {0}
+        run: windows/ci/msys2-pin.sh install twins
+      - name: Stage the recipe (twins-engine.exe, the worker, zstd, SuperCollider headers)
+        shell: msys2 {0}
+        run: |
+          windows/twins/ci/stage.sh "$GITHUB_WORKSPACE/stage"
+          ls -la stage/twins stage/twins/sc-headers
+      - name: twins at a pinned commit (a test input: never uploaded, never kept)
+        shell: bash
+        run: |
+          . windows/twins/ci/twins-pin.env
+          mkdir -p proof/home/dust/code
+          git clone -q https://github.com/danielrigler/twins.git proof/home/dust/code/twins
+          git -C proof/home/dust/code/twins checkout -q "$TWINS_TEST_COMMIT"
+          git -C proof/home/dust/code/twins status --short | head
+      - name: the standalone's SuperCollider (sclang, scsynth, null audio driver, class library) from the last green plugin-p1 run
+        id: find
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/plugin-p1.yml/runs?branch=plugin&status=success&per_page=1" --jq '.workflow_runs[0].id')"
+          echo "plugin-p1 run: $id"
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: m1-zip
+          path: m1zip
+          run-id: ${{ steps.find.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: unpack it and find the SuperCollider tree
+        shell: bash
+        run: |
+          mkdir m1 && cd m1 && 7z x -y ../m1zip/*.zip > /dev/null && cd ..
+          find m1 -maxdepth 4 \( -name sclang.exe -o -name scsynth.exe -o -name SCClassLibrary \) | head
+          sclang="$(find m1 -name sclang.exe | head -1)"; test -n "$sclang"
+          echo "SC_TREE=$(cd "$(dirname "$sclang")" && pwd -W)" >> "$GITHUB_ENV"
+          cl="$(find m1 -type d -name SCClassLibrary | head -1)"; test -n "$cl"
+          echo "SC_CLASSLIB=$(cd "$cl" && pwd -W)" >> "$GITHUB_ENV"
+      - name: the real worker builds the engine on this PC (first sync starts it, the lock makes a second one wait)
+        shell: pwsh
+        run: |
+          $ws = (Get-Location).Path
+          $home1 = "$ws\proof\home"; $state = "$ws\proof\state"; $app = "$ws\stage"
+          $t = "$app\twins\twins-engine.exe"
+          & $t sync $home1 $app $state; "first sync exit: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 10) { throw "the first sync should start the build (exit 10)" }
+          Start-Sleep -Seconds 5
+          & $t sync $home1 $app $state; "second sync (build running) exit: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 10) { throw "a running build must give exit 10 again, not start another" }
+          $end = (Get-Date).AddMinutes(40)
+          do {
+            Start-Sleep -Seconds 10
+            $st = Get-Content "$state\status.txt" -Raw -ErrorAction SilentlyContinue
+            if (-not $st) { $st = '' }
+            $line = ($st -split "`n" | Where-Object { $_ -match '^(state|step|detail)=' }) -join ' | '
+            "status: $line"
+          } while ($st -notmatch 'state=(built-restart|failed)' -and (Get-Date) -lt $end)
+          if (Test-Path "$state\build.log") { "---- build.log"; Get-Content "$state\build.log" -Tail 60 }
+          if ($st -notmatch 'state=built-restart') { throw "the build did not finish OK: $st" }
+          Start-Sleep -Seconds 2
+          if (Get-ChildItem $state -Directory -Filter 'tmp-*') { throw "the temp folder of the build was not deleted" }
+          & $t sync $home1 $app $state; "sync after the build: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "the engine must match after the build" }
+          Get-ChildItem -Recurse "$home1\extensions","$home1\.local" | Select-Object FullName,Length
+          "size of the engine: " + (Get-Item "$home1\extensions\TwinsEngine\Twins.scx").Length
+      - name: the engine in a real scsynth
+        shell: bash
+        run: |
+          H="$PWD/proof/home"
+          python windows/twins/ci/twins_proof.py --sc-tree "$SC_TREE" --classlib "$SC_CLASSLIB" --script "$H/dust/code/twins" \
+            --cls "$(cd "$H/.local/share/SuperCollider/Extensions/twins" && pwd -W)" --ext "$(cd "$H/extensions/TwinsEngine" && pwd -W)" --work "$PWD/proof/work"
+      - name: the script folder of twins was not changed, and nothing compiled is left to upload
+        shell: bash
+        run: |
+          test -z "$(git -C proof/home/dust/code/twins status --short)" || { git -C proof/home/dust/code/twins status --short; exit 1; }
+          echo "git status of the twins folder: clean"
+          # the result is thrown away (no upload-artifact in this workflow)
+          rm -rf proof

@@ -70,7 +70,7 @@ printf 'ucrt64 mingw-w64-ucrt-x86_64-gcc 16.2.0-7 aaa norns\nucrt64 mingw-w64-uc
 printf 'ucrt64 mingw-w64-ucrt-x86_64-gcc 16.3.0-1 %s\nucrt64 mingw-w64-ucrt-x86_64-zlib 1.4-2 %s\nucrt64 mingw-w64-ucrt-x86_64-newdep 1.0-1 %s\n' "$(printf 'c%.0s' $(seq 64))" "$(printf 'd%.0s' $(seq 64))" "$(printf 'e%.0s' $(seq 64))" > "$T/norns.list"
 printf 'ucrt64 mingw-w64-ucrt-x86_64-gcc 16.3.0-1 %s\n' "$(printf 'c%.0s' $(seq 64))" > "$T/asio.list"
 out="$(python3 "$CI/merge-lock.py" "$T/norns.list" "$T/asio.list" "$T/old.lock" "$T/new.lock" "$T/changes.txt" 20261201.1.1 2>&1)"; rc=$?
-check '[ "$rc" = 0 ] && grep -q "ucrt64 mingw-w64-ucrt-x86_64-gcc 16.3.0-1 .* norns,asio" "$T/new.lock" && grep -q "ucrt64 mingw-w64-ucrt-x86_64-zlib 1.4-2 .* norns$" "$T/new.lock"' "merge-lock.py: the new lock has the sets ($out)"
+check '[ "$rc" = 0 ] && grep -q "ucrt64 mingw-w64-ucrt-x86_64-gcc 16.3.0-1 .* norns,asio,twins" "$T/new.lock" && grep -q "ucrt64 mingw-w64-ucrt-x86_64-zlib 1.4-2 .* norns,twins$" "$T/new.lock"' "merge-lock.py: the new lock has the sets ($out)"
 check 'grep -q "updated  gcc: 16.2.0-7 -> 16.3.0-1" "$T/changes.txt" && grep -q "added    newdep 1.0-1" "$T/changes.txt"' "merge-lock.py: the changes say what was updated and added ($(cat "$T/changes.txt" 2> /dev/null | tr '\n' ' '))"
 printf 'ucrt64 mingw-w64-ucrt-x86_64-gcc 16.3.0-1 -\n' > "$T/norns2.list"
 python3 "$CI/merge-lock.py" "$T/norns2.list" "$T/asio.list" "$T/old.lock" "$T/n2.lock" "$T/c2.txt" > "$T/o2.txt" 2>&1; rc=$?

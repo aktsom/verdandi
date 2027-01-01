@@ -151,6 +151,7 @@ cc -std=gnu11 -Wall -Wextra -DNORNS_LINUX_DESKTOP -I "$P" -I matron/src/platform
     "$P/vgrid_skin.c" -L/usr/local/lib -lmonome -lpthread -lutil -lm $(pkg-config --libs cairo) -o "$T/vre" \
     && LD_LIBRARY_PATH=/usr/local/lib run "c:vgrid rotation through libmonome (M41: leds, hit test and presses agree for 3 sizes x 4 script rotations x 4 turns of the window; quad writes also on the 16 x 16; the multi-press burst reaches the script in order)" "$T/vre"
 run "windows:MSYS2 packages are pinned (M49: the lock, the pinned install, the stop with the package, the pinned and the installed version when anything differs)" "$REPO/linux/tests/msys2_pin_test.sh"
+run "windows:twins engine decision (hash, keys.h, sync, lock, pair removal; the engine is built on the owner PC, never shipped)" "$REPO/linux/tests/twins_engine_test.sh"
 run "windows:build inputs are pinned (M49: commits and file hashes, actions by commit, the candidate lock of windows-update-pins, the green check)" "$REPO/linux/tests/pins_test.sh"
 run "windows:the virtual grid probe of the Windows CI (M50 stage 1: probe and check agree, the steps are registered, gridprobe.lua against a stub of the grid API, the Windows device is the real pipe device with serial m0000001)" "$REPO/linux/tests/windows_vgrid_probe_test.sh"
 run "windows:SDL3.dll is collected when SDL2.dll is sdl2-compat (M48: the cause of the norns.exe that never started on the CI: 'Failed loading SDL3 library.')" "$REPO/linux/tests/windows_sdl3_test.sh"

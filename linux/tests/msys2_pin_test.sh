@@ -110,7 +110,7 @@ check '[ "$n" -ge 80 ]' "the lock has the packages of the build ($n)"
 check '[ "$(grep "^ucrt64 " "$L" | awk "{print \$2}" | sort | uniq -d | wc -l)" = 0 ]' "no package twice"
 check '! grep "^ucrt64 " "$L" | awk "NF != 5" | grep -q .' "every line has five fields"
 check 'grep -q "^ucrt64 mingw-w64-ucrt-x86_64-sdl3 " "$L" && grep -q "^ucrt64 mingw-w64-ucrt-x86_64-sdl2-compat " "$L"' "SDL3 and sdl2-compat are in the lock (the zip needs SDL3.dll)"
-check 'grep -E "^ucrt64 .*[ ,]asio\$" "$L" | grep -q gcc' "the set asio has the compiler"
+check 'grep -E "^ucrt64 .*[ ,]asio(,|\$)" "$L" | grep -q gcc' "the set asio has the compiler"
 
 # 10. the workflows use it
 W="$REPO/.github/workflows/windows-m1.yml"
