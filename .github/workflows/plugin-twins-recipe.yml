@@ -85,6 +85,16 @@ jobs:
           Start-Sleep -Seconds 5
           & $t sync $home1 $app $state; "second sync (build running) exit: $LASTEXITCODE"
           if ($LASTEXITCODE -ne 10) { throw "a running build must give exit 10 again, not start another" }
+          $t0 = Get-Date
+          while ((Get-Content "$state\status.txt" -Raw) -match 'state=needs-build' -and ((Get-Date) - $t0).TotalSeconds -lt 90) { Start-Sleep -Seconds 3 }
+          if ((Get-Content "$state\status.txt" -Raw) -match 'state=needs-build') {
+            "the worker did not start in 90 s: running it in the foreground to see why"
+            Get-Content "$state\twins-engine.log" -ErrorAction SilentlyContinue
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$app\twins\twins-build.ps1" -Script "$home1\dust\code\twins" -App $app -State $state 2>&1 | Select-Object -First 80
+            "foreground exit: $LASTEXITCODE"
+            Get-Content "$state\build.log" -Tail 60 -ErrorAction SilentlyContinue
+            throw "the background worker did not start"
+          }
           $end = (Get-Date).AddMinutes(40)
           do {
             Start-Sleep -Seconds 10
