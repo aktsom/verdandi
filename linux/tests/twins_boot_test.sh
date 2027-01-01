@@ -1,9 +1,8 @@
 #!/bin/bash
 # linux/tests/twins_boot_test.sh <log> [off]: a headless boot (norns_probe.sh) of the real norns with the real script twins (a clone of github.com/danielrigler/twins, or NORNS_TWINS=<dir>) in
-# dust/code/twins, on an EMPTY SuperCollider extension folder: the launcher seeds the shipped PortedPlugins pack and copies the TwinGrain that the script carries (lib/ugens) before sclang
-# starts; twins' own installer logic then says "[installer] all libraries installed.", the engine "twins" loads, and nothing is downloaded (a fake wget and curl record any call).
-# "off" = NORNS_PORTED=0 and NORNS_TWINS_GRAIN=0: nothing is seeded, the installer says what it said on the owner's laptop ("missing AnalogChew (class file: NO, server plugin: NO)"):
-# the control that shows the check can fail. needs the pack (build/linux/portedplugins from linux/build.sh, or NORNS_PORTED_TEST_PACK) and twins; prints "SKIP ..." and exits 77 without.
+# dust/code/twins, on an EMPTY SuperCollider extension folder: the launcher copies the engine that the script carries (lib/plugin: Twins.sc.in, x86_64/Twins.so.in; linux/twins-engine.sh) before sclang
+# starts; twins' own installer then finds it installed (its real check, no screen), the engine "twins" loads, and nothing is downloaded (a fake wget and curl record any call).
+# "off" = NORNS_PORTED=0 and NORNS_TWINS_ENGINE=0: nothing is seeded or copied, the installer does not find the engine and the engine "twins" is not set: the control that shows the check can fail. needs the pack (build/linux/portedplugins from linux/build.sh, or NORNS_PORTED_TEST_PACK) and twins; prints "SKIP ..." and exits 77 without.
 set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LOG="$1"
@@ -23,7 +22,7 @@ rm -rf "$H/dust/code/twins/.git"
 for c in wget curl; do printf '#!/bin/sh\necho "$0 $*" >> "%s/downloads.txt"\nexit 1\n' "$H" > "$H/fakebin/$c"; chmod +x "$H/fakebin/$c"; done
 export PATH="$H/fakebin:$PATH"
 export NORNS_PORTED_PACK="$PACK"
-if [ "${2:-}" = off ]; then export NORNS_PORTED=0 NORNS_TWINS_GRAIN=0; fi
+if [ "${2:-}" = off ]; then export NORNS_PORTED=0 NORNS_TWINS_ENGINE=0 NORNS_TWINS_GRAIN=0; fi
 export NORNS_HOME="$H"
 "$REPO/linux/tests/norns_probe.sh" "$REPO/linux/tests/probe_twins.lua" "$LOG" > /dev/null 2>&1
 {
@@ -31,7 +30,5 @@ export NORNS_HOME="$H"
     echo "PROBE downloads: $( [ -f "$H/downloads.txt" ] && tr '\n' ' ' < "$H/downloads.txt" || echo none)"
     echo "PROBE extensions: $(ls -A "$H/.local/share/SuperCollider/Extensions" 2> /dev/null | tr '\n' ' ')"
     echo "PROBE sclang problems: $(grep -ac 'duplicate Class\|wrong ELF\|not installed' "$H/logs/sclang.log" 2> /dev/null)"
-    echo "PROBE useTG: $(HOME="$H" QT_QPA_PLATFORM=offscreen QTWEBENGINE_CHROMIUM_FLAGS="--no-sandbox" timeout 150 sclang -D "$REPO/linux/tests/twins_usetg.scd" 2>&1 | sed -n 's/^USETG //p' | tail -n 1)"
-    echo "PROBE sclang grains: $(grep -a 'twins: grains via' "$H/logs/sclang.log" 2> /dev/null | tail -n 1)"
 } >> "$LOG"
 exit 0

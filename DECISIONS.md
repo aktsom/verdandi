@@ -200,3 +200,9 @@ Options: (A) this copy from the script, (B) ship our own build (needs the author
 
 ## M64: touch trail constants (no gate)
 - `ARC_TRAIL_TOUCH_STRETCH` 0.15 s, `ARC_TRAIL_TOUCH_CAP` 4000 ticks/s, `ARC_TRAIL_CATCHUP_TIME` 0.04 s (half-sine): my choices, in `arc_trail.h`, one place each. The mouse constants are untouched. Alternative for the speed: the mean over the stretch (calmer, but an easy flick would then often be too slow): not taken.
+
+## D-TWINS-3: Linux copies the script's own new engine before sclang starts (owner's task; no gate)
+- twins' new engine (from 2026-12-23) carries its own prebuilt x86_64 plug-in. `linux/twins-engine.sh` makes the copy its installer's K3 would make (after the installer's own load test), from the user's own script folder; nothing of twins is shipped (twins has no licence). `twins-grain.sh`, the old pin lists and the old check of the installer line are retired (`docs/port/phase-twins-engine.md`).
+- Removing `TwinGrain.*` from `<extensions>/twins`: the installer's own folder and its own files, removed only together with a successful copy of the new pair, as twins' installer does. Reversible: drop the `for old in` loop in `linux/twins-engine.sh`.
+- The off switch keeps both names (`twins_engine=0`, the old `twins_grain=0`), so an existing audio.conf keeps its meaning.
+

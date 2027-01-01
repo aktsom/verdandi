@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""twins_check.py: does Verdandi ship every SuperCollider library the script twins needs? (docs/port/phase-m29.md, item 4)
+"""twins_check.py: does Verdandi ship and support everything the script twins needs? (docs/port/phase-m29.md item 4; updated for the engine of twins from 2026-12-23: docs/port/phase-twins-engine.md)
 
-twins is updated often. This reads what twins asks for and says plainly when something is not shipped:
-  - the installer's `requirements` and `bundled` lists (twins.lua, the line with installer = include("lib/installer/installer"):new{...})
-  - every UGen class its engine (lib/engine_twins.sc) calls: Name.ar / Name.kr / Name.ir
-and resolves each class with the real sclang, in an empty norns home into which the shipped PortedPlugins pack is seeded (the same copy norns.sh makes); the classes of SuperCollider
-itself and of sc3-plugins come with that sclang. A `bundled` library is the script's own (its source and prebuilt files travel inside twins), so it is not asked of Verdandi; it is
-checked that the script has an x86_64 file for it.
+twins is updated often. Its engine is now its own (the UGens TwinVoice and TwinFx, built from lib/plugin, carried inside the script with a prebuilt file per processor), so the libraries of the old engine
+(PortedPlugins: AnalogChew, AnalogLoss, AnalogDegrade; TwinGrain) are no longer asked for. This reads what twins asks for and says plainly when something Verdandi relies on has changed:
+  - the script's own engine files (lib/plugin/Twins.sc.in, lib/plugin/x86_64/Twins.so.in, Twins.cpp): what linux/twins-engine.sh copies (Linux) and what the recipe builds (Windows)
+  - the installer's commands that Verdandi answers on Windows (lua/core/twins_shim.lua): `od -An -tu1 -N20`, `cmp -s ... Twins.sc ... Twins.so`, the install block with python3 ctypes
+  - every UGen class the engine (lib/engine_twins.sc) calls: Name.ar / Name.kr / Name.ir, except the ones the script defines itself (the classes of Twins.sc.in)
+and resolves each class with the real sclang (SuperCollider itself and sc3-plugins come with that sclang; the shipped PortedPlugins pack is seeded as before, it is still part of Verdandi for other scripts).
 
   twins_check.py --source <twins clone>    the lists are read from that clone (or: --live, a shallow clone of the current twins is made; needs the network)
   twins_check.py --pin <dir>               the lists are read from the pinned copy (names only; the commit they were read from is in <dir>/COMMIT)
   twins_check.py --source <clone> --refresh-pin <dir>   writes the pin from the clone
   --pack <dir>   the PortedPlugins pack (default: build/linux/portedplugins/PortedPlugins)
-exit 0: nothing missing; 1: something twins needs is not shipped (the text says what and where it comes from); 2: cannot run; 77: no sclang / no pack / no network (SKIP)
+exit 0: nothing missing; 1: something twins needs is not shipped or its layout changed (the text says what and where); 2: cannot run; 77: no sclang / no pack / no network (SKIP)
 """
 import os
 import re
@@ -30,31 +30,34 @@ def read(path):
         return f.read()
 
 
+ENGINE_FILES = ("lib/plugin/Twins.sc.in", "lib/plugin/x86_64/Twins.so.in", "lib/plugin/Twins.cpp")
+# what Verdandi answers or relies on in twins' installer (lua/core/twins_shim.lua, linux/twins-engine.sh): if one of these is gone from lib/installer.lua, twins changed its installer
+INSTALLER_MARKERS = ("od -An -tu1 -N20", "command -v scsynth", "cmp -s", "Twins.sc.in", "Twins.so", "lib/plugin/", "ctypes")
+
+
 def lists_from_source(src):
-    lua = read(os.path.join(src, "twins.lua"))
-    m = re.search(r'installer\s*=\s*include\("lib/installer/installer"\)\s*:new\s*\{(.*?)\}\s*$', lua, re.S | re.M)
-    line = None
-    for ln in lua.splitlines():
-        if 'include("lib/installer/installer")' in ln and "requirements" in ln:
-            line = ln
-            break
-    if line is None:
-        raise SystemExit("twins_check: cannot find the installer line (requirements = ...) in twins.lua: twins changed its layout, this check has to be updated")
-    req = re.search(r"requirements\s*=\s*\{([^}]*)\}", line)
-    requirements = re.findall(r'"([A-Za-z0-9_]+)"', req.group(1)) if req else []
-    bun = re.search(r"bundled\s*=\s*\{([^}]*)\}", line)
-    bundled = re.findall(r"([A-Za-z0-9_]+)\s*=", bun.group(1)) if bun else []
-    zipm = re.search(r'zip\s*=\s*"([^"]+)"', line)
+    inst = os.path.join(src, "lib", "installer.lua")
+    if not os.path.isfile(inst):
+        lua = read(os.path.join(src, "twins.lua")) if os.path.isfile(os.path.join(src, "twins.lua")) else ""
+        if 'include("lib/installer/installer")' in lua:
+            raise SystemExit("twins_check: this twins still has the OLD installer (lib/installer/installer, requirements = ...): this check is for the engine of twins from 2026-12-23 (lib/installer.lua, lib/plugin)")
+        raise SystemExit("twins_check: cannot find lib/installer.lua in twins: twins changed its layout, this check has to be updated")
+    text = read(inst)
+    missing = [m for m in INSTALLER_MARKERS if m not in text]
     engine = read(os.path.join(src, "lib", "engine_twins.sc"))
-    ugens = sorted(set(re.findall(r"\b([A-Z][A-Za-z0-9]*)\.(?:ar|kr|ir)\b", engine)))
-    return {"requirements": requirements, "bundled": bundled, "zip": zipm.group(1) if zipm else "", "ugens": ugens}
+    own = []
+    cls = os.path.join(src, "lib", "plugin", "Twins.sc.in")
+    if os.path.isfile(cls):
+        own = sorted(set(re.findall(r"^\s*([A-Z][A-Za-z0-9]*)\s*:\s*\w*UGen\b", read(cls), re.M)))
+    ugens = sorted(set(re.findall(r"\b([A-Z][A-Za-z0-9]*)\.(?:ar|kr|ir)\b", engine)) - set(own))
+    return {"requirements": [], "bundled": own, "zip": "", "ugens": ugens, "installer_missing": missing}
 
 
 def lists_from_pin(pin):
     def lines(name):
         p = os.path.join(pin, name)
         return [x.strip() for x in read(p).splitlines() if x.strip()] if os.path.exists(p) else []
-    return {"requirements": lines("requirements.txt"), "bundled": lines("bundled.txt"), "zip": (lines("ZIP.txt") or [""])[0], "ugens": lines("ugens.txt")}
+    return {"requirements": lines("requirements.txt"), "bundled": lines("bundled.txt"), "zip": (lines("ZIP.txt") or [""])[0], "ugens": lines("ugens.txt"), "installer_missing": []}
 
 
 def write_pin(pin, lists, commit):
@@ -157,12 +160,12 @@ def main(argv):
             # known from sclang but not from our pack: SuperCollider or sc3-plugins has the class; the installer still wants a plug-in file of that name
             problems.append("the installer of twins asks for %s (class file and plug-in file named %s.sc and %s_scsynth.so or %s.so) and the PortedPlugins pack does not have those two files" % (n, n, n, n))
     if src:
-        for n in sorted(bundled):
-            has_sc = os.path.isfile(os.path.join(src, "lib", "ugens", n + ".sc.in"))
-            has_so = os.path.isfile(os.path.join(src, "lib", "ugens", "x86_64", n + ".so.in"))
-            if not (has_sc and has_so):
-                problems.append("twins bundles %s but has no x86_64 file for it (lib/ugens/%s.sc.in and lib/ugens/x86_64/%s.so.in): Verdandi on Linux cannot copy it, the engine falls back to its built-in grains" % (n, n, n))
-    print("twins_check: %s: %d requirements (%s), bundled (%s), %d UGen classes in the engine" % (what, len(lists["requirements"]), " ".join(lists["requirements"]), " ".join(sorted(bundled)) or "none", len(lists["ugens"])))
+        for f in ENGINE_FILES:
+            if not os.path.isfile(os.path.join(src, f)):
+                problems.append("twins has no %s: Verdandi cannot copy (Linux, linux/twins-engine.sh) or build (Windows, windows/twins) its engine" % f)
+        for m in lists.get("installer_missing", []):
+            problems.append("lib/installer.lua of twins no longer contains %r, which Verdandi's answers to the installer depend on (lua/core/twins_shim.lua): twins changed its installer" % m)
+    print("twins_check: %s: %d requirements (%s), own classes (%s), %d UGen classes in the engine" % (what, len(lists["requirements"]), " ".join(lists["requirements"]), " ".join(sorted(bundled)) or "none", len(lists["ugens"])))
     if pin and src is None:
         pass
     elif pin is None and os.path.isdir(os.path.join(REPO, "linux", "tests", "twins-pin")):
@@ -174,7 +177,7 @@ def main(argv):
         print("")
         for p in problems:
             print("twins_check: FAIL: " + p)
-        print("twins_check: what to do: build or ship the library for Linux (linux/portedplugins-build.sh / linux/package.sh) and for Windows (windows/ci/build-sc3plugins.sh), or ask the twins author; docs/port/phase-m29.md says where each library comes from")
+        print("twins_check: what to do: a library that is missing: build or ship it for Linux (linux/portedplugins-build.sh / linux/package.sh) and Windows (windows/ci/build-sc3plugins.sh); a changed installer or engine layout: update lua/core/twins_shim.lua, windows/twins and linux/twins-engine.sh; docs/port/phase-twins-engine.md says where each library comes from")
         return 1
     print("twins_check: ok: every library twins needs is shipped (%d resolved by sclang with the shipped pack)" % len(to_resolve))
     return 0

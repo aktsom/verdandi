@@ -1,3 +1,8 @@
+## Twins engine, Linux: the script's own new engine is copied before sclang starts (no gate)
+- Built here (`docs/port/phase-twins-engine.md`): `linux/twins-engine.sh` (replaces `twins-grain.sh`) copies `lib/plugin/Twins.sc.in` and `lib/plugin/x86_64/Twins.so.in` of the user's own twins to `<extensions>/twins` before sclang starts (after the installer's own load test); the older TwinGrain files in that folder go with it. `twins_check.py`, the pin and the tests follow the new layout (three engine files, the installer commands, the ordinary UGens).
+- Tested here: `twins_engine_copy_test.sh` (16 cases, all pass on this machine). Not run here (no sclang, no PortedPlugins pack, no network for the script): `twins_check_test.sh`, `twins_boot_test.sh` (they run in the Linux CI).
+- Not tested: a real Linux laptop (HARDWARE-CHECKLIST.md "twins engine, Linux").
+
 ## M72: a real grid goes dark the moment SHARE is on (Windows and Linux, one code path; macOS unchanged)
 - Built here (`phase-m72.md`): switching SHARE on for a real grid clears it at once (no key press needed), the other program's lights appear as it sends them; switching it off redraws the script's current layout at once (it is no longer zeroed and waited for a script redraw), on Windows too. The Windows port is flushed after each of these writes. Only `device_monome.cc` changed (under `VGRID_SHARE`).
 - Tested here: the real program on Linux with a fake grid (`probe_share_real.lua`, new `m72` lines: 3 lit, 0 at once after SHARE on, 1 lit by the other program, 3 back at once after SHARE off; the same probe fails against the M71 code: 3 / 0), the M71 lines unchanged and passing, mingw compile check of the changed file. Windows CI probe `sharereal` has the same steps (`m72-*`).

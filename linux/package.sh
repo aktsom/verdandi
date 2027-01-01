@@ -292,7 +292,7 @@ build_tree() {
     mkdir -p "$T/mi-ugens"
     cp -a "$CACHE/mi-ugens-pack/mi-UGens" "$T/mi-ugens/mi-UGens"
     install -m 755 "$REPO/linux/portedplugins-seed.sh" "$T/linux/portedplugins-seed.sh"
-    install -m 755 "$REPO/linux/twins-grain.sh" "$T/linux/twins-grain.sh"
+    install -m 755 "$REPO/linux/twins-engine.sh" "$T/linux/twins-engine.sh"
     [ -f "$CACHE/portedplugins/PortedPlugins/AnalogChew_scsynth.so" ] || die "the PortedPlugins pack is not built: run '$0 ported' (or '$0 all')"
     rm -rf "$T/portedplugins"
     mkdir -p "$T/portedplugins"

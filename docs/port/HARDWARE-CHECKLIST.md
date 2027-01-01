@@ -1133,3 +1133,8 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## M64: Push 2 touch trail feel (owner, by hand, Windows)
 - Flick an encoder at ARC TRAIL 31 and 64: the ring should start moving at once at the lift (no still gap), an easy flick should trail every time, and a very hard flick should not run away. Read the new `arc trail: touch off` line in norns.log (speed used, catch-up, speed at start). If it still feels slow to start, `ARC_TRAIL_CATCHUP_TIME` is the number; if hard flicks are too tame or too wild, `ARC_TRAIL_TOUCH_CAP`; if easy flicks sometimes miss, `ARC_TRAIL_TOUCH_STRETCH`.
+
+## twins engine, Linux (owner, by hand, Linux laptop)
+- Install the new .deb, put the script twins (current version, with `lib/plugin`) in `dust/code/twins`, start Verdandi and load twins. Expect no screen "Twins Engine Plugin needs to be installed"; the log line `twins: copied twins' own engine ...` at the first start only. Play a sample and listen: the engine should sound and the waveform and length should show.
+- If the laptop had the older twins with TwinGrain: after the update the files `TwinGrain.*` in `~/.local/share/SuperCollider/Extensions/twins` are gone and nothing else there is changed.
+
