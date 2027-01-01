@@ -39,7 +39,7 @@ jobs:
         run: |
           windows/twins/ci/stage.sh "$GITHUB_WORKSPACE/stage"
           ls -la stage/twins stage/twins/sc-headers
-      - name: twins at a pinned commit (a test input: never uploaded, never kept)
+      - name: twins at a pinned commit (a test input, never uploaded, never kept)
         shell: bash
         run: |
           . windows/twins/ci/twins-pin.env
