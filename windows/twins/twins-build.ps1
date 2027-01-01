@@ -26,11 +26,11 @@ function Get-Kv([string]$path, [string]$key) {
     return ''
 }
 $script:src = ''
-function Set-Status([string]$state, [string]$step, [string]$detail, [string]$kind) {
+function Set-Status([string]$st, [string]$step, [string]$detail, [string]$kind) {
     $built = Get-Kv (Join-Path $State 'TwinsEngine\twins-engine.txt') 'hash'
     $failSrc = ''
-    if ($state -eq 'failed') { $failSrc = $script:src }
-    $t = "state=$state`nsrc=$($script:src)`nbuilt=$built`nstep=$step`ndetail=$detail`nfail_kind=$kind`nfail_src=$failSrc`ntime=$([int][double]::Parse((Get-Date -UFormat %s)))`n"
+    if ($st -eq 'failed') { $failSrc = $script:src }
+    $t = "state=$st`nsrc=$($script:src)`nbuilt=$built`nstep=$step`ndetail=$detail`nfail_kind=$kind`nfail_src=$failSrc`ntime=$([int][double]::Parse((Get-Date -UFormat %s)))`n"
     $p = Join-Path $State 'status.txt'
     $t2 = $p + '.w' + $PID
     [IO.File]::WriteAllText($t2, $t, (New-Object Text.UTF8Encoding($false)))
@@ -137,10 +137,10 @@ try {
     Set-Status 'building' 'compiling the engine (a few minutes)' '' ''
     $inc = Join-Path $tw 'sc-headers'
     $scx = Join-Path $tmp 'Twins.scx'
-    $args = @() + $defs + @('-std=c++17', '-O3', '-funroll-loops', '--param', 'max-unroll-times=4', '-ffast-math', '-fno-finite-math-only', '-fno-math-errno', '-fno-exceptions', '-fno-rtti', '-fvisibility=hidden', '-fno-stack-protector', '-U_FORTIFY_SOURCE',
+    $ccargs = @() + $defs + @('-std=c++17', '-O3', '-funroll-loops', '--param', 'max-unroll-times=4', '-ffast-math', '-fno-finite-math-only', '-fno-math-errno', '-fno-exceptions', '-fno-rtti', '-fvisibility=hidden', '-fno-stack-protector', '-U_FORTIFY_SOURCE',
         '-msse3', '-mno-mmx', '-shared', '-static', '-static-libgcc', '-static-libstdc++', '-s', '-DNOMINMAX', '-D_USE_MATH_DEFINES',
         ('-I' + (Join-Path $inc 'plugin_interface')), ('-I' + (Join-Path $inc 'common')), ('-I' + (Join-Path $inc 'server')), ('-I' + $srcdir), '-o', $scx, (Join-Path $srcdir 'Twins.cpp'))
-    $r = Run $gpp $args 'g++'
+    $r = Run $gpp $ccargs 'g++'
     if ($r.Code -ne 0 -or -not (Test-Path -LiteralPath $scx)) {
         $why = ($r.Out -split "`n" | Where-Object { $_ -match 'error' } | Select-Object -First 3) -join ' | '
         Fail 'compile' "the engine of twins could not be compiled on this PC (twins changed something the recipe does not know: $why). The recipe of Verdandi needs an update"
