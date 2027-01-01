@@ -1122,7 +1122,8 @@ function M.push2_port_choice()
   return found and base or "ANY"
 end
 function M.push2_device()
-  if M.in_plugin() then return "Verdandi host" end
+  -- fix round 5 (decided by the owner): in the plug-in the preset goes to the Push's direct user port when the system has one, else to "Verdandi host" (no Push found)
+  if M.in_plugin() then return M.plugin_push_port() or "Verdandi host" end
   if WINDOWS then return M.push2_port_choice() end
   return nil
 end
@@ -1140,6 +1141,7 @@ function M.select_preset(name)
       M.state.global.dev = d
       M.state.ctl.ak.dev = d
       M.state.actions.grid.dev = d
+      if M.in_plugin() and d ~= "Verdandi host" then M.push_check = {name = d, t = os.time()}; M.push_pending = false end   -- (the direct port was chosen: push_verify watches that it opens)
     end
   end
   M.save()

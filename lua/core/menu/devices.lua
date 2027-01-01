@@ -225,6 +225,7 @@ local function entry_name(vp, room)
 end
 -- the list is redrawn when a device comes or goes while it is shown (a timer of half a second looks at the names and the devices of the slots; it ends when the list is left)
 local list_sig = nil
+local map_msg_until = -1 -- (fix round 5: until when the "named by MIDI MAP" line shows)
 local onoff_word_sig -- (set below, where the word is known)
 local function list_signature(section)
   local vps, t = vports_of(section), {}
@@ -232,6 +233,7 @@ local function list_signature(section)
   return table.concat(t, "|")
 end
 local function list_poll_tick()
+  if map_msg_until > 0 and ((util and util.time and util.time()) or os.clock()) > map_msg_until then map_msg_until = -1; _menu.redraw() end
   if not (m.mode == "list" or m.mode == "select") or not vports_of(m.section) then
     if _menu.timer and _menu.timer.stop then _menu.timer:stop() end
     return
@@ -279,8 +281,16 @@ local function open_note_word(name)
   end
   return nil
 end
+-- fix round 5 (decided by the owner, D-PUSHPAGE-1): a port that a MIDI MAP mapping names (its DEVICE rows) shows `map` in place of on/off, and E3 on it does nothing but say why: the Push cannot be switched off
+-- by accident here; it is turned off by changing the DEVICE row in MIDI MAP. Only where the MIDI layer can tell (the plug-in: _norns.midi_port_named); the standalone never has the word
+local function is_named(i)
+  local vp = midi.vports[i]
+  if not (vp and vp.name and vp.name ~= "none" and _norns and _norns.midi_port_named) then return false end
+  return _norns.midi_port_named(vp.name) == true
+end
 local function onoff_word(i)
   if not onoff_on() then return nil end
+  if is_named(i) then return "map" end
   local vp = midi.vports[i]
   local dev = vp and vp.device
   if vp and (dev == nil or dev.dev == nil) then
@@ -310,6 +320,7 @@ local last_e3 = -1000
 local E3_GAP = 0.35   -- one turn of the knob is several ticks: the first one switches, the others of the same turn do not
 local function onoff_toggle(i)
   if not onoff_on() then return false end
+  if is_named(i) then map_msg_until = onoff_now() + 3; return true end
   local vp = midi.vports[i]
   local dev = vp and vp.device
   if (not dev or dev.dev == nil) and vp and open_note_word(vp.name) and _norns.midi_set_off_label then
@@ -766,6 +777,11 @@ m.redraw = function()
         screen.text_right(clip("BUSY: " .. table.concat(names, ", "), 100))
         screen.move(0, 10)
       end
+    end
+    if m.section == "midi" and map_msg_until > 0 and onoff_now() <= map_msg_until then
+      screen.move(0,20)
+      screen.level(15)
+      screen.text(clip("NAMED BY MIDI MAP (DEVICE)", 127))
     end
     -- Linux: the optional MIDI auto-connect (audio.conf midi_in_from=), under the title of the MIDI list
     if m.section == "midi" and _norns.midi_in_status then

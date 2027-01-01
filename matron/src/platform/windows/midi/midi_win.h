@@ -22,6 +22,7 @@ int vgrid_win_serialosc_stop(void);
 /* P2r: does this port label ("Name", "Name 2") or device name belong to a MIDI device that is switched off (also one that is not connected)? 1 yes. Used by the MIDI MAP DEVICE row for "(off)" */
 int vmidi_win_port_off(const char *label);
 int vmidi_win_port_out_only(const char *label);
+int vmidi_win_port_named(const char *label);
 /* MIDI PORTS step 1 (the plug-in only): lets go of the notes and pedals that are on at the output ports (a script stopped). returns the number of messages written */
 unsigned vmidi_win_flush_outputs(void);
 /* MIDI PORTS step 1 (the plug-in only): one line to companion-test.log (and norns.log) */

@@ -451,5 +451,7 @@ Panic is a system param MIDI PANIC (PARAMS, under CLOCK), not a row of DEVICES >
 ## D-PUSHROWS-1 (open, asked in the report): output rows for the Push's own ports
 Option A (recommended): do not list output rows for ports whose name contains "Push" (Live needs them; the Push connects through Live's route). Option B: keep them with the WARNING in the log. Option C: keep them, off, with a word in the row. Not built; waiting for the owner.
 
-## D-PUSHPAGE-1 (open, asked in the report): the Push on SYSTEM > DEVICES > MIDI
-Option 1 (recommended): a port a mapping names shows `map`, E3 on it writes nothing; a stray `off=` for it is ignored in the plug-in with a log line; the standalone is unchanged. Option 2: `off*` plus a message. Option 3: hide (rejected). Second question: should choosing the PUSH 2 preset by hand also go to the direct user port when the system has it (today: "Verdandi host")? Not built.
+## D-PUSHPAGE-1 (DECIDED by the owner, built in fix round 5): the Push on SYSTEM > DEVICES > MIDI
+- Option 1 chosen. A port a MIDI MAP mapping names (by name, not ANY) shows `map` in the on/off spot; E3 on it does nothing but show "NAMED BY MIDI MAP (DEVICE)" for 3 s. In the plug-in a stray `off=` line for such a port in midi_devices.conf is ignored, with a log line; the standalone is unchanged (it still obeys the file). The port can still be chosen in any slot and scripts use it like any other port. Output rows keep their own per-instance switch. Reason (owner): the Push cannot be switched off by accident; it is turned off by changing the DEVICE row in MIDI MAP.
+- The built-in PUSH 2 preset chosen by hand: in the plug-in it goes to the Push's direct user port when the system has one, else to Verdandi host.
+- Held by the owner: the analysis of why the Live (Verdandi host) route feels less smooth than the direct port.

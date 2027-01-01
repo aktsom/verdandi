@@ -1213,3 +1213,7 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Fresh instance, new set, No Input, Push 2 in user mode: the PUSH 2 preset shows DEVICE "Ableton Push 2 2" and the Push connects with no manual step.
 - [ ] Switching the Push's entries on and off on the MIDI page with the preset connected: the connection stays; midi_devices.conf has no stray off line for the Push.
 - [ ] The Push with two instances (what works, what the second shows).
+
+## MIDI ports fix round 5 [owner]
+- [ ] MIDI page: the named Push port shows `map`, E3 does nothing (line "NAMED BY MIDI MAP (DEVICE)"), midi_devices.conf gets no new off line.
+- [ ] PUSH 2 preset chosen by hand: DEVICE is "Ableton Push 2 2".

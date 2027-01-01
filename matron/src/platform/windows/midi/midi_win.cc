@@ -65,6 +65,7 @@ static void devices_conf_init(void) {
 }
 
 extern "C" int vmidi_win_port_off(const char *label) { return vmidi_monitor_port_off(label); }
+extern "C" int vmidi_win_port_named(const char *label) { return vmidi_monitor_port_named(label); }
 extern "C" int vmidi_win_port_out_only(const char *label) { return vmidi_monitor_port_out_only(label); }
 
 // ---- the ports that are open, by device: for the route test and the clock log

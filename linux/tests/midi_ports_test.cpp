@@ -255,6 +255,33 @@ int main(int argc, char **argv) {
         vmidi_monitor_scan();
     }
 
+    {   // fix round 5: a port a mapping names by name is never off by the shared file (plug-in); the page asks `named`; a stray off= line is ignored with a log line
+        vmidi::devconf::Store st;
+        vmidi::devconf::Seen me;
+        me.name = me.base = "Verdandi 2"; me.ids.push_back("Verdandi 2");
+        std::vector<vmidi::devconf::Seen> seen; seen.push_back(me);
+        vmidi::devconf::set_off(&st, me, true, seen);
+        std::string dpath = dir + "/midi_devices.conf";
+        CHECK(vmidi::devconf::save(dpath, st), "the stray shared file is written");
+        vmidi_monitor_set_devices_conf(dpath.c_str());
+        vmidi_monitor_set_allow("Verdandi 2");
+        LOGS.clear();
+        vmidi_monitor_scan();
+        vmidi_monitor_scan();
+        CHECK(vmidi_monitor_port_named("Verdandi 2") == 1, "the port a mapping names is `named`");
+        CHECK(vmidi_monitor_port_named("GS Synth") == 0, "a port no mapping names is not");
+        CHECK(vmidi_monitor_port_off("Verdandi 2") == 0, "a named port is not off for the page, whatever the shared file says");
+        vmidi_found f2;
+        CHECK(vmidi_monitor_find("winmm:verdandi 2", &f2) && f2.in_idx[0] >= 0 && f2.out_idx[0] >= 0 && !f2.off, "and it is open as input and output");
+        bool said = false;
+        for (auto &l : LOGS) said = said || (l.find("off line") != std::string::npos && l.find("IGNORED") != std::string::npos);
+        CHECK(said, "the log says the off line was ignored");
+        vmidi_monitor_set_allow("");
+        vmidi_monitor_scan();
+        CHECK(vmidi_monitor_port_named("Verdandi 2") == 0, "no mapping names it any more: not named");
+        vmidi_monitor_set_devices_conf("");
+    }
+
     // ---- the outputs file on its own
     {
         vmidi::outconf::Store st = vmidi::outconf::parse("# c\non=Loop A\non = Loop_b\nbogus\nOFF=x\n");

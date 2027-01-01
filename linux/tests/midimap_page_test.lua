@@ -56,6 +56,7 @@ midi = require 'core/midi'
 local entry
 package.loaded.textentry = {enter = function(cb, default, heading, hint, opts) entry = {cb = cb, default = default, heading = heading, hint = hint, opts = opts} end}
 local S = require 'core/midimap_settings'
+local real_push2_device = S.push2_device
 S.push2_device = function() return nil end -- P2g: this test is about the page; the device the PUSH 2 preset points at is tested in midimap_push2_p2g_test.lua
 S.log = function() end
 local mm = require 'core/midimap'
@@ -306,7 +307,21 @@ do
     midi_mod.devices = saved
     _norns.midi_port_out_only = nil
   end
+  -- fix round 5: the built-in PUSH 2 preset chosen by hand goes to the direct user port when the system has one, else to Verdandi host
+  S.in_plugin = function() return true end
+  S.push2_device = real_push2_device
+  local midi_keep = require("core/midi").devices
+  require("core/midi").devices = {}
+  S.ports_refresh()
+  S.set_global("dev", "ANY")
+  S.select_preset("PUSH 2")
+  eq(S.state.global.dev, "Ableton Push 2 2", "PUSH 2 by hand: the top DEVICE row is the Push's user port"); eq(S.state.ctl.ak.dev, "Ableton Push 2 2", "ARC KEY too"); eq(S.state.actions.grid.dev, "Ableton Push 2 2", "the grid action too")
   _norns.host_midi_ports = function() return "Minilab" end
+  S.ports_refresh()
+  S.select_preset("PUSH 2")
+  eq(S.state.global.dev, "Verdandi host", "PUSH 2 by hand with no Push: Verdandi host")
+  require("core/midi").devices = midi_keep
+  S.push2_device = function() return nil end
   S.ports_refresh()
   S.set_global("dev", "Verdandi host"); S.push_pending, S.push_polls = true, 0
   eq(S.push_adopt(), false, "no Push: it stays on Verdandi host")

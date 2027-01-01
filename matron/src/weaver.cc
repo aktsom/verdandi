@@ -409,6 +409,7 @@ static int _midi_is_off(lua_State *l);
 static int _midi_set_off(lua_State *l);
 static int _midi_port_off(lua_State *l);
 static int _midi_port_out_only(lua_State *l);
+static int _midi_port_named(lua_State *l);
 static int _midi_set_off_label(lua_State *l);
 static int _stage(lua_State *l);
 static int _grid_status(lua_State *l);
@@ -732,6 +733,7 @@ void w_init(void) {
     lua_register_norns("midi_is_off", &_midi_is_off);     // P2r: is this MIDI device switched off (SYSTEM > DEVICES > MIDI)
     lua_register_norns("midi_set_off", &_midi_set_off);   // P2r: switch it on or off (E3 on the page)
     lua_register_norns("midi_set_off_label", &_midi_set_off_label); // MIDI PORTS step 1: switch an output row by its name when it has no device (it did not open)
+    lua_register_norns("midi_port_named", &_midi_port_named); // fix round 5: does a MIDI MAP mapping name this port?
     lua_register_norns("midi_port_out_only", &_midi_port_out_only); // fix round 4: is this port an output-only row of this instance (no input)?
     lua_register_norns("midi_port_off", &_midi_port_off); // P2r: does this port name belong to a device that is off (the MIDI MAP DEVICE row)
     lua_register_norns("midi_route_test", &_midi_route_test); // M4: the loopback measurement of a route
@@ -4913,6 +4915,15 @@ int _midi_port_off(lua_State *l) {
 int _midi_port_out_only(lua_State *l) {
     lua_check_num_args(1);
     lua_pushboolean(l, vmidi_win_port_out_only(luaL_checkstring(l, 1)) != 0);
+    return 1;
+}
+
+/***
+ * Windows (fix round 5, plug-in): does a MIDI MAP mapping name this port (by its name "Name", "Name 2")? Such a port cannot be switched off on the MIDI page
+ * @function midi_port_named */
+int _midi_port_named(lua_State *l) {
+    lua_check_num_args(1);
+    lua_pushboolean(l, vmidi_win_port_named(luaL_checkstring(l, 1)) != 0);
     return 1;
 }
 

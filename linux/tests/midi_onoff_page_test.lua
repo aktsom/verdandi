@@ -204,6 +204,20 @@ do
   _norns.midi_status = nil
 end
 
+-- fix round 5 (D-PUSHPAGE-1): a port a MIDI MAP mapping names shows `map`; E3 on it writes nothing and the page says why
+do
+  local named = {["Arturia BeatStep Pro"] = true}
+  _norns.midi_port_named = function(n) return named[n] == true end
+  m.pos = 1
+  eq(row_at(1).right, "map", "a named port: the word is map")
+  local n0 = #set_calls
+  T = T + 1; m.enc(3, 1)
+  eq(#set_calls, n0, "E3 on a named port switches nothing")
+  named = {}
+  check(row_at(1).right ~= "map", "a port no mapping names: on/off as before")
+  _norns.midi_port_named = nil
+end
+
 -- a build that has no switch (Linux, macOS): no word, E3 does nothing, the page draws as before
 _norns.midi_is_off, _norns.midi_set_off = nil, nil
 m.pos = 1

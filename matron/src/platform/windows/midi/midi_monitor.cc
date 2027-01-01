@@ -50,6 +50,7 @@ static std::string OUT_PATH;                             // MIDI PORTS step 1: m
 static vmidi::outconf::Store OUTCONF;
 static long long OUT_STAMP = -1;
 static std::map<std::string, std::pair<std::string, int>> EXPLABEL; // normalised label of an output-only row -> (device key, port index)
+static std::vector<std::string> NAMEDLABELS;             // fix round 5: normalised labels of the ports a mapping names by name (not ANY): the page shows `map` and E3 does nothing on them; a stray off= line for them is ignored
 static std::map<std::string, bool> EXPOFF;               // MIDI PORTS step 1: normalised label of an output-only row -> is it off (this instance's own file); the page asks the monitor by label
 static std::map<std::string, std::vector<std::string>> EXPNAME; // key -> per port: the exact output name of an output-only row ("" = not one)
 static std::string PORTS_LOGGED;                         // the last list of the system's ports that was written to the log
@@ -275,6 +276,8 @@ int vmidi_monitor_scan(void) {
             if (here && ABSENT_TOLD[n]) { ABSENT_TOLD[n] = false; mlog("project port '%s' is back in the system: its row follows the file again", n.c_str()); }
         }
     }
+    std::vector<std::string> namedl, stray_log;
+    std::map<std::string, std::vector<char>> namedk;   // device key -> per port: named by a mapping (plug-in with a name list only)
     std::map<std::string, std::vector<std::string>> expname;
     std::map<std::string, bool> expoff;
     std::map<std::string, std::pair<std::string, int>> explabel;
@@ -290,7 +293,12 @@ int vmidi_monitor_scan(void) {
                     d.in_idx[k] = -1; // nobody named it as an input: the input stays closed
                     if (out_rows && d.out_idx[k] >= 0) { d.exposed[k] = true; any = true; } // but its output is a row of its own (off until switched on)
                     else d.out_idx[k] = -1;
-                } else if (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) any = true;
+                } else {
+                    if (d.in_idx[k] >= 0 || d.out_idx[k] >= 0) any = true;
+                    namedk[d.key].resize(d.nports);
+                    namedk[d.key][k] = 1;
+                    namedl.push_back(norm(port_label(d, k)));
+                }
             }
             if (!any) continue;
         }
@@ -324,8 +332,14 @@ int vmidi_monitor_scan(void) {
                     expoff[norm(port_label(d, k))] = d.port_off[k];
                     explabel[norm(port_label(d, k))] = std::make_pair(d.key, k);
                 } else if (have && vmidi::devconf::is_off(DEVCONF, ps[k])) {
-                    d.port_off[k] = true;
-                    offn++;
+                    auto nk = namedk.find(d.key);
+                    if (OUT_PATH.size() && nk != namedk.end() && k < (int)nk->second.size() && nk->second[k]) {   // fix round 5 (plug-in): a port a mapping names cannot be off by the shared file; the line is ignored (said once per port and state)
+                        static std::map<std::string, bool> STRAY_TOLD;
+                        if (!STRAY_TOLD[ps[k].name]) { STRAY_TOLD[ps[k].name] = true; stray_log.push_back(ps[k].name); }
+                    } else {
+                        d.port_off[k] = true;
+                        offn++;
+                    }
                 }
             }
             d.off = usedn > 0 && offn == usedn;
@@ -353,6 +367,7 @@ int vmidi_monitor_scan(void) {
         raw[d.key] = names.empty() ? d.name : names[0];
         scan.push_back(d);
     }
+    for (auto &n : stray_log) mlog("MIDI port '%s': midi_devices.conf has an off line for it, but a MIDI MAP mapping names this port: the line is IGNORED here (the port stays open; the standalone still obeys the file). To turn the port off change the DEVICE row in MIDI MAP", n.c_str());
     int changes = 0;
     std::vector<vmidi::Device> to_add;
     std::vector<std::string> to_remove;
@@ -362,6 +377,7 @@ int vmidi_monitor_scan(void) {
     SCAN = scan;
     EXPNAME = expname;
     EXPOFF = expoff;
+    NAMEDLABELS = namedl;
     EXPLABEL = explabel;
     RAWNAMES = raw;
     VIRT = virt;
@@ -527,6 +543,7 @@ int vmidi_monitor_port_off(const char *label) {
             return r;
         }
     }
+    if (!OUT_PATH.empty() && std::find(NAMEDLABELS.begin(), NAMEDLABELS.end(), n) != NAMEDLABELS.end()) { pthread_mutex_unlock(&LK); return 0; }   // fix round 5: a port a mapping names is never off (plug-in)
     if (std::find(OFFLABELS.begin(), OFFLABELS.end(), n) != OFFLABELS.end()) r = 1;
     if (!r && !DEVCONF_PATH.empty() && std::find(KNOWNLABELS.begin(), KNOWNLABELS.end(), n) == KNOWNLABELS.end()) {   // a port that is not connected: by the saved name (the exact name Windows gave it is what the file holds, so only an exact name, or a whole-device or "contains" line, can match a label)
         vmidi::devconf::Seen s;
@@ -544,6 +561,15 @@ int vmidi_monitor_port_off(const char *label) {
 }
 
 // fix round 4 (the Push): is this port (by its label) an output-only row now? (it has no input in this instance: a mapping does not name it). The MIDI MAP's Push choice must not take such a row for a Push port that works.
+// fix round 5: is this port (by its label) named by a MIDI MAP mapping (its DEVICE rows, by name)? The plug-in only (with no output file there is no such state)
+int vmidi_monitor_port_named(const char *label) {
+    if (!label || !*label) return 0;
+    pthread_mutex_lock(&LK);
+    int r = !OUT_PATH.empty() && std::find(NAMEDLABELS.begin(), NAMEDLABELS.end(), norm(label)) != NAMEDLABELS.end() ? 1 : 0;
+    pthread_mutex_unlock(&LK);
+    return r;
+}
+
 int vmidi_monitor_port_out_only(const char *label) {
     if (!label || !*label) return 0;
     pthread_mutex_lock(&LK);
