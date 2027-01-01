@@ -64,7 +64,7 @@ static int lock_held(const char *state_dir) {
 /* start the worker (the recipe) as a separate background process at low priority. 1 = started */
 static int start_worker(const char *script, const char *app, const char *state_dir) {
 #ifdef _WIN32
-    wchar_t ws[TW_MAXP], wa[TW_MAXP], wst[TW_MAXP], cmd[4 * TW_MAXP], wd[TW_MAXP];
+    wchar_t ws[TW_MAXP], wa[TW_MAXP], wst[TW_MAXP], cmd[4 * TW_MAXP], wd[TW_MAXP], sysroot[TW_MAXP];
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     DWORD flags;
@@ -72,15 +72,16 @@ static int start_worker(const char *script, const char *app, const char *state_d
     tw_wide(app, wa, TW_MAXP);
     tw_wide(state_dir, wst, TW_MAXP);
     _snwprintf(wd, TW_MAXP, L"%ls", wa);
-    _snwprintf(cmd, 4 * TW_MAXP, L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%ls\\twins\\twins-build.ps1\" -Script \"%ls\" -App \"%ls\" -State \"%ls\"", wa, ws, wa, wst);
+    if (GetEnvironmentVariableW(L"SystemRoot", sysroot, TW_MAXP) == 0) wcscpy(sysroot, L"C:\\Windows");
+    _snwprintf(cmd, 4 * TW_MAXP, L"\"%ls\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%ls\\twins\\twins-build.ps1\" -Script \"%ls\" -App \"%ls\" -State \"%ls\"", sysroot, wa, ws, wa, wst);
     memset(&si, 0, sizeof si);
     si.cb = sizeof si;
     memset(&pi, 0, sizeof pi);
-    flags = IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW | DETACHED_PROCESS;
+    flags = IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP; /* (not DETACHED_PROCESS: powershell.exe without any console ends at once) */
     /* out of the job of the program that called us, when that is allowed: the build must not end with a restart of norns */
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, NULL, wd, &si, &pi)) {
         memset(&pi, 0, sizeof pi);
-        if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags, NULL, wd, &si, &pi)) return 0;
+        if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags, NULL, wd, &si, &pi)) { say(state_dir, "CreateProcess for the worker failed (error %lu)", (unsigned long)GetLastError()); return 0; }
     }
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);

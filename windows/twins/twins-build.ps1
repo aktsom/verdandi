@@ -121,7 +121,7 @@ try {
         $tarf = $file.Substring(0, $file.Length - 4)   # .pkg.tar.zst -> .pkg.tar
         $r = Run $zstd @('-d', '-q', '-f', $file, '-o', $tarf) "zstd $($p.Name)"
         if ($r.Code -ne 0) { Fail 'tools' "the compiler file $($p.Name) could not be unpacked (zstd exit $($r.Code))" }
-        $r = Run $tar @('-x', '-f', $tarf, '-C', $root, 'ucrt64') "unpack $($p.Name)"
+        $r = Run $tar @('-x', '-f', $tarf, '-C', $root) "unpack $($p.Name)"
         Remove-Item -LiteralPath $tarf, $file -Force -ErrorAction SilentlyContinue
         if ($r.Code -ne 0) { Fail 'tools' "the compiler file $($p.Name) could not be unpacked (tar exit $($r.Code))" }
     }
