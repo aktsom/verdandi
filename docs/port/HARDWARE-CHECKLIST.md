@@ -1217,3 +1217,9 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 ## MIDI ports fix round 5 [owner]
 - [ ] MIDI page: the named Push port shows `map`, E3 does nothing (line "NAMED BY MIDI MAP (DEVICE)"), midi_devices.conf gets no new off line.
 - [ ] PUSH 2 preset chosen by hand: DEVICE is "Ableton Push 2 2".
+
+## Twins engine, Windows plug-in and standalone [owner]
+- [ ] First load of twins in the plug-in: build message, restart asked, sound after restart.
+- [ ] Waveform and length display work in the plug-in; a second instance; the standalone.
+- [ ] The clear message when the engine does not match the script.
+- Not testable in CI: real sound on the owner's PC, Ableton Live, a PC with no internet.

@@ -455,3 +455,16 @@ Option A (recommended): do not list output rows for ports whose name contains "P
 - Option 1 chosen. A port a MIDI MAP mapping names (by name, not ANY) shows `map` in the on/off spot; E3 on it does nothing but show "NAMED BY MIDI MAP (DEVICE)" for 3 s. In the plug-in a stray `off=` line for such a port in midi_devices.conf is ignored, with a log line; the standalone is unchanged (it still obeys the file). The port can still be chosen in any slot and scripts use it like any other port. Output rows keep their own per-instance switch. Reason (owner): the Push cannot be switched off by accident; it is turned off by changing the DEVICE row in MIDI MAP.
 - The built-in PUSH 2 preset chosen by hand: in the plug-in it goes to the Push's direct user port when the system has one, else to Verdandi host.
 - Held by the owner: the analysis of why the Live (Verdandi host) route feels less smooth than the direct port.
+
+## D-TWINS-1 (DECIDED by the owner): the Windows engine of twins is built on the owner's PC (option C)
+- The script twins has no licence (no LICENSE file in its repository; the README credits parts of others' code under GPL-3.0 and MIT, which does not license the rest). Without a licence nothing compiled from it may be redistributed. So: **no compiled twins engine in any zip, release, CI artifact, public cache or this repository.**
+- The engine (`Twins.scx`) is built on the user's PC from the script's own source (`lib/plugin`), with a compiler fetched once (MSYS2 UCRT64 g++, pinned by version and sha256, downloaded to a temp folder that is deleted after the build). The build is triggered by a change of the engine source (manifest hash), runs in a low-priority background process, and is locked to one build per machine.
+- CI builds and tests the same recipe (`plugin-twins-recipe`), then throws the result away (the workflow uploads nothing).
+- The same pack path (`extensions\TwinsEngine`, manifest, PACK-ID) can later be filled from a shipped build if the author grants a licence. The author has not been contacted.
+- Proven in CI on a clean Windows machine: build about 35 s, real scsynth runs the UGens, 181 `/twst` replies, `twpeaks`, no crash.
+
+## D-TWINS-2 (DECIDED by the owner): the installer of twins runs unchanged inside a wrapper (option E)
+- `lib/installer.lua` of twins is loaded unchanged; Verdandi answers only three Windows-specific command patterns (the `od` architecture probe, the `cmp` installed-check, the install block). twins' screens and update flow stay real. An installer that is not recognised gives a clear on-screen message and a log line, never a vague failure. twins' files are never edited (CI checks `git status` of the twins folder).
+
+## D-TWINS-4: the OSC reply port of the plug-in
+- `CroneEngine` replaces the hard-coded `127.0.0.1:10111` reply address of an engine by that instance's matron port, only when `VERDANDI_PORT_REMOTE` is set and not 10111. The standalone and Linux are unchanged.

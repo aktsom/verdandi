@@ -336,3 +336,11 @@ Nothing is shipped in a product yet; these are the build inputs and what the M1 
 | what | used for | licence |
 |---|---|---|
 | `unifdef` (Debian package `unifdef`, in `linux/setup-deps.sh`) | `linux/tests/hello_views_test.sh` resolves the conditionals of `matron/src/hello.cc` to show that the Windows, Mac and device builds are unchanged. A build-time test tool: not part of the program, not shipped | BSD-3-Clause |
+
+## Twins engine recipe (Windows, plugin branch)
+| what | used for | licence |
+|---|---|---|
+| MSYS2 UCRT64 gcc and its 17 support packages (`windows/ci/msys2-packages.lock`, set `twins`) | downloaded on the user's PC when the engine of twins is built; NOT shipped | GPL-3.0 with runtime exception and others (see each package) |
+| zstd (`zstd.exe`, `libzstd.dll`) | unpacks the downloaded compiler files; shipped in `twins\` | BSD-3-Clause or GPL-2.0 |
+| SuperCollider plug-in headers (`plugin_interface`, `common`), tag Version-3.14.1 | compile the engine; shipped in `twins\sc-headers` | GPL-3.0 |
+| the script twins | its source is compiled on the user's PC; never shipped or cached | no licence file: see D-TWINS-1 |

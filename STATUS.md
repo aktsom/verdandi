@@ -1,4 +1,7 @@
 ## MIDI ports fix round 5 - built, committed, waiting for the run of 142bf04 to publish before the push
+
+## Twins engine on Windows (option C, wrapper E, OSC reply port) - built, recipe proven in CI, waiting for the full run and the owner's test
+- Recipe proof green in CI (real scsynth). Tools in the zips (`twins\`), no compiled twins anywhere. Details: `plugin/docs/phase-twins-engine.md`, D-TWINS-1/2/4.
 - D-PUSHPAGE-1 decided: `map` for named ports, stray off= ignored in the plug-in; PUSH 2 preset by hand goes to the direct port. Details: `plugin/docs/phase-midi-ports.md` "Fix round 5".
 
 ## MIDI ports fix round 4 (owner's test of af113cd) - built, waiting for CI and the owner's test
