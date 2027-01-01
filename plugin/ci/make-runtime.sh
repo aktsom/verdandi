@@ -26,6 +26,8 @@ cp "$COMP/norns-companion.exe" "$OUT/"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mkdir -p "$OUT/sc/companion-check"
 cp "$HERE/../sc/VerdandiCompanionCheck.sc" "$OUT/sc/companion-check/"
+# nothing of the script twins may ever be in the runtime (no licence on twins: its engine is built on the owner's PC, twins\ holds only the recipe tools)
+if find "$OUT" \( -iname 'Twins.scx' -o -iname 'Twins.sc' -o -iname 'Twins.cpp' -o -iname 'Twins.so*' -o -iname 'engine_twins*' \) | grep -q .; then echo "ERROR: something of the script twins is in the runtime"; exit 1; fi
 # the built-in test script (needs no grid, no mods, no other script): first start of a PC without a standalone copies dust-seed\code into the companion's own dust\code (companion_engine_win.c)
 mkdir -p "$OUT/dust-seed/code/verdandi plug-in test"
 cp "$HERE/../scripts/verdandi plug-in test/verdandi plug-in test.lua" "$OUT/dust-seed/code/verdandi plug-in test/"

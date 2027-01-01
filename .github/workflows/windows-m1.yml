@@ -258,11 +258,38 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  # the recipe that builds the engine of the script twins on the OWNER'S PC (plugin/docs/phase-twins-engine.md): only the tools go in the zip (twins-engine.exe, the worker script, zstd, SuperCollider headers). NOTHING compiled from twins.
+  # Not fatal for the other jobs: the zip is then built without twins\ and twins loads as it does today.
+  twins:
+    name: twins engine recipe (tools only)
+    runs-on: ${{ inputs.runner || 'windows-2022' }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git base-devel
+      - name: Pinned UCRT64 packages of the set twins
+        run: windows/ci/msys2-pin.sh install twins
+      - name: Stage the tools
+        run: windows/twins/ci/stage.sh "$GITHUB_WORKSPACE/m1-twins"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: m1-twins
+          path: m1-twins
+          retention-days: 14
+          if-no-files-found: error
+
   # M31: ONE zip. it is assembled once (this job) and checked by two jobs at the same time on the same file: the long checks of the program (package, the limits of M2 to M22) and the cases with the stub ASIO
   # driver (package-asio, the limits of M30). the release job publishes only a zip that both passed.
   assemble:
     name: Assemble the one zip
-    needs: [sc, norns, asio, maiden, tools, plugins]
+    needs: [sc, norns, asio, maiden, tools, plugins, twins]
     if: ${{ !cancelled() && needs.sc.result == 'success' && needs.norns.result == 'success' && needs.asio.result == 'success' }}
     runs-on: ${{ inputs.runner || 'windows-2022' }}
     timeout-minutes: 30
@@ -298,10 +325,15 @@ jobs:
         with:
           name: m7-plugins
           path: m7-plugins
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        continue-on-error: true
+        with:
+          name: m1-twins
+          path: m1-twins
       - name: The ASIO DLL must exist
         run: test -f m3-asio/libportaudio-2.dll || { echo "the ASIO build of PortAudio did not make libportaudio-2.dll (see the job 'PortAudio with ASIO' and its step log)"; ls -l m3-asio; exit 1; }
       - name: Assemble the folder and the zip
-        run: PLUGINS_DIR="$PWD/m7-plugins" MAIDEN_DIR="$PWD/m6-maiden" TOOLS_DIR="$PWD/m6-tools" ASIO_DIR="$PWD/m3-asio" NORNS_BIN="$PWD/m1-norns" SC_ZIP="$PWD/sc-artifact/sc-win64.zip" windows/ci/assemble-m1.sh
+        run: PLUGINS_DIR="$PWD/m7-plugins" MAIDEN_DIR="$PWD/m6-maiden" TOOLS_DIR="$PWD/m6-tools" TWINS_DIR="$PWD/m1-twins/twins" ASIO_DIR="$PWD/m3-asio" NORNS_BIN="$PWD/m1-norns" SC_ZIP="$PWD/sc-artifact/sc-win64.zip" windows/ci/assemble-m1.sh
       - name: What failed
         if: always()
         run: windows/ci/show-failures.sh

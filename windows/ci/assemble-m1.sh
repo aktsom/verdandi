@@ -57,6 +57,17 @@ assemble() {
     else
         echo "NOTE: no busybox and MinGit in this zip (TOOLS_DIR='${TOOLS_DIR:-}')"
     fi
+    # the tools of the twins engine recipe (windows/twins/ci/stage.sh). the engine of twins itself is never in the zip: it is built on the owner's PC from the script's own source (no licence on twins)
+    if [ -n "${TWINS_DIR:-}" ] && [ -f "$TWINS_DIR/twins-engine.exe" ]; then
+        mkdir -p "$APP/twins" && cp -r "$TWINS_DIR"/. "$APP/twins/" || return 1
+        mkdir -p "$APP/licenses/twins-engine-recipe" && cp "$APP/twins/licenses"/* "$APP/licenses/twins-engine-recipe/" 2> /dev/null || true
+        if find "$APP" \( -iname 'Twins.scx' -o -iname 'Twins.sc' -o -iname 'Twins.cpp' -o -iname 'Twins.so*' -o -iname 'engine_twins*' \) | grep -q .; then
+            echo "ERROR: something of the script twins is in the zip folder"; return 1
+        fi
+        echo "found: twins\\ (the recipe tools, no engine)"
+    else
+        echo "NOTE: no twins engine recipe tools in this zip (TWINS_DIR='${TWINS_DIR:-}')"
+    fi
     mkdir -p "$APP/extensions-seed"
     cp "$REPO/windows/pack/extensions-seed-README.txt" "$APP/extensions-seed/README.txt"
     # M7: the plug-in packs built for Windows (sc3-plugins, mi-UGens, NamAmp when its source was named): one folder per pack, with their licences and revisions
