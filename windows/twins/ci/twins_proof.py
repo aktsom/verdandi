@@ -182,6 +182,7 @@ def main():
             fail("scsynth did not answer /status (does it start? see scsynth.out)")
         inbox.clear()
         send("/notify", 1)
+        send("/g_new", 1, 0, 0)  # the default group (sclang makes it when it boots the server)
         send("/d_loadDir", fw(defs))
         if not wait_for("/done", "/d_loadDir"):
             fail("scsynth did not load the SynthDefs (the UGens TwinVoice/TwinFx are not found? the engine file was not loaded?)")
