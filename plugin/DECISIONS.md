@@ -450,3 +450,6 @@ Chosen: a separate fixed host parameter "MIDI panic" (id 104, after the 128 slot
 Panic is a system param MIDI PANIC (PARAMS, under CLOCK), not a row of DEVICES > MIDI. The host parameter stays separate from the 128 slots; it is made visible by a touch (begin, 1, 0, end) when norns fires the panic and in every LIVE MAP touch pass. Cost: none of the 128 slots; one open question: with all 128 slots mapped, Live's cap of 128 configured sliders could leave one out (not seen). Protocol 15 to 16 for the counter `comp_panic_seq`.
 ## D-PUSHROWS-1 (open, asked in the report): output rows for the Push's own ports
 Option A (recommended): do not list output rows for ports whose name contains "Push" (Live needs them; the Push connects through Live's route). Option B: keep them with the WARNING in the log. Option C: keep them, off, with a word in the row. Not built; waiting for the owner.
+
+## D-PUSHPAGE-1 (open, asked in the report): the Push on SYSTEM > DEVICES > MIDI
+Option 1 (recommended): a port a mapping names shows `map`, E3 on it writes nothing; a stray `off=` for it is ignored in the plug-in with a log line; the standalone is unchanged. Option 2: `off*` plus a message. Option 3: hide (rejected). Second question: should choosing the PUSH 2 preset by hand also go to the direct user port when the system has it (today: "Verdandi host")? Not built.

@@ -231,6 +231,30 @@ int main(int argc, char **argv) {
         vmidi_monitor_scan();
     }
 
+    {   // fix round 4: the mapping's open wins. The last scan said "output row", then the mappings name the port (no scan yet): the row switch is ignored, nothing is written, the log says so
+        vmidi_monitor_set_allow("");
+        vmidi_monitor_scan();
+        vmidi::outconf::Store before;
+        vmidi::outconf::load(path, &before);
+        const bool was_on = vmidi::outconf::is_on(before, "Verdandi 2");
+        vmidi_monitor_set_allow("Verdandi 2");   // (no scan: what the monitor knows of the rows is one scan old)
+        LOGS.clear();
+        int closes0 = CLOSES;
+        int r = vmidi_monitor_set_off("winmm:verdandi 2", 0, was_on ? 1 : 0);
+        CHECK(r == 0, "a row switch for a port that a mapping names now is ignored (answer %d)", r);
+        bool said = false;
+        for (auto &l : LOGS) said = said || (l.find("row switch") != std::string::npos && l.find("IGNORED") != std::string::npos && l.find("mapping's open wins") != std::string::npos);
+        CHECK(said, "the log says that the switch was ignored and why");
+        vmidi::outconf::Store after;
+        vmidi::outconf::load(path, &after);
+        CHECK(vmidi::outconf::is_on(after, "Verdandi 2") == was_on, "nothing was written to the outputs file");
+        CHECK(CLOSES == closes0, "nothing was closed");
+        vmidi_monitor_scan();
+        CHECK(vmidi_monitor_find("winmm:verdandi 2", &f) && f.in_idx[0] >= 0 && f.out_idx[0] >= 0 && !f.port_out_only[0], "the next scan: the mapping's port is open as input and output");
+        vmidi_monitor_set_allow("");
+        vmidi_monitor_scan();
+    }
+
     // ---- the outputs file on its own
     {
         vmidi::outconf::Store st = vmidi::outconf::parse("# c\non=Loop A\non = Loop_b\nbogus\nOFF=x\n");

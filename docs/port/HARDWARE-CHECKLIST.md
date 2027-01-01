@@ -1208,3 +1208,8 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Host parameter "MIDI panic" appears in Live's Configure after one press of PARAMS > MIDI PANIC; mapped to a Push pad it fires.
 - [ ] LIVE MAP: long names scroll in the guide line, same-start names differ in the list, CLEAR ALL with nothing says so.
 - [ ] Two ports on at once; two instances on one port.
+
+## MIDI ports fix round 4 [owner]
+- [ ] Fresh instance, new set, No Input, Push 2 in user mode: the PUSH 2 preset shows DEVICE "Ableton Push 2 2" and the Push connects with no manual step.
+- [ ] Switching the Push's entries on and off on the MIDI page with the preset connected: the connection stays; midi_devices.conf has no stray off line for the Push.
+- [ ] The Push with two instances (what works, what the second shows).

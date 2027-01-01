@@ -337,7 +337,7 @@ int vmidi_monitor_scan(void) {
                     OFF_TOLD[tk] = true;
                     RESTORE_TOLD[tk] = false;
                     fprintf(stderr, "midi: %s is switched off (SYSTEM > DEVICES > MIDI): listed in its slot, nothing of it is opened\n", port_label(d, k).c_str());
-                    mlog("MIDI row '%s': OFF (nothing opened)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : "");
+                    mlog("MIDI row '%s': OFF (nothing opened)%s", port_label(d, k).c_str(), d.exposed[k] ? " [output-only row of this instance]" : " [switched off in midi_devices.conf, the file the standalone and every instance share: it stays off in all of them until it is switched on again on this page]");
                 } else if (d.exposed[k] && !d.port_off[k] && !OFF_TOLD[tk] && !RESTORE_TOLD[tk]) {
                     RESTORE_TOLD[tk] = true;   // on from the first scan: it comes from the project's file (this instance's midi_outputs.conf)
                     mlog("MIDI row '%s': ON, restored from the project (midi_outputs.conf): its output will be opened now [output-only row of this instance]%s", port_label(d, k).c_str(), push_warn(d));
@@ -389,7 +389,11 @@ int vmidi_monitor_scan(void) {
                 if (was_ports != sig) {
                     LISTED.erase(std::find(LISTED.begin(), LISTED.end(), d.key));
                     resync.push_back(d.key);
-                    if (LOGFN) mlog("device '%s': what is opened for its ports changed (%s -> %s; 1 = input and output as a mapping names it, x = output only as a MIDI page row, 0 = nothing): the device is taken out and put in again with the new ports", d.name.c_str(), was_ports.c_str(), sig.c_str());
+                    if (LOGFN) {
+                        std::string al;
+                        for (auto &a : allow) al += (al.empty() ? "" : ", ") + std::string("'") + a + "'";
+                        mlog("device '%s': what is opened for its ports changed (%s -> %s; 1 = input and output as a mapping names it, x = output only as a MIDI page row, 0 = nothing): the device is taken out and put in again with the new ports. The ports the mappings name now: %s%s", d.name.c_str(), was_ports.c_str(), sig.c_str(), ALLOW_ALL ? "every port (ANY)" : (al.empty() ? "none" : al.c_str()), "");
+                    }
                 } else if (was_off != offsig) {
                     for (int k = 0; k < d.nports && k < (int)was_off.size(); k++)
                         if (was_off[k] != offsig[k]) port_resync.push_back({d.key, k});
@@ -539,6 +543,15 @@ int vmidi_monitor_port_off(const char *label) {
     return r;
 }
 
+// fix round 4 (the Push): is this port (by its label) an output-only row now? (it has no input in this instance: a mapping does not name it). The MIDI MAP's Push choice must not take such a row for a Push port that works.
+int vmidi_monitor_port_out_only(const char *label) {
+    if (!label || !*label) return 0;
+    pthread_mutex_lock(&LK);
+    int r = EXPOFF.find(norm(label)) != EXPOFF.end() ? 1 : 0;
+    pthread_mutex_unlock(&LK);
+    return r;
+}
+
 int vmidi_monitor_set_off(const char *key, int port_index, int off) {
     std::vector<vmidi::devconf::Seen> seen;
     vmidi::devconf::Seen me;
@@ -548,6 +561,24 @@ int vmidi_monitor_set_off(const char *key, int port_index, int off) {
         auto en = EXPNAME.find(key);
         if (!OUT_PATH.empty() && en != EXPNAME.end() && port_index >= 0 && port_index < (int)en->second.size() && !en->second[port_index].empty()) {
             std::string nm = en->second[port_index];
+            {   // fix round 4: the mapping's open wins. The row says "output only" because of the last scan; when a mapping (the DEVICE rows of MIDI MAP) names this port NOW, it is open as input and output (or about to be):
+                // the row switch is ignored, nothing is written, and the log says so. (A port that is not named is an output row as before.)
+                std::string lab = norm(nm);
+                bool named = false;
+                if (ALLOW_ON && ALLOW_ALL) named = true;
+                for (auto &d : SCAN) if (d.key == key && port_index < d.nports) {
+                    const std::string pl = norm(port_label(d, port_index));
+                    named = named || std::find(ALLOW.begin(), ALLOW.end(), pl) != ALLOW.end() || std::find(ALLOW.begin(), ALLOW.end(), norm(d.name)) != ALLOW.end();
+                }
+                named = named || std::find(ALLOW.begin(), ALLOW.end(), lab) != ALLOW.end();
+                if (named) {
+                    pthread_mutex_unlock(&LK);
+                    fprintf(stderr, "midi: the row switch for '%s' is ignored: a MIDI MAP mapping names this port\n", nm.c_str());
+                    mlog("MIDI port '%s' (key %s port %d): the row switch (%s) is IGNORED: a MIDI MAP mapping names this port, so it is open as input and output for the mapping, and the mapping's open wins. Nothing was written and nothing was closed", nm.c_str(), key, port_index + 1, off ? "OFF" : "ON");
+                    vmidi_monitor_poke_now();
+                    return 0;
+                }
+            }
             vmidi::outconf::Store st;
             vmidi::outconf::load(OUT_PATH, &st);
             vmidi::outconf::set_on(&st, nm, off == 0);

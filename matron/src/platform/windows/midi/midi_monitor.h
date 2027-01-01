@@ -52,6 +52,7 @@ int vmidi_monitor_name_set_off(const char *name, int off); /* P2v: the plug-in's
 int vmidi_monitor_key_off(const char *key);
 /* 1 if a port label ("Name", "Name 2" for port 2) or a device name belongs to a device that is off: also for one that is not connected (by the saved name) */
 int vmidi_monitor_port_off(const char *label);
+int vmidi_monitor_port_out_only(const char *label); /* fix round 4: 1 when the port is an output-only row of this instance (no input) */
 /* scan at once (the page asked), not after the short wait that follows a device-change notice */
 void vmidi_monitor_poke_now(void);
 /* one scan; returns the number of devices added and removed. also tries again devices that are not (fully) in the list yet, every 3 seconds */

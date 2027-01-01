@@ -283,6 +283,29 @@ do
   S.push_pending, S.push_polls = true, 0
   S.set_global("dev", "Verdandi host")
   eq(S.push_adopt(), true, "a new instance takes the Push's port"); eq(S.state.global.dev, "Ableton Push 2 2", "the second port (the user port with the host open)"); eq(S.state.ctl.ak.dev, "Ableton Push 2 2", "the ARC KEY too"); eq(S.state.actions.grid.dev, "Ableton Push 2 2", "and the grid action")
+  -- fix round 4: the MIDI page's output rows are devices of norns' list too ("Ableton Push 2 1" open for its output only). A new instance must not take such a row for its Push port, and push_verify must not swap to it
+  do
+    local midi_mod = require 'core/midi'
+    local saved = midi_mod.devices
+    midi_mod.devices = {[1] = {name = "Ableton Push 2 1"}, [2] = {name = "Ableton Push 2 2"}}
+    local outrows = {["Ableton Push 2 1"] = true}
+    _norns.midi_port_out_only = function(n) return outrows[n] == true end
+    S.set_global("dev", "Verdandi host"); S.push_pending, S.push_polls = true, 0
+    local first = S.plugin_push_port()
+    eq(first, "Ableton Push 2 2", "the open Push port that has an input, not the output row of port 1")
+    midi_mod.devices = {[1] = {name = "Ableton Push 2 1"}}   -- only the output row is there (pairs order cannot matter)
+    eq(S.plugin_push_port(), "Ableton Push 2 2", "an output row is never taken for the Push's port: the highest numbered system port is")
+    -- push_verify: the chosen port is not open, the only other one is an output row: no swap
+    S.set_global("dev", "Ableton Push 2 2"); S.push_check = {name = "Ableton Push 2 2", t = os.time() - 20}
+    S.push_verify()
+    eq(S.state.global.dev, "Ableton Push 2 2", "push_verify does not swap to an output row (it used to: DEVICE became 'Ableton Push 2 1')")
+    outrows = {}
+    S.set_global("dev", "Ableton Push 2 2"); S.push_check = {name = "Ableton Push 2 2", t = os.time() - 20}
+    S.push_verify()
+    eq(S.state.global.dev, "Ableton Push 2 1", "a real open Push port with an input is still taken (the numbering the other way round)")
+    midi_mod.devices = saved
+    _norns.midi_port_out_only = nil
+  end
   _norns.host_midi_ports = function() return "Minilab" end
   S.ports_refresh()
   S.set_global("dev", "Verdandi host"); S.push_pending, S.push_polls = true, 0

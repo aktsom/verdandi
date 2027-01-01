@@ -1164,6 +1164,11 @@ end
 --- P2m (the plug-in only): the Push's user port among the system's ports. Windows names the Push's two ports "Ableton Push 2 1" and "Ableton Push 2 2" (a device with two ports). How it is decided: a port that is OPEN is
 --- the one that works, so an open Push port wins; else the highest numbered one (the second port, the user port while the host is open: the owner's log reads in0='Ableton Push 2' in1='MIDIIN2 (Ableton Push 2)',
 --- "Ableton Push 2 1: did not open", "Ableton Push 2 2 opened"). A one-port "Ableton Push 2" is taken as it is. nil when no Push is there
+-- fix round 4: a port of the MIDI page that is open for its OUTPUT only (no mapping names it: the page's output rows) is a device of norns' list too, named like a Push port ("Ableton Push 2 1"). It is not a Push port that works
+-- for the Push's controls (no input), so the two choices below never take it. Only where the companion can tell (the plug-in's norns)
+local function out_only(n)
+  return _norns ~= nil and _norns.midi_port_out_only ~= nil and _norns.midi_port_out_only(n) == true
+end
 function M.plugin_push_port()
   local ports = system_ports()
   if ports == nil then return nil end
@@ -1181,7 +1186,7 @@ function M.plugin_push_port()
       local n = type(d) == "table" and d.name or nil
       if type(n) == "string" then
         local b = n:match("^(.-) %d+$")
-        if b and V.norm_name(b) == base then return n end
+        if b and V.norm_name(b) == base and not out_only(n) then return n end
       end
     end
   end
@@ -1214,10 +1219,10 @@ function M.push_verify()
   for _, d in pairs(midi.devices) do
     local n = type(d) == "table" and d.name or nil
     if type(n) == "string" then
-      if V.norm_name(n) == V.norm_name(c.name) then open = true
+      if V.norm_name(n) == V.norm_name(c.name) then open = not out_only(n)
       else
         local b = n:match("^(.-) %d+$")
-        if b and V.norm_name(b) == base then other = n end
+        if b and V.norm_name(b) == base and not out_only(n) then other = n end
       end
     end
   end

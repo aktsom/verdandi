@@ -1,3 +1,6 @@
+## MIDI ports fix round 4 (owner's test of af113cd) - built, waiting for CI and the owner's test
+- A row switch for a port that a mapping names is ignored with a log line; a fresh instance no longer swaps its Push port to an output row ("Ableton Push 2 1", found in code and reproduced by test). Proposal (not built) for the Push on the MIDI page and how several instances share the Push: `plugin/docs/phase-midi-ports.md` "Fix round 4", D-PUSHPAGE-1.
+
 ## MIDI ports fix round 3 (owner's test of 9df6d2a) - built, waiting for CI and the owner's test
 - Host parameter "MIDI panic" is touched (begin, 1, 0, end) when norns fires the panic and in every LIVE MAP touch pass (protocol 16); panic is now PARAMS > MIDI PANIC (under CLOCK, mappable), not a DEVICES row; the sweep is paced and a refused WinMM message is retried (plug-in only); Push: the monitor now tells output-only rows from mapped ports (the device is put in again when that changes: the real bug found); LIVE MAP page: moving guide for long names, unique row labels, "Nothing to clear". Docs: `plugin/docs/phase-midi-ports.md` "Fix round 3". Open: whether to hide output rows of Push ports (D-PUSHROWS-1). NOT tested here: Windows, Live, Push, loopMIDI; plug-in sources and test_host only compile on CI.
 
