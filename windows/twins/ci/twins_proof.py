@@ -156,7 +156,7 @@ def main():
         while time.time() < end:
             try:
                 d, _ = s.recvfrom(65536)
-            except socket.timeout:
+            except (socket.timeout, ConnectionResetError):  # (Windows reports an ICMP 'port closed' of an earlier send this way)
                 continue
             inbox.append(parse(d))
 
