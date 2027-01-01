@@ -35,6 +35,7 @@
 #include "dup_heal.h"
 #include "sc_fail.h"
 #include "server_watch.h"
+#include "../twins/twins_hook.h" /* the script twins: its engine is built on this PC (plugin/docs/phase-twins-engine.md) */
 
 #define VERDANDI_LAUNCHER_VERSION "0.2 (M2)"
 
@@ -715,10 +716,12 @@ static void run_dup_heal(void) {
 }
 
 /* every start (a restart is a new start): packs first (so that a Linux copy is still recognisable), then the plug-in heal (the wrong-system files), then the duplicate guard */
+static void twins_say(const char *t) { say(L"%hs", t); }
 static void prepare_extensions(void) {
     seed_extensions();
     heal_plugins();
     run_dup_heal();
+    twins_hook(g_app, g_home, g_home, twins_say, set_env); /* the engine of the script twins: in place, or the build on this PC is started (no effect without twins-engine.exe / twins) */
 }
 
 /* is something listening on this TCP port of the loopback address? (maiden's port) */

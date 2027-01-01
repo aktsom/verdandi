@@ -48,6 +48,13 @@ _norns.tape_rec_file = function(path)
   audio.tape._on_rec_file(path)
 end
 
+-- the script twins: its installer runs unchanged inside the wrapper lua/core/twins_shim.lua on Windows (inactive unless VERDANDI_TWINS_STATE is set)
+local twins_shim_env = os.getenv("VERDANDI_TWINS_STATE")
+local function twins_shim_active(file)
+  if not twins_shim_env or file ~= "lib/installer" then return false end
+  return require('core/twins_shim').wants(file)
+end
+
 -- global include function
 function include(file)
   local dirs = {norns.state.path, _path.code, _path.extn}
@@ -55,6 +62,9 @@ function include(file)
     local p = dir..file..'.lua'
     if util.file_exists(p) then
       print("including "..p)
+      if twins_shim_active(file) then
+        return require('core/twins_shim').load(p)
+      end
       return dofile(p)
     end
   end

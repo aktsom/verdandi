@@ -71,6 +71,9 @@ jobs:
           echo "SC_TREE=$(cd "$(dirname "$sclang")" && pwd -W)" >> "$GITHUB_ENV"
           cl="$(find m1 -type d -name SCClassLibrary | head -1)"; test -n "$cl"
           echo "SC_CLASSLIB=$(cd "$cl" && pwd -W)" >> "$GITHUB_ENV"
+      - name: the reply address of an engine (CroneEngine prRemapReplyAddrs) in a real sclang
+        shell: bash
+        run: windows/twins/ci/osc_remap_test.sh
       - name: the real worker builds the engine on this PC (first sync starts it, the lock makes a second one wait)
         shell: pwsh
         run: |

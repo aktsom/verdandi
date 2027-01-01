@@ -25,6 +25,7 @@
 #include "companion_engine_win.h"
 #include "pack_refresh.h" /* windows/launcher: the rules of the standalone launcher for the plug-in packs (the same file, not a copy) */
 #include "plugin_heal.h"
+#include "twins_hook.h" /* windows/twins: the script twins, its engine is built on this PC (plugin/docs/phase-twins-engine.md) */
 #include "comp_snap.h" /* P2c: the snapshot of the settings (a plain C++ file next to this one) */
 
 static wchar_t g_app[MAX_PATH * 2], g_home[MAX_PATH * 2], g_logs[MAX_PATH * 2];
@@ -190,6 +191,8 @@ static void link_folder(const wchar_t *standalone, const wchar_t *mine) {
  * Where: ONE copy per user, %USERPROFILE%\Verdandi\companion\shared\{extensions,user-extensions} (D-P1-13). Every instance's home links to it, so two instances cost no second copy, and nothing depends on the standalone. */
 static unsigned long long g_cp_bytes;
 static unsigned g_cp_files;
+
+static void twins_say_c(const char *t) { say("%s", t); }
 
 static int is_link(const wchar_t *p) {
     DWORD a = GetFileAttributesW(p);
@@ -832,6 +835,10 @@ int vcomp_engine_prepare(void) {
             make_dirs(h_ext);
             make_dirs(h_user);
             if (!no_seed) seed_packs(h_ext, h_user, old_dir);
+        }
+        {   /* the engine of the script twins: the compiled engine and its class file as a pair that matches the script, or both taken away and the build on this PC started (one build per PC, whatever the number of instances) */
+            int tw = twins_hook(g_app, g_home, standalone_home, twins_say_c, venvW);
+            if (tw >= 0) say("twins engine: %s", tw == 0 ? "in place" : tw == 10 ? "not built for this twins yet: the build runs in the background" : "not available (see twins-engine.log)");
         }
         if (mx) {
             ReleaseMutex(mx);

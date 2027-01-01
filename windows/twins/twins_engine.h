@@ -177,11 +177,18 @@ static char *tw_slurp(const char *path, size_t *len) {
     if (len) *len = (size_t)n;
     return b;
 }
+static long tw_pid(void) {
+#ifdef _WIN32
+    return (long)GetCurrentProcessId();
+#else
+    return (long)getpid();
+#endif
+}
 /* write next to the target and rename over it: a reader never sees half a file */
 static int tw_write_atomic(const char *path, const void *data, size_t len) {
     char t[TW_MAXP];
     FILE *f;
-    snprintf(t, sizeof t, "%s.tmp%ld", path, (long)time(NULL) % 100000);
+    snprintf(t, sizeof t, "%s.tmp%ld", path, tw_pid());
     f = tw_fopen(t, "wb");
     if (!f) return -1;
     if (len && fwrite(data, 1, len, f) != len) { fclose(f); tw_unlink(t); return -1; }

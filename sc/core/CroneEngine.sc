@@ -24,8 +24,30 @@ CroneEngine {
 		context.postln;
 		fork {
 			this.alloc;
+			this.prRemapReplyAddrs;
 			doneCallback.value(this);
 		};
+	}
+
+	// the Verdandi plug-in only (the companion sets VERDANDI_PORT_REMOTE to the port of THIS instance's matron; a standalone and every other norns leave it unset and nothing here runs).
+	// An engine of a script that talks to matron with a hard-coded NetAddr("127.0.0.1", 10111) (twins: /twins/waveform, /twins/duration, /twins/state ...) would reach a running standalone or another
+	// plug-in instance instead of its own matron. Every NetAddr held in an instance variable of the engine that points to 127.0.0.1:10111 is pointed at this instance's port. What is sent to it is unchanged.
+	prRemapReplyAddrs {
+		var port = "VERDANDI_PORT_REMOTE".getenv, to, chain = List.new, c = this.class, i = 0, n = 0;
+		if(port.isNil or: { port.asInteger == 10111 or: { port.asInteger <= 0 } }, { ^this });
+		to = NetAddr("127.0.0.1", port.asInteger);
+		while({ c.notNil }, { chain.addFirst(c); c = c.superclass });
+		chain.do({ |k|
+			(k.instVarNames ? #[]).do({ |name|
+				var v = this.instVarAt(i);
+				if(v.isKindOf(NetAddr) and: { v.port == 10111 } and: { v.ip == "127.0.0.1" }, {
+					this.instVarPut(i, to);
+					n = n + 1;
+					("osc: % of % sent to 127.0.0.1:10111, now to this instance's matron (port %)").format(name, this.class.name, port).postln;
+				});
+				i = i + 1;
+			});
+		});
 	}
 
 	alloc {
