@@ -25,6 +25,8 @@ SC
 cat > "$T/job.scd" <<'SCD'
 (
 var e = Engine_remaptest.new(nil, { |eng|
+	8.do({ |i| ("SLOT " ++ i ++ ": " ++ eng.instVarAt(i).class ++ " " ++ (if(eng.instVarAt(i).isKindOf(NetAddr), { eng.instVarAt(i).port }, { "" }))).postln });
+	("NAMES: " ++ [Object, CroneEngine, Engine_remaptest].collect({ |c| c.instVarNames }) ).postln;
 	("REMAP-LUA: " ++ eng.lua.port).postln;
 	("REMAP-OTHER: " ++ eng.other.port).postln;
 	("REMAP-FIXED: " ++ eng.fixed.ip ++ ":" ++ eng.fixed.port).postln;
@@ -46,7 +48,7 @@ run() { # label, env value (or "-")
     local out
     if [ "$2" = "-" ]; then out="$(cd "$T" && env -u VERDANDI_PORT_REMOTE timeout 120 "$SCLANG" -D -l "$(native "$T/sclang.cfg")" "$(native "$T/job.scd")" 2>&1)"
     else out="$(cd "$T" && VERDANDI_PORT_REMOTE="$2" timeout 120 "$SCLANG" -D -l "$(native "$T/sclang.cfg")" "$(native "$T/job.scd")" 2>&1)"; fi
-    echo "$out" | grep -E "REMAP-|osc:" 
+    echo "$out" | grep -E "REMAP-|osc:|SLOT|NAMES"
     eval "$3" "\"\$out\"" || { echo "FAIL $1"; fails=$((fails + 1)); return; }
     echo "ok   $1"
 }
