@@ -105,7 +105,8 @@ try {
             if ($netfail) { Fail 'nonet' "the compiler could not be downloaded: no internet connection ($last). Connect to the internet and press K3 to try again" }
             Fail 'download' "the compiler could not be downloaded ($file, $last). Press K3 to try again"
         }
-        $sha = (Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash.ToLower()
+        $fs = [IO.File]::OpenRead($dst); $sha1 = [Security.Cryptography.SHA256]::Create()
+        try { $sha = (($sha1.ComputeHash($fs) | ForEach-Object { $_.ToString('x2') }) -join '') } finally { $fs.Dispose(); $sha1.Dispose() }
         if ($sha -ne $p.Sha.ToLower()) { Fail 'download' "the downloaded file $file has the wrong checksum (got $sha, expected $($p.Sha)): not used" }
     }
     # 2. unpack (zstd, then Windows' own tar)
