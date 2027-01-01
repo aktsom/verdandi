@@ -108,4 +108,21 @@ static void shim_decide(const char *name, int argc, const char *const *argv, shi
     p->code = 2;
     snprintf(p->text, sizeof p->text, "shim: unknown program name '%s'", name);
 }
+
+/* names that are ALSO programs in Windows' own System32 but mean something else there (find.exe is a text search, not the file finder). a script means the POSIX tool, so the command that nice, sudo or the like runs goes to the bundled busybox
+ * first when it is one of these and was written as a plain name (no folder, no .exe: "find.exe" or "C:\\Windows\\System32\\find" is asked for on purpose). only `find` is on the list: it is what twins' "random tapes" runs (`nice -n 10 find ...`);
+ * nothing else in twins runs a clashing name through nice (its installer: git). add a name here only when a script really needs it. 1 = busybox first */
+static int shim_prefers_busybox(const char *cmd) {
+    static const char *names[] = {"find"};
+    char b[64];
+    size_t n = strlen(cmd);
+    if (n == 0 || n >= sizeof b) return 0;
+    for (size_t i = 0; i < n; i++) {
+        if (cmd[i] == '/' || cmd[i] == '\\') return 0;
+        b[i] = (char)tolower((unsigned char)cmd[i]);
+    }
+    b[n] = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) if (!strcmp(b, names[i])) return 1;
+    return 0;
+}
 #endif

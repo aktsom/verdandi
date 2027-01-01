@@ -53,6 +53,7 @@ static void quote_arg(const wchar_t *a, wchar_t *out, size_t cap, size_t *len) {
     *len = n;
 }
 
+static void narrow(const wchar_t *w, char *out, size_t n);
 static int run_command(int argc, wchar_t **argv, const wchar_t *self_dir) {
     static wchar_t cmdline[32768];
     size_t len = 0;
@@ -73,8 +74,19 @@ static int run_command(int argc, wchar_t **argv, const wchar_t *self_dir) {
         li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof li);
     }
-    BOOL ok = CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
-    if (!ok && GetLastError() == ERROR_FILE_NOT_FOUND) {
+    /* a name that Windows has as its own, different program (find.exe in System32): the bundled busybox first, when it is there (shim_prefers_busybox in shim_logic.h) */
+    int bb_first = 0;
+    {
+        char first[128];
+        wchar_t bbp[MAX_PATH * 2];
+        narrow(argv[0], first, sizeof first);
+        _snwprintf(bbp, MAX_PATH * 2, L"%ls\\busybox.exe", self_dir);
+        bb_first = shim_prefers_busybox(first) && GetFileAttributesW(bbp) != INVALID_FILE_ATTRIBUTES;
+    }
+    BOOL ok = FALSE;
+    SetLastError(ERROR_FILE_NOT_FOUND);
+    if (!bb_first) ok = CreateProcessW(NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);
+    if (!ok && (bb_first || GetLastError() == ERROR_FILE_NOT_FOUND)) {
         /* not a program: a busybox applet (ls, cp, ...) */
         static wchar_t bb[32768];
         size_t bl = 0;

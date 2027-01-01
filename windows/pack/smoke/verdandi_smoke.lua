@@ -117,6 +117,35 @@ function init()
       local r = d .. "/subtest"
       sh("mkdir -p " .. r .. " && cd " .. r .. " && git init -q sub && cd sub && echo s > s.txt && git add s.txt && git -c user.name=t -c user.email=t@t commit -q -m s && cd .. && git init -q top && cd top && git -c protocol.file.allow=always submodule add -q ../sub voice && git -c user.name=t -c user.email=t@t commit -q -m t && cd .. && git -c protocol.file.allow=always clone -q --recurse-submodules top copy")
       print("VERDANDI_SMOKE_TOOLS submodule " .. (sh("cat " .. r .. "/copy/voice/s.txt"):find("^s") and "ok" or "FAIL: " .. sh("ls " .. r .. "/copy")))
+      -- the scan of twins' "random tapes" (lib/tape.lua, M.scan), the same command text through norns.system_cmd (the sidecar's busybox sh): `nice -n 10 find <audio> ... > /tmp/twins_audio_files.txt`. it used to give an empty
+      -- list on Windows (nice asked Windows for a program called find: System32\find.exe, a text search). a small library with the file kinds twins lists, one hidden folder and one text file that must not be listed
+      clock.run(function()
+        local sc = d .. "/scan/audio"
+        sh("mkdir -p /tmp"); sh("mkdir -p " .. sc); sh("mkdir -p " .. sc .. "/sub"); sh("mkdir -p " .. sc .. "/.hidden")
+        for _, f in ipairs({"a.wav", "b.AIF", "c.flac", "sub/d.aiff", ".hidden/e.wav", "f.txt"}) do sh("echo x > " .. sc .. "/" .. f) end
+        local list, finished = "/tmp/twins_audio_files.txt", false
+        os.remove(list)
+        norns.system_cmd("nice -n 10 find '" .. sc .. "/' -type f -not -path '*/.*' \\( -iname '*.wav' -o -iname '*.aif' -o -iname '*.aiff' -o -iname '*.flac' \\) > " .. list .. " 2>/dev/null; echo _done_", function() finished = true end)
+        local waited = 0
+        while not finished and waited < 30 do clock.sleep(0.2); waited = waited + 0.2 end
+        local lines = {}
+        local fh = io.open(list)
+        if fh then for l in fh:lines() do lines[#lines + 1] = l end fh:close() end
+        local all = table.concat(lines, "|")
+        print("VERDANDI_SMOKE_TWINS random-tapes-scan count=" .. #lines .. " hidden=" .. tostring(all:find("e.wav", 1, true) ~= nil and all:find(".hidden", 1, true) ~= nil) .. " txt=" .. tostring(all:find("f.txt", 1, true) ~= nil) .. " finished=" .. tostring(finished))
+        print("VERDANDI_SMOKE_TWINS random-tapes-list [" .. all .. "]")
+        -- the plug-in's dust\audio is a junction to the standalone's (companion_engine_win.c, link_to): the same scan through a junction. reported, not required by the check: what it says is read in the log
+        sh("cd " .. d .. "/scan && cmd.exe /c mklink /J linkaudio audio")
+        os.remove(list)
+        finished = false
+        norns.system_cmd("nice -n 10 find '" .. d .. "/scan/linkaudio/' -type f -not -path '*/.*' \\( -iname '*.wav' -o -iname '*.aif' -o -iname '*.aiff' -o -iname '*.flac' \\) > " .. list .. " 2>/dev/null; echo _done_", function() finished = true end)
+        waited = 0
+        while not finished and waited < 30 do clock.sleep(0.2); waited = waited + 0.2 end
+        local jl = {}
+        fh = io.open(list)
+        if fh then for l in fh:lines() do jl[#jl + 1] = l end fh:close() end
+        print("VERDANDI_SMOKE_TWINS random-tapes-junction count=" .. #jl .. " finished=" .. tostring(finished))
+      end)
       -- M9 (docs/port/phase-m9.md): the installer of the script twins, UNCHANGED (fetched by the workflow), against the real tools: its library check (find -printf, rewritten), its update check (nice, timeout, git against a
       -- clone that is one commit behind), the pull, and its restart request (sudo systemctl restart norns-*). run beside the rest of the smoke test, not in front of it
       if util.file_exists(d .. "/installer.lua") then

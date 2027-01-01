@@ -1223,3 +1223,6 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 - [ ] Waveform and length display work in the plug-in; a second instance; the standalone.
 - [ ] The clear message when the engine does not match the script.
 - Not testable in CI: real sound on the owner's PC, Ableton Live, a PC with no internet.
+
+## Random tapes, Windows [owner]
+- [ ] Load twins, press random tapes several times: different samples from your own library (dust\audio) load each time, in the plug-in and in the standalone. If the list stays empty, see `plugin/docs/phase-twins-engine.md` (Random tapes on Windows) and send `C:\tmp\twins_audio_files.txt` (its size) and the lines of the Verdandi log that mention `random-tapes`.

@@ -29,6 +29,17 @@ int main(void) {
     { const char *a[] = {"systemctl", "stop", "norns-matron"}; shim_decide("systemctl", 3, a, &p); CHECK(p.action == SHIM_SAY && p.code == 1, "stop of a norns unit: 1"); }
     { const char *a[] = {"systemctl", "restart", "sshd"}; shim_decide("systemctl", 3, a, &p); CHECK(p.action == SHIM_SAY && p.code == 1 && strstr(p.text, "no systemd"), "another unit: 1, plainly"); }
     { const char *a[] = {"systemctl"}; shim_decide("systemctl", 1, a, &p); CHECK(p.code == 1, "no verb: 1"); }
+    /* find is also a Windows program (a text search): nice find ... must go to busybox first. only plain names; other names and explicit programs are left alone */
+    CHECK(shim_prefers_busybox("find") == 1, "find: busybox first");
+    CHECK(shim_prefers_busybox("FIND") == 1, "FIND: busybox first (Windows names are not case sensitive)");
+    CHECK(shim_prefers_busybox("find.exe") == 0, "find.exe was asked for on purpose: Windows' own");
+    CHECK(shim_prefers_busybox("C:\\Windows\\System32\\find") == 0, "a path to find: that program");
+    CHECK(shim_prefers_busybox("/usr/bin/find") == 0, "a path with a slash: that program");
+    CHECK(shim_prefers_busybox("git") == 0 && shim_prefers_busybox("ls") == 0 && shim_prefers_busybox("nice") == 0 && shim_prefers_busybox("sort") == 0, "other names are untouched (git, ls, nice, sort)");
+    CHECK(shim_prefers_busybox("") == 0 && shim_prefers_busybox("findx") == 0 && shim_prefers_busybox("xfind") == 0, "empty and near names");
+    { const char *a[] = {"nice", "-n", "10", "find", "/home/x/audio", "-type", "f"}; shim_decide("nice", 7, a, &p);
+      CHECK(p.action == SHIM_RUN && p.first == 3 && shim_prefers_busybox(a[p.first]), "twins' scan line: the command starts at find, and find goes to busybox"); }
+    /* everything else about nice, sudo, systemctl is unchanged by this rule: it is a separate function that shim_decide does not call */
     char b[64];
     shim_basename("C:\\Users\\a b\\Verdandi\\Nice.EXE", b, sizeof b); CHECK(!strcmp(b, "nice"), "base name of a Windows path");
     shim_basename("sudo.exe", b, sizeof b); CHECK(!strcmp(b, "sudo"), "base name sudo.exe");

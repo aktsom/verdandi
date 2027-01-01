@@ -438,6 +438,7 @@ chk_twins() {
     has "$l" "\\[installer\\] all libraries installed" "the installer itself says all libraries are installed" || bad=1
     has "$l" "VERDANDI_SMOKE_TWINS find-printf \\[.*twins.lua!\\]" "find -printf '%p!' gives its list on the bundled busybox" || bad=1
     has "$l" "VERDANDI_SMOKE_TWINS nice \\[niced\\]" "nice -n 19 <command> runs the command (a busybox applet through the shim)" || bad=1
+    has "$l" "VERDANDI_SMOKE_TWINS random-tapes-scan count=4 hidden=false txt=false finished=true" "the scan of twins' random tapes (nice -n 10 find ... > /tmp/...) lists the 4 sample files of a small library, not the hidden folder and not the text file (it used to be empty on Windows: nice started System32\\find.exe)" || bad=1
     has "$l" "VERDANDI_SMOKE_TWINS sudo \\[sudoed\\]" "sudo <command> runs the command" || bad=1
     has "$l" "VERDANDI_SMOKE_TWINS timeout-nice \\[git version" "timeout -k 5 20 nice -n 19 git runs (the update check's command)" || bad=1
     has "$l" "VERDANDI_SMOKE_TWINS clone-status \\[0\\]" "a fresh clone has no local changes (line endings of the bundled git)" || bad=1
