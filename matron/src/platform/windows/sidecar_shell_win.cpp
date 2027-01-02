@@ -19,6 +19,7 @@
 
 #include "../../../../norns/sidecar_shell.h"
 #include "cmdline_quote.h"
+#include "sidecar_job.h"
 
 static std::string exe_dir() {
     char path[MAX_PATH * 2];
@@ -148,7 +149,7 @@ void sidecar_shell_run(const char *cmd, const sidecar_shell_opts_t *opts, sideca
     if (job) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
         memset(&info, 0, sizeof info);
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.BasicLimitInformation.LimitFlags = SIDECAR_JOB_LIMIT_FLAGS; // kill on close, and a program may leave on purpose (sidecar_job.h)
         SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info);
     }
     BOOL ok = CreateProcessA(NULL, &mutable_line[0], NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi);

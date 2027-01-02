@@ -838,7 +838,7 @@ int vcomp_engine_prepare(void) {
         }
         {   /* the engine of the script twins: the compiled engine and its class file as a pair that matches the script, or both taken away and the build on this PC started (one build per PC, whatever the number of instances) */
             int tw = twins_hook(g_app, g_home, standalone_home, twins_say_c, venvW);
-            if (tw >= 0) say("twins engine: %s", tw == 0 ? "in place" : tw == 10 ? "not built for this twins yet: the build runs in the background" : "not available (see twins-engine.log)");
+            if (tw >= 0) say("twins engine: %s", tw == 0 ? "in place" : tw == 10 ? "not built for this twins yet: the build runs in the background" : tw == 12 ? "built, but the old engine file is in use by a running program: restart needed" : "not available (see twins-engine.log)");
         }
         if (mx) {
             ReleaseMutex(mx);

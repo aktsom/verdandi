@@ -123,6 +123,13 @@ bool CompanionLink::start(uint32_t rate, uint32_t maxBlock) {
     return true;
 }
 
+#ifdef _WIN32
+// (diagnosis only) which programs are meant when a companion is ended by force: its process id and the plug-in host's (the process of this plug-in)
+static std::string forceEndIds(unsigned pid) { return " (companion pid " + std::to_string(pid) + ", host pid " + std::to_string((unsigned)GetCurrentProcessId()) + ")"; }
+#else
+static std::string forceEndIds(unsigned) { return std::string(); }
+#endif
+
 void CompanionLink::stop() {
     if (!active_.load() && !th_.joinable()) return;
     stopReq_.store(true);
@@ -152,7 +159,7 @@ void CompanionLink::stop() {
         }
         int code = 0;
         if (procAlive(proc_, &code)) {
-            log("it did not end by itself: ended by force");
+            log("it did not end by itself: ended by force" + forceEndIds((unsigned)proc_.pid));
             procKill(proc_);
         }
         procClose(proc_);
@@ -209,7 +216,7 @@ void CompanionLink::teardownInLoop(const std::string &text) {
     }
     int code = 0;
     if (proc_.valid() && procAlive(proc_, &code)) {
-        log("it did not end by itself: ended by force");
+        log("it did not end by itself: ended by force" + forceEndIds((unsigned)proc_.pid));
         procKill(proc_);
     }
     procClose(proc_);

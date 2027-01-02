@@ -468,3 +468,18 @@ Option A (recommended): do not list output rows for ports whose name contains "P
 
 ## D-TWINS-4: the OSC reply port of the plug-in
 - `CroneEngine` replaces the hard-coded `127.0.0.1:10111` reply address of an engine by that instance's matron port, only when `VERDANDI_PORT_REMOTE` is set and not 10111. The standalone and Linux are unchanged.
+
+## D-TWINS-5: the twins build worker survives the twins screen's Install (owner's find on build 8566757)
+- Cause (found in code): every shell command of norns runs in a job object that kills everything in it when the command ends (`sidecar_shell_win.cpp`). The twins screen starts the tool through such a command. The tool starts the build worker with `CREATE_BREAKAWAY_FROM_JOB`, but the job did not allow breakaway, so the start fell back to running inside the job, and the worker was killed with it before its first log line. The normal load path (launcher/companion) has no such job, so it always worked.
+- Fix: the sidecar's job allows breakaway (`sidecar_job.h`, one place for the flags). Only a program that asks for it can leave; nothing else asks. The tool logs a line when breakaway is refused. The twins screen says "Engine Build Did Not Start" after 20 s without a report (it waited up to 15 minutes before).
+- Shared by the standalone (same sidecar): only the build start changes; macOS and Linux have other files.
+- CI: `windows/twins/ci/jobrun.c` runs the tool inside a job with the sidecar's flags and closes the job when the command ends; the worker must still run. A control with the old flags shows the old failure (reported, not required).
+
+## D-TWINS-6: "Try again" after a failed copy retries the copy
+- `lua/core/twins_shim.lua`: after a failure of kind `copy` the install block runs `sync` (put the files in), not `start` (a new build). Every other failure still runs `start`. Test: `linux/tests/twins_shim_test.lua`.
+
+## D-TWINS-7: a file in use at the copy is "built, restart needed", not a failure
+- A running scsynth has the old `Twins.scx` loaded and Windows does not let it be replaced or deleted. The engine is built and saved; only the placing is pending. `sync` now answers exit 12 with status `built-restart` ("the engine is built; restart"), the class file is NOT put in next to the old engine file (no mismatching pair), and the next start (before sclang) puts both in. A real failure (read-only folder and the like) stays `failed (copy)`.
+- `tw_pair_remove` no longer logs "was taken away" when a file could not be removed; it says what is left and why the old engine is not used (the class file is gone).
+- Tests: `linux/tests/twins_engine_test.sh` (a test hook makes the file "in use" on Linux; never in the Windows program) and the recipe workflow (a real loaded DLL on a clean Windows machine).
+- Diagnosis only: when the plug-in ends a companion by force it now logs the companion's and the host's process ids (`plugin/src/link.cpp`, Windows only, nothing else changed). The leftover helper programs are not changed.

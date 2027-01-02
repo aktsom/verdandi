@@ -109,6 +109,34 @@ status({ state = "needs-build", src = "a", step = "starting the build", time = t
 norns._cb("x"); I.draw()
 check(drawn[1] == "Building Twins Engine", "a new build: the progress is shown")
 
+-- 3b. a failed COPY: K3 = try again runs sync (retry the copy), not start (a rebuild); every other failure still runs start
+status({ state = "failed", src = "a", fail_kind = "copy", detail = "the engine could not be copied", fail_src = "" })
+cmds = {}; norns._cb = nil
+I = shim.load(ipath)
+I.key(3, 1)
+check(norns._cb ~= nil and cmds[#cmds]:find(" sync ", 1, true) and not cmds[#cmds]:find(" start ", 1, true), "a failed copy: Try again runs sync: " .. tostring(cmds[#cmds]))
+for _, kind in ipairs({ "download", "nonet", "tools", "compile" }) do
+  status({ state = "failed", src = "a", fail_kind = kind, detail = "x", fail_src = "a" })
+  cmds = {}; norns._cb = nil
+  I = shim.load(ipath); I.key(3, 1)
+  check(norns._cb ~= nil and cmds[#cmds]:find(" start ", 1, true), "a failed " .. kind .. ": Try again still runs start")
+end
+
+-- 3c. the build was asked for but the worker never reported: after 20 s a clear message, not 15 minutes of "please wait"
+status({ state = "needs-build", src = "a", step = "starting the build", time = tostring(os.time() - 30) })
+cmds = {}; timers = {}; norns._cb = nil
+I = shim.load(ipath); tick(); I.draw()
+check(drawn[1] == "Engine Build Did Not Start" and drawn[3] == "K3: Try again", "no report for 20 s: " .. tostring(drawn[1]))
+status({ state = "needs-build", src = "a", step = "starting the build", time = tostring(os.time()) })
+timers = {}
+I = shim.load(ipath); tick(); I.draw()
+check(drawn[1] == "Building Twins Engine", "a build asked for a moment ago is still shown as starting: " .. tostring(drawn[1]))
+-- (after "did not start" the status still says needs-build: Try again runs sync, which starts the worker again)
+status({ state = "needs-build", src = "a", step = "starting the build", time = tostring(os.time() - 30) })
+cmds = {}; norns._cb = nil; timers = {}
+I = shim.load(ipath); tick(); I.key(3, 1)
+check(norns._cb ~= nil and cmds[#cmds]:find(" sync ", 1, true), "Try again after 'did not start' asks sync to start the worker again: " .. tostring(cmds[#cmds]))
+
 -- 4. a compile failure: the clear 'changed' message
 status({ state = "failed", src = "b", fail_kind = "compile", detail = "error x", fail_src = "b" })
 I = shim.load(ipath); I.draw()

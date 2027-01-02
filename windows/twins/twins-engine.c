@@ -1,6 +1,6 @@
 /* twins-engine.c: the small program that decides, before sclang starts, whether the engine of the script twins is there for this script (windows/twins/twins_engine.h), and starts the build on the owner's own PC
  * when it is not. Called by the launcher (standalone) and by the companion (plug-in) on every start, and by the twins screen ("try again"). It never fails the caller: the answer is the status file and the exit code.
- *   twins-engine sync <home> <app> <state>         the pair in place (or taken away), the status written, the build started when needed. exit: 0 ok, 10 a build runs or was started, 11 failed, 1 no twins here
+ *   twins-engine sync <home> <app> <state>         the pair in place (or taken away), the status written, the build started when needed. exit: 0 ok, 10 a build runs or was started, 11 failed, 12 built, but the old engine file is in use by a running program: restart (the next start puts the files in), 1 no twins here
  *   twins-engine start <script> <app> <state>      (the screen's "try again") start the build now, also after a failure of the same source
  *   twins-engine hash <script>                     the hash of the engine source
  *   twins-engine prepare <script> <outdir>         the sources of the recipe in <outdir> (keys.h made, the .symver line taken out); prints the compiler's -D options
@@ -80,6 +80,7 @@ static int start_worker(const char *script, const char *app, const char *state_d
     flags = IDLE_PRIORITY_CLASS | CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP; /* (not DETACHED_PROCESS: powershell.exe without any console ends at once) */
     /* out of the job of the program that called us, when that is allowed: the build must not end with a restart of norns */
     if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, NULL, wd, &si, &pi)) {
+        say(state_dir, "the build worker could not leave the job of the calling program (error %lu: the job does not allow it): it runs inside that job and ends with it", (unsigned long)GetLastError());
         memset(&pi, 0, sizeof pi);
         if (!CreateProcessW(NULL, cmd, NULL, NULL, FALSE, flags, NULL, wd, &si, &pi)) { say(state_dir, "CreateProcess for the worker failed (error %lu)", (unsigned long)GetLastError()); return 0; }
     }
@@ -117,6 +118,14 @@ static int cmd_sync(const char *home, const char *app, const char *state_dir) {
     tw_pack_hash(state_dir, b);
     if (b[0] && !strcmp(b, h)) {
         int r = tw_pair_install(home, state_dir, script);
+        if (r == -2) {   /* the engine is built; a running scsynth still has the old engine file loaded (Windows does not let a loaded DLL be replaced): not a failure, the next start puts the files in */
+            snprintf(st.state, sizeof st.state, "built-restart");
+            snprintf(st.detail, sizeof st.detail, "the engine is built; the old one is still in use by a running program: restart norns (the files are put in at the next start)");
+            snprintf(st.built, sizeof st.built, "%s", b);
+            tw_status_write(state_dir, &st);
+            say(state_dir, "the engine matches the script (%.12s), but a file in %s is in use by a running program: built, restart needed; the next start puts the files in", h, home);
+            return 12;
+        }
         if (r < 0) {
             snprintf(st.state, sizeof st.state, "failed");
             snprintf(st.detail, sizeof st.detail, "the engine could not be copied into %s (a file is in use or the folder is read-only)", home);
@@ -132,7 +141,11 @@ static int cmd_sync(const char *home, const char *app, const char *state_dir) {
         return 0;
     }
     /* the engine is missing or was built from another source: the class file must not be loaded with it */
-    if (tw_pair_remove(home)) say(state_dir, "an engine of another source (%.12s, the script is %.12s) was taken away from %s", b[0] ? b : "none", h, home);
+    {
+        int rm = tw_pair_remove(home);
+        if (rm == 1) say(state_dir, "an engine of another source (%.12s, the script is %.12s) was taken away from %s", b[0] ? b : "none", h, home);
+        else if (rm == 2) say(state_dir, "an engine of another source (%.12s, the script is %.12s) could not be taken away from %s completely: a file is in use by a running program (the class file is gone, so the old engine is not used; the next start puts the new files in)", b[0] ? b : "none", h, home);
+    }
     snprintf(st.built, sizeof st.built, "%s", b);
     if (lock_held(state_dir)) {
         snprintf(st.state, sizeof st.state, "building");

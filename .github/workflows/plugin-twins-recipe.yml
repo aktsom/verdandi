@@ -38,6 +38,7 @@ jobs:
         shell: msys2 {0}
         run: |
           windows/twins/ci/stage.sh "$GITHUB_WORKSPACE/stage"
+          gcc -municode -O2 -Wall -o "$GITHUB_WORKSPACE/jobrun.exe" windows/twins/ci/jobrun.c -I matron/src/platform/windows
           ls -la stage/twins stage/twins/sc-headers
       - name: twins at a pinned commit (a test input, never uploaded, never kept)
         shell: bash
@@ -72,7 +73,6 @@ jobs:
           cl="$(find m1 -type d -name SCClassLibrary | head -1)"; test -n "$cl"
           echo "SC_CLASSLIB=$(cd "$cl" && pwd -W)" >> "$GITHUB_ENV"
       - name: the reply address of an engine (CroneEngine prRemapReplyAddrs) in a real sclang
-        continue-on-error: true
         shell: bash
         run: windows/twins/ci/osc_remap_test.sh
       - name: the real worker builds the engine on this PC (first sync starts it, the lock makes a second one wait)
@@ -81,8 +81,23 @@ jobs:
           $ws = (Get-Location).Path
           $home1 = "$ws\proof\home"; $state = "$ws\proof\state"; $app = "$ws\stage"
           $t = "$app\twins\twins-engine.exe"
-          & $t sync $home1 $app $state; "first sync exit: $LASTEXITCODE"
+          $jr = "$ws\jobrun.exe"
+          # the control: a job made like the sidecar's job BEFORE the fix (kill on close, no breakaway allowed). the worker is expected to be killed when the command ends. reported, not required
+          & $jr --no-breakaway "`"$t`" sync `"$home1`" `"$app`" `"$ws\proof\state-control`""; "control (old job flags) sync exit: $LASTEXITCODE"
+          Start-Sleep -Seconds 25
+          if (Test-Path "$ws\proof\state-control\build.log") { "NOTE: the control worker was NOT killed by the old job flags (the test cannot show the old failure on this machine)"; Get-Content "$ws\proof\state-control\build.log" -Tail 3 } else { "control: the worker did not run (killed with the job), as before the fix" }
+          Get-Content "$ws\proof\state-control\twins-engine.log" -ErrorAction SilentlyContinue
+          Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match 'state-control' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Remove-Item -Recurse -Force "$ws\proof\state-control" -ErrorAction SilentlyContinue
+          # the test: the same command inside a job made like the sidecar's job now. it ends, the job is closed (kill on close), and the build worker must still be there and go on
+          & $jr "`"$t`" sync `"$home1`" `"$app`" `"$state`""; "first sync (inside a kill-on-close job) exit: $LASTEXITCODE"
           if ($LASTEXITCODE -ne 10) { throw "the first sync should start the build (exit 10)" }
+          Start-Sleep -Seconds 25
+          if (-not (Test-Path "$state\build.log") -or -not (Select-String -Path "$state\build.log" -Pattern 'build started' -Quiet)) {
+            Get-Content "$state\twins-engine.log" -ErrorAction SilentlyContinue
+            throw "the build worker did not survive the end of the command that started it (no 'build started' after 25 s): the job kills it"
+          }
+          "the worker survived the job: build.log has its first line"
           Start-Sleep -Seconds 5
           & $t sync $home1 $app $state; "second sync (build running) exit: $LASTEXITCODE"
           if ($LASTEXITCODE -ne 10) { throw "a running build must give exit 10 again, not start another" }
@@ -112,6 +127,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "the engine must match after the build" }
           Get-ChildItem -Recurse "$home1\extensions","$home1\.local" | Select-Object FullName,Length
           "size of the engine: " + (Get-Item "$home1\extensions\TwinsEngine\Twins.scx").Length
+          # a loaded engine file is "in use" on Windows: a program that has the old Twins.scx loaded (as a running scsynth does) keeps the copy from replacing it. built, restart needed (exit 12), not failed; the next start puts it in
+          Add-Type -MemberDefinition '[DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibraryW(string p); [DllImport("kernel32.dll")] public static extern bool FreeLibrary(IntPtr h);' -Name K -Namespace W
+          $scxHome = "$home1\extensions\TwinsEngine\Twins.scx"
+          $h = [W.K]::LoadLibraryW($scxHome)
+          if ($h -eq [IntPtr]::Zero) { throw "the test could not load the engine file as a program would (LoadLibrary)" }
+          $bytes = [IO.File]::ReadAllBytes("$state\TwinsEngine\Twins.scx")
+          [IO.File]::WriteAllBytes("$state\TwinsEngine\Twins.scx", $bytes + [byte[]](0))  # a "newer" engine file of the same source
+          & $t sync $home1 $app $state; "sync with the old engine file loaded: $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 12) { throw "a file in use must give exit 12 (built, restart needed), not a failure" }
+          $st = Get-Content "$state\status.txt" -Raw
+          if ($st -notmatch 'state=built-restart') { throw "status must be built-restart, it is: $st" }
+          if ((Get-Item $scxHome).Length -ne $bytes.Length) { throw "the loaded file must be left as it was" }
+          [void][W.K]::FreeLibrary($h)
+          & $t sync $home1 $app $state; "sync at the next start (nothing holds the file): $LASTEXITCODE"
+          if ($LASTEXITCODE -ne 0) { throw "the next start must put the files in (exit 0)" }
+          if ((Get-Item $scxHome).Length -ne $bytes.Length + 1) { throw "the new engine file was not copied at the next start" }
+          "in use: built, restart needed; the next start copied the new file"
+          [IO.File]::WriteAllBytes("$state\TwinsEngine\Twins.scx", $bytes)  # the engine file as it was built, for the proof that follows
+          & $t sync $home1 $app $state; if ($LASTEXITCODE -ne 0) { throw "the engine file as built must be put back (exit 0)" }
       - name: the engine in a real scsynth
         shell: bash
         run: |

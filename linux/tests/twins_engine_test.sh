@@ -138,6 +138,44 @@ check "a broken source (no Twins.sc.in): failed with the reason" '[ $rc -eq 11 ]
 mkdir -p "$T/h3"; $E sync "$T/h3" "$T/app" "$S" > /dev/null; rc=$?
 check "no twins in the home: exit 1" '[ $rc -eq 1 ]'
 
+# ---- a file in use (a running scsynth holds the engine file; TW_TEST_INUSE makes the remove and the rename of that name fail as "in use", as Windows does for a loaded DLL)
+H4="$T/u/home"; S4="$T/u/state"; SC4="$H4/dust/code/twins"; mkdir -p "$H4" "$S4"; mkscript "$SC4"
+export TWINS_ENGINE_WORKER_CMD="touch $T/worker-started-u"
+hu0="$($E hash "$SC4")"
+printf 'OLD-scx' > "$T/u/old.scx"; $E publish "$S4" "$T/u/old.scx" "$hu0"
+$E sync "$H4" "$T/app" "$S4" > /dev/null
+check "in use, start: the first engine is in place" 'cmp -s "$T/u/old.scx" "$H4/extensions/TwinsEngine/Twins.scx" && grep -q "^state=ok" "$S4/status.txt"'
+# the script is updated and a new engine is built (published) while the old one is still loaded
+echo '// update' >> "$SC4/lib/plugin/effects.h"; hu1="$($E hash "$SC4")"
+export TW_TEST_INUSE=Twins.scx
+out="$($E sync "$H4" "$T/app" "$S4")"; rc=$?
+check "the source changed while the old engine is loaded: a build is started (10)" '[ $rc -eq 10 ] && [ -f "$T/worker-started-u" ]'
+check "the files that could not be removed are said so (no 'was taken away')" 'echo "$out" | grep -q "could not be taken away" && ! echo "$out" | grep -q "was taken away"'
+check "the class file is gone, so the old engine file can not be used by a class" '[ ! -e "$H4/.local/share/SuperCollider/Extensions/twins/Twins.sc" ] && [ -e "$H4/extensions/TwinsEngine/Twins.scx" ]'
+printf 'NEW-scx' > "$T/u/new.scx"; TW_TEST_INUSE= $E publish "$S4" "$T/u/new.scx" "$hu1"   # (the build saves into the state folder, where nothing is in use)
+out="$($E sync "$H4" "$T/app" "$S4")"; rc=$?
+check "built, the old engine file is in use: exit 12, NOT failed" '[ $rc -eq 12 ] && ! grep -q "^state=failed" "$S4/status.txt"'
+check "the status says built, restart" 'grep -q "^state=built-restart" "$S4/status.txt" && grep -q "restart" "$S4/status.txt"'
+check "the log says built, restart needed" 'echo "$out" | grep -q "built, restart needed"'
+check "no mismatching pair: the class file is not put in next to the old engine file" '[ ! -e "$H4/.local/share/SuperCollider/Extensions/twins/Twins.sc" ] && grep -q OLD-scx "$H4/extensions/TwinsEngine/Twins.scx"'
+# the next start: the program that held the file is gone
+unset TW_TEST_INUSE
+$E sync "$H4" "$T/app" "$S4" > /dev/null; rc=$?
+check "the next start (nothing holds the file): exit 0, the new engine file and the class file are in, status ok" '[ $rc -eq 0 ] && grep -q NEW-scx "$H4/extensions/TwinsEngine/Twins.scx" && cmp -s "$SC4/lib/plugin/Twins.sc.in" "$H4/.local/share/SuperCollider/Extensions/twins/Twins.sc" && grep -q "^state=ok" "$S4/status.txt"'
+# an error that is NOT "in use" (a folder that is read-only) stays a failure
+unset TWINS_ENGINE_WORKER_CMD
+mkdir -p "$T/u/ro/dust/code"; cp -r "$SC4" "$T/u/ro/dust/code/twins"; mkdir -p "$T/u/ro/extensions"; chmod a-w "$T/u/ro/extensions"
+if [ "$(id -u)" != "0" ]; then
+    $E sync "$T/u/ro" "$T/app" "$S4" > /dev/null; rc=$?
+    check "a folder that cannot be written (not 'in use') is a failed copy (11)" '[ $rc -eq 11 ] && grep -q "fail_kind=copy" "$S4/status.txt"'
+    chmod u+w "$T/u/ro/extensions"
+else echo "skip a read-only folder test (running as root)"; fi
+
+# the sidecar's job allows breakaway (the CI test jobrun.c uses the same header, so the flags it runs under are the ones of the sidecar)
+check "sidecar_job.h: kill on close AND breakaway allowed" 'grep -q "JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK" "$HERE/../../matron/src/platform/windows/sidecar_job.h"'
+check "the sidecar uses those flags (and no other)" 'grep -q "LimitFlags = SIDECAR_JOB_LIMIT_FLAGS" "$HERE/../../matron/src/platform/windows/sidecar_shell_win.cpp" && ! grep -q "LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;" "$HERE/../../matron/src/platform/windows/sidecar_shell_win.cpp"'
+check "the tool asks for breakaway and says so when it is refused" 'grep -q "CREATE_BREAKAWAY_FROM_JOB" "$SRC/twins-engine.c" && grep -q "could not leave the job" "$SRC/twins-engine.c"'
+
 echo
 if [ "$fails" -gt 0 ]; then echo "twins engine test: $fails FAILED"; exit 1; fi
 echo "twins engine test: all passed"

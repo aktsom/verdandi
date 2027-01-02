@@ -14,7 +14,7 @@ static void twins_fwd(const wchar_t *in, wchar_t *out, size_t n) {
     out[i] = 0;
 }
 
-/* home: the folder with dust\code\twins (the user's folder of the standalone, or the home of the plug-in instance); state_parent: %USERPROFILE%\Verdandi. returns the exit code of the tool (0 ok, 10 a build runs, 11 failed), -1 when there is no tool or twins */
+/* home: the folder with dust\code\twins (the user's folder of the standalone, or the home of the plug-in instance); state_parent: %USERPROFILE%\Verdandi. returns the exit code of the tool (0 ok, 10 a build runs, 11 failed, 12 built, restart needed), -1 when there is no tool or twins */
 static int twins_hook(const wchar_t *app, const wchar_t *home, const wchar_t *state_parent, twins_say_fn say, twins_env_fn setenv_w) {
     wchar_t tool[MAX_PATH * 2], state[MAX_PATH * 2], cmd[MAX_PATH * 8], fw[MAX_PATH * 2];
     STARTUPINFOW si;
@@ -44,7 +44,7 @@ static int twins_hook(const wchar_t *app, const wchar_t *home, const wchar_t *st
     CloseHandle(pi.hProcess);
     CloseHandle(pi.hThread);
     if (code == 1) return -1; /* no twins in this home */
-    _snprintf(msg, sizeof msg, "twins engine: checked before the engines start (exit %lu: 0 = in place, 10 = a build runs, 11 = failed; details in twins-engine.log in the twins-engine folder)", (unsigned long)code);
+    _snprintf(msg, sizeof msg, "twins engine: checked before the engines start (exit %lu: 0 = in place, 10 = a build runs, 11 = failed, 12 = built but the old engine file is in use: restart; details in twins-engine.log in the twins-engine folder)", (unsigned long)code);
     if (say) say(msg);
     if (setenv_w) {
         setenv_w(L"VERDANDI_TWINS_STATE", (twins_fwd(state, fw, MAX_PATH * 2), fw));

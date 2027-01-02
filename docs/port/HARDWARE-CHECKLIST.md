@@ -1226,3 +1226,7 @@ Setup: virtual grid CLOSED, at least one real grid if you have it.
 
 ## Random tapes, Windows [owner]
 - [ ] Load twins, press random tapes several times: different samples from your own library (dust\audio) load each time, in the plug-in and in the standalone. If the list stays empty, see `plugin/docs/phase-twins-engine.md` (Random tapes on Windows) and send `C:\tmp\twins_audio_files.txt` (its size) and the lines of the Verdandi log that mention `random-tapes`.
+
+## Twins update inside the plug-in [owner]
+- [ ] Put twins back to the older commit, then "Check for Updates" and Install in the plug-in: it builds, copies and asks for a restart without a stall, no need to close Live. Same in the standalone.
+- Not testable in CI: the twins screen itself, Live, a deleted track's leftover helper programs (not changed).

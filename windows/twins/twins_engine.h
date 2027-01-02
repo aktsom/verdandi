@@ -103,9 +103,12 @@ static FILE *tw_fopen(const char *p, const char *m) {
 static int tw_exists(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); return GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES; }
 static int tw_isdir(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); DWORD a = GetFileAttributesW(w); return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY); }
 static int tw_mkdir1(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); return CreateDirectoryW(w, NULL) || GetLastError() == ERROR_ALREADY_EXISTS ? 0 : -1; }
-static int tw_unlink(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); return DeleteFileW(w) ? 0 : -1; }
+/* set when a remove or a rename failed because another program holds the file (a running scsynth has the engine file loaded; Windows does not allow to replace or delete a loaded DLL) */
+static int g_tw_in_use;
+static void tw_note_in_use(DWORD e) { if (e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED || e == ERROR_LOCK_VIOLATION) g_tw_in_use = 1; }
+static int tw_unlink(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); if (DeleteFileW(w)) return 0; tw_note_in_use(GetLastError()); return -1; }
 static int tw_rmdir(const char *p) { wchar_t w[TW_MAXP]; tw_wide(p, w, TW_MAXP); return RemoveDirectoryW(w) ? 0 : -1; }
-static int tw_rename(const char *a, const char *b) { wchar_t wa[TW_MAXP], wb[TW_MAXP]; tw_wide(a, wa, TW_MAXP); tw_wide(b, wb, TW_MAXP); return MoveFileExW(wa, wb, MOVEFILE_REPLACE_EXISTING) ? 0 : -1; }
+static int tw_rename(const char *a, const char *b) { wchar_t wa[TW_MAXP], wb[TW_MAXP]; tw_wide(a, wa, TW_MAXP); tw_wide(b, wb, TW_MAXP); if (MoveFileExW(wa, wb, MOVEFILE_REPLACE_EXISTING)) return 0; tw_note_in_use(GetLastError()); return -1; }
 /* names of the entries of a folder (files and folders, not . and ..), sorted; returns the count */
 static int tw_listdir(const char *dir, char names[][128], int max) {
     wchar_t w[TW_MAXP], pat[TW_MAXP + 4];
@@ -128,9 +131,17 @@ static int tw_listdir(const char *dir, char names[][128], int max) {
 static int tw_exists(const char *p) { struct stat st; return stat(p, &st) == 0; }
 static int tw_isdir(const char *p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 static int tw_mkdir1(const char *p) { return mkdir(p, 0755) == 0 || tw_isdir(p) ? 0 : -1; }
-static int tw_unlink(const char *p) { return unlink(p); }
+/* the tests (Linux only, never in the Windows program): TW_TEST_INUSE=<file name> makes a remove or a rename of a file with that name fail as "in use" */
+static int g_tw_in_use;
+static int tw_test_inuse(const char *p) {
+    const char *n = getenv("TW_TEST_INUSE"), *b = strrchr(p, '/');
+    b = b ? b + 1 : p;
+    if (n && *n && !strcmp(b, n)) { g_tw_in_use = 1; return 1; }
+    return 0;
+}
+static int tw_unlink(const char *p) { if (tw_test_inuse(p)) return -1; return unlink(p); }
 static int tw_rmdir(const char *p) { return rmdir(p); }
-static int tw_rename(const char *a, const char *b) { return rename(a, b); }
+static int tw_rename(const char *a, const char *b) { if (tw_test_inuse(b)) return -1; return rename(a, b); }
 static int tw_listdir(const char *dir, char names[][128], int max) {
     DIR *d = opendir(dir);
     struct dirent *e;
@@ -210,12 +221,13 @@ static int tw_copy_if_differs(const char *src, const char *dst) {
     return r;
 }
 /* remove a folder that holds only files (our pack folders); never follows into sub folders */
-static void tw_rmtree_flat(const char *dir) {
+static int tw_rmtree_flat(const char *dir) {
     static char names[64][128];
     char p[TW_MAXP];
-    int n = tw_listdir(dir, names, 64), i;
-    for (i = 0; i < n; i++) { tw_join(p, sizeof p, dir, names[i]); if (!tw_isdir(p)) tw_unlink(p); }
-    tw_rmdir(dir);
+    int n = tw_listdir(dir, names, 64), i, left = 0;
+    for (i = 0; i < n; i++) { tw_join(p, sizeof p, dir, names[i]); if (!tw_isdir(p) && tw_unlink(p) != 0) left++; }
+    if (tw_rmdir(dir) != 0) left++;
+    return left; /* how many things are still there (a file that is in use cannot be deleted) */
 }
 
 /* ---------------------------------------------------------------- the source of the engine */
@@ -504,21 +516,23 @@ static int tw_pair_install(const char *home, const char *state_dir, const char *
         for (i = 0; i < 4; i++) {
             tw_join(from, sizeof from, st, files[i]);
             tw_join(to, sizeof to, pack, files[i]);
+            g_tw_in_use = 0;
             r = tw_copy_if_differs(from, to);
-            if (r < 0) return -1;
+            if (r < 0) return g_tw_in_use ? -2 : -1;
             changed += r;
         }
     }
     tw_join(from, sizeof from, script, "lib/plugin/Twins.sc.in");
     tw_join(to, sizeof to, cdir, "Twins.sc");
+    g_tw_in_use = 0;
     r = tw_copy_if_differs(from, to);
-    if (r < 0) return -1;
+    if (r < 0) return g_tw_in_use ? -2 : -1;
     changed += r;
     tw_join(to, sizeof to, cdir, "PACK-ID.txt");
     r = tw_write_atomic(to, TW_PACK_ID "\n", strlen(TW_PACK_ID) + 1);
     return r == 0 ? changed : -1;
 }
-/* 1 = something of ours was removed */
+/* 0 = nothing of ours there, 1 = removed, 2 = something could NOT be removed (a file that a running program holds: the engine file of a scsynth that is still running) */
 static int tw_pair_remove(const char *home) {
     char pack[TW_MAXP], cdir[TW_MAXP], m[TW_MAXP];
     char *id;
@@ -526,11 +540,11 @@ static int tw_pair_remove(const char *home) {
     tw_home_paths(home, pack, sizeof pack, cdir, sizeof cdir);
     tw_join(m, sizeof m, pack, "PACK-ID.txt");
     id = tw_slurp(m, NULL);
-    if (id && !strncmp(id, TW_PACK_ID, strlen(TW_PACK_ID))) { tw_rmtree_flat(pack); gone = 1; }
+    if (id && !strncmp(id, TW_PACK_ID, strlen(TW_PACK_ID))) { gone = tw_rmtree_flat(pack) ? 2 : (gone ? gone : 1); }
     free(id);
     tw_join(m, sizeof m, cdir, "PACK-ID.txt");
     id = tw_slurp(m, NULL);
-    if (id && !strncmp(id, TW_PACK_ID, strlen(TW_PACK_ID))) { tw_rmtree_flat(cdir); gone = 1; }
+    if (id && !strncmp(id, TW_PACK_ID, strlen(TW_PACK_ID))) { if (tw_rmtree_flat(cdir)) gone = 2; else if (!gone) gone = 1; }
     free(id);
     return gone;
 }

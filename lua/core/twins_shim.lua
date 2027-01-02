@@ -123,6 +123,12 @@ function M.load(path, real_util, real_norns)
         log("the engine build failed (" .. tostring(st.fail_kind) .. "): " .. tostring(st.detail))
         return finish("failed", st)
       end
+      if st.state == "needs-build" and os.time() - tonumber(st.time or began) > 20 then
+        -- the build worker was asked for but never reported (no "build started" line): say so after 20 s, not after 15 minutes
+        msg = { "Engine Build Did Not Start", "see the Verdandi log", "K3: Try again" }
+        log("the engine build was asked for but did not start within 20 s: taken as not started (twins-engine.log and build.log in the state folder)")
+        return finish("failed", st)
+      end
       if st.state == "building" or st.state == "needs-build" then
         msg = { "Building Twins Engine", M.step_text(st.step), "please wait" }
         idle = (os.time() - tonumber(st.time or began) > 900) and idle + 1 or 0
@@ -147,7 +153,9 @@ function M.load(path, real_util, real_norns)
       local function after(kind)
         if kind == "built" then callback("installed\n_done_") else callback("failed\n_done_") end
       end
-      run_tool(failed_before and "start" or "sync", function()
+      -- "try again" after a failed COPY retries the copy (sync); after any other failure it starts a new build (start)
+      local verb = (failed_before and M.read_status(cfg).fail_kind ~= "copy") and "start" or "sync"
+      run_tool(verb, function()
         start_poll(after)
       end)
       return
